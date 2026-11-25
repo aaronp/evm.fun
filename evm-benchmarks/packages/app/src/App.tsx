@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { CodeSource, Role } from '@evmb/workspace'
+import type { AccessView, CodeSource } from '@evmb/workspace'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
 import { Nav, type Section } from './shell/Nav'
 import type { ProfileProps } from './shell/ProfileMenu'
 import { ImportKeyDialog } from './keys/ImportKeyDialog'
 import { UnlockDialog } from './keys/UnlockDialog'
+import { changeAccess } from './chains/AccessSection'
 import { ChainDetail } from './chains/ChainDetail'
 import { ChainList, ChainPicker } from './chains/ChainList'
 import { DeployModal } from './chains/DeployModal'
@@ -65,27 +66,34 @@ export function App() {
     u.searchParams.delete('chain')
     history.replaceState(history.state, '', u)
   }, [])
-  // the selected shared chain's access, read once per chain (and key): canRead, then access (one prompt at a time)
-  const [access, setAccess] = useState<{ id: string; readable?: boolean; role?: Role; error?: string }>()
+  // the selected cloud chain's access, read once per chain (and key): a shared one's canRead, then access (one prompt at a time)
+  const [access, setAccess] = useState<{ id: string; readable?: boolean; view?: AccessView; error?: string }>()
   useEffect(() => s.workspace?.onChange(() => rerender((n) => n + 1)), [s.workspace])
   useEffect(() => { if (!s.issuer && section === 'onboarding') setSection('chains') }, [s.issuer])
 
   const ws = s.workspace
   const chains = (ws?.chains() ?? []).sort((a, b) => a.createdAt - b.createdAt)
   const chain = section === 'chains' ? chains.find((c) => c.id === selected) : undefined
-  const sharedId = chain?.status === 'shared' ? chain.id : undefined
+  const cloudId = chain?.status === 'shared' || chain?.status === 'deployed' ? chain.id : undefined
+  const isShared = chain?.status === 'shared'
   useEffect(() => {
-    if (!ws || !sharedId) return
+    if (!ws || !cloudId) return
     let live = true
-    const set = (o: { readable?: boolean; role?: Role; error?: string }) => { if (live) setAccess({ id: sharedId, ...o }) }
+    const set = (o: { readable?: boolean; view?: AccessView; error?: string }) => { if (live) setAccess({ id: cloudId, ...o }) }
     set({})
-    ws.canRead(sharedId).then(async (readable) => {
+    // a deployed chain is mine: no canRead
+    ;(isShared ? ws.canRead(cloudId) : Promise.resolve(undefined)).then(async (readable) => {
       set({ readable })
-      if (readable) set({ readable, role: (await ws.access(sharedId)).me })
+      if (readable !== false) set({ readable, view: await ws.access(cloudId) })
     }).catch((e) => set({ error: cancelled(e) ? undefined : text(e) }))
     return () => { live = false }
-  }, [ws, sharedId])
-  const shared = access && access.id === sharedId ? access : undefined
+  }, [ws, cloudId])
+  const shared = access && access.id === cloudId ? access : undefined
+  // Who has access: add or remove, then show the fresh access (and my role) if that chain's still the one read
+  const changeAccessOf = (id: string) => async (address: string, role?: 'read' | 'write') => {
+    const view = await changeAccess(ws!, id, address, role)
+    setAccess((a) => (a?.id === id ? { ...a, view } : a))
+  }
   const deploying = dialog?.kind === 'deploy' ? chains.find((c) => c.id === dialog.id) : undefined
   const openNew = () => { setSection('chains'); setDialog({ kind: 'new' }) }
   const openShared = () => { setSection('chains'); setDialog({ kind: 'open' }) }
@@ -141,7 +149,7 @@ export function App() {
         navOpen={navOpen} onToggleNav={() => setNavOpen(!navOpen)} section={section} onSection={setSection}
         issuer={s.issuer} chainCount={s.workspace?.chains().length ?? 0} workerUrl={s.workerUrl}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)}
-        heading={section === 'chains' ? <ChainPicker chains={chains} selected={chain} role={shared?.role} onPick={pick} onNew={openNew} onClear={() => setSelected(undefined)} /> : undefined}
+        heading={section === 'chains' ? <ChainPicker chains={chains} selected={chain} role={shared?.view?.me} onPick={pick} onNew={openNew} onClear={() => setSelected(undefined)} /> : undefined}
         aside={section === 'chains' ? <ChainList chains={chains} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} /> : undefined}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
@@ -151,7 +159,8 @@ export function App() {
       >
         {section === 'chains' && (chain
           ? <ChainDetail key={chain.id} chain={chain} me={s.me} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)} follow={(id) => ws!.follow(id)}
-              role={shared?.role} readable={shared?.readable} error={shared?.error} onForget={() => forget(chain.id)} />
+              role={shared?.view?.me} readable={shared?.readable} error={shared?.error} onForget={() => forget(chain.id)}
+              access={shared?.view} onAccess={changeAccessOf(chain.id)} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
         {section === 'onboarding' && <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} />}
       </Shell>

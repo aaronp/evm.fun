@@ -1,6 +1,6 @@
 // Pure view helpers for the Chains screens (the prototype's presentation helpers).
-import { formatCode, normalizeCode, type ChainRecord, type Role } from '@evmb/workspace'
-import { C } from '../theme'
+import { formatCode, normalizeCode, type AccessView, type ChainRecord, type Role } from '@evmb/workspace'
+import { C, short } from '../theme'
 
 const INVALID = "That code isn't valid. Check it and try again."
 const REFUSALS: Record<string, string> = {
@@ -20,6 +20,19 @@ const OPEN_REFUSALS: Record<string, string> = {
 }
 /** `openShared`'s refusal as the user reads it; any other reason as given. */
 export const openRefusalCopy = (reason: string) => OPEN_REFUSALS[reason] ?? reason
+
+/** `grant`/`revoke`'s refusal as the user reads it; any other reason as given. */
+export const accessErrorCopy = (reason: string) => (reason === 'bad address' ? 'That isn’t an address.' : reason)
+
+const BADGE = { writer: 'Write', reader: 'Read' } as const
+/** Who has access, admin first; Remove on anyone but the admin and `me` (my address). */
+export const accessRows = (a: AccessView, me?: string) => [
+  { address: a.admin as string, badge: 'Admin' as const },
+  ...a.members.map((m) => ({ address: m.address as string, badge: BADGE[m.role] })),
+].map((r) => ({ ...r, short: short(r.address), canRemove: r.badge !== 'Admin' && r.address.toLowerCase() !== me?.toLowerCase() }))
+
+/** Chain `id`'s link: this app with `?chain=` (opens Open a chain, filled in). */
+export const chainLink = (id: string, loc: { origin: string; pathname: string } = location) => `${loc.origin}${loc.pathname}?chain=${id}`
 
 /** App's open dialog: New chain, Open a chain (with a `?chain=` link's id), or Deploy for a chain (with a `?code=` link's code). */
 export type Dialog = { kind: 'new' } | { kind: 'open'; id?: string } | { kind: 'deploy'; id: string; code?: string }

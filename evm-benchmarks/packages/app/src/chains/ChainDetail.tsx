@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { ChainRecord, Role } from '@evmb/workspace'
+import type { AccessView, ChainRecord, Role } from '@evmb/workspace'
 import { C, FONT, R, S, short } from '../theme'
+import { AccessSection } from './AccessSection'
 import { MY_ACCESS, STATUS, ago, badge, glyph, initials, roleLabel } from './view'
 
 const card = { display: 'flex', flexDirection: 'column', gap: 16, padding: 24, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const
@@ -20,11 +21,14 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  * is open. `onSave` rejects with the message to show (e.g. a taken name).
  * A shared chain: `readable`/`role` as read for it (undefined while unknown), or the `error` that read gave;
  * `onForget` removes it from this browser. It isn't followed.
+ * A cloud chain (not root) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
+ * removes an address, rejecting with the message to show.
  */
 export function ChainDetail(p: {
   chain: ChainRecord; me?: string; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
   follow?(id: string): () => void
   role?: Role; readable?: boolean; error?: string; onForget?(): void
+  access?: AccessView; onAccess?(address: string, role?: 'read' | 'write'): Promise<void>
 }) {
   const c = p.chain
   const deployed = c.status === 'deployed'
@@ -98,6 +102,9 @@ export function ChainDetail(p: {
           tone: { bg: '#F6FEF9', border: '#ABEFC6', title: '#054F31' },
         })}
       </section>}
+
+      {(deployed || shared) && c.id !== 'root' && p.access?.me === 'admin' && p.onAccess
+        && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} />}
     </div>
   )
 }
