@@ -25,7 +25,7 @@ const refusal = (p: Promise<unknown>) => p.then(() => '', (e) => (e instanceof N
 
 const adminKey = ensureKey(ENV).key, admin = privateKeyToAccount(adminKey)
 const sueKey = generatePrivateKey(), sue = privateKeyToAccount(sueKey)
-const bob = privateKeyToAccount(generatePrivateKey())
+const bobKey = generatePrivateKey(), bob = privateKeyToAccount(bobKey)
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'e2e' }) })
 const sueStorage = new MemoryWorkspaceStorage()
@@ -81,6 +81,21 @@ try {
   await a.revokeCode(keccak256(toBytes(fresh)))
   const revoked = await refusal(s.deploy((await s.createChain('Sue 4', '')).id, { code: fresh }))
   check(revoked === 'code revoked', `revoke a fresh code → deploy with it → "${revoked}"`)
+
+  // two keys: Sue (admin of her chain) lets Bob read it, then takes it back
+  await keys.importKey(bobKey)
+  const b = await open(bob.address)
+  const shut = await refusal(b.openShared(first.id))
+  check(shut === 'no access to this chain', `Bob can't add Sue's chain yet ("${shut}")`)
+  await s.grant(first.id, bob.address.toLowerCase(), 'read')
+  const added = await b.openShared(first.id)
+  check(added.status === 'shared' && (await b.access(first.id)).me === 'reader' && (await b.contracts(first.id)).length === 0,
+    "Sue grants Bob read: he adds it (shared), he's a reader, it has no contracts")
+  await s.revoke(first.id, bob.address)
+  check(!(await b.canRead(first.id)), 'Sue revokes Bob: he can no longer read it')
+  const rootContracts = await a.contracts('root')
+  check(rootContracts.some((c) => c.name === 'onboarding'), `the root admin's contracts on root include onboarding (${rootContracts.map((c) => c.name).join()})`)
+  await a.dispose()
 } catch (e) {
   check(false, `unexpected: ${(e as Error).message}`)
 }

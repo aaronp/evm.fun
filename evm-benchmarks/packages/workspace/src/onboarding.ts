@@ -9,7 +9,7 @@ export type CodeView = {
 }
 
 /** eth_call `functionName` on root's local copy as `from`; a revert throws its reason. */
-async function call<A>(f: Follower, from: Address, to: Address, abi: Abi, functionName: string, args: unknown[] = []): Promise<A> {
+export async function call<A>(f: Follower, from: Address, to: Address, abi: Abi, functionName: string, args: unknown[] = []): Promise<A> {
   const data = encodeFunctionData({ abi, functionName, args } as never)
   const out = await f.read((n) => n.request({ method: 'eth_call', params: [{ from, to, data }, 'latest'] })) as Hex
   return decodeFunctionResult({ abi, functionName, data: out } as never) as A

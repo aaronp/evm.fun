@@ -1,18 +1,22 @@
 // The app layer, UI-free: this device's chains (local webevm chains kept as dumps), deploying one with an
 // onboarding code (or vouched for), retrying an unfinished deploy, following a deployed one, and root's codes.
 import { toAccount } from 'viem/accounts'
-import { encodeFunctionData, type Address, type Hex, type LocalAccount } from 'viem'
+import { encodeFunctionData, type Abi, type Address, type Hex, type LocalAccount } from 'viem'
 import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyStore } from '@evmb/keys'
-import { Onboarding } from '@evmb/contracts'
-import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, codeHash, issueTx, liveSync, mined, redeemTx, revokeTx, setupTxs, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
+import { Aliases, Onboarding } from '@evmb/contracts'
+import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, accessTx, codeHash, issueTx, liveSync, mined, redeemTx, revokeTx, setupTxs, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
-import { isIssuerOn, readCodes, simulate, type CodeView } from './onboarding'
+import { call, isIssuerOn, readCodes, simulate, type CodeView } from './onboarding'
 import type { ChainRecord, WorkspaceStorage } from './storage'
 
 export type CodeSource = { code: string } | { vouch: true }
 type RootInfo = { onboarding: Address; access: Address }
+export type Role = 'admin' | 'writer' | 'reader'
+export type AccessView = { admin: Address; members: { address: Address; role: 'writer' | 'reader' }[]; me: Role }
+export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address }
+type Alias = { name: string; target: Address; recipe: string; params: string; access: Address }
 type Options = {
   workerUrl: string; keys: KeyStore; me: Address; storage: WorkspaceStorage; wasm: NodeConfig['wasm']
   /** where followers keep their copies (keyed by chain id); none: each follower boots from the cloud */
@@ -22,6 +26,13 @@ type Options = {
 const CHAIN_ID = 31337
 const NOT_ALLOWED = 'not allowed to create this chain'
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+/** A pasted address: trimmed, `0x` + 40 hex digits in any case; lowercased (no checksum to fail). */
+const address = (raw: string): Address => {
+  const a = raw.trim()
+  if (!/^0x[0-9a-fA-F]{40}$/.test(a)) throw new Error('bad address')
+  return a.toLowerCase() as Address
+}
 const message = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Error ? e.message : String(e))
 
 /** A local chain's node (as packages/node/scripts/bootstrap.ts freshDump), from `dump` or a fresh genesis; disposed after `fn`. */
@@ -44,8 +55,8 @@ export class Workspace {
   private rootF?: Promise<Follower>
   /** reads of root's copy one at a time (sync then fn) */
   private rootReads: Promise<unknown> = Promise.resolve()
-  /** root txs (issue, revoke, a create's redeem) one at a time: each reads my root nonce then sends */
-  private rootQueue: Promise<unknown> = Promise.resolve()
+  /** txs on one chain one at a time, by chain id (root's: issue, revoke, a create's redeem): each reads my nonce then sends */
+  private queues = new Map<string, Promise<unknown>>()
 
   private constructor(private o: Options, records: ChainRecord[]) {
     this.records = new Map(records.map((c) => [c.id, c]))
@@ -163,6 +174,49 @@ export class Workspace {
     return () => { stopped = true; stopLive?.(); void f?.dispose() }
   }
 
+  /** Who may use cloud chain `id` (a read, for any reader): its admin, every other member once with its highest role, and my role (`reader` when only readOpen lets me read). */
+  async access(id: string): Promise<AccessView> {
+    const v = await this.client(`Read access to ${id}`).nodes(id)
+    const members = v.members.flatMap((m) => (m.role === 'admin' ? [] : [{ address: m.address, role: m.role }]))
+    return { admin: v.admin, members, me: this.isMe(v.admin) ? 'admin' : (members.find((m) => this.isMe(m.address))?.role ?? 'reader') }
+  }
+
+  /** Let the address `raw` read or write chain `id` (refused before signing: bad address, already a reader / writer / the admin). */
+  async grant(id: string, raw: string, role: 'read' | 'write'): Promise<void> {
+    const a = address(raw)
+    const v = await this.access(id)
+    if (same(a, v.admin)) throw new Error('already the admin')
+    const was = v.members.find((m) => same(m.address, a))?.role
+    if (was === 'writer') throw new Error('already a writer')
+    if (was === 'reader' && role === 'read') throw new Error('already a reader')
+    if (v.me !== 'admin') throw new Error('admin only') // the contract's revert; a mined revert would otherwise pass unseen
+    await this.accessTxs(id, `Give ${short(a)} ${role} access`, [role === 'read' ? 'addReader' : 'addWriter'], a)
+  }
+
+  /** Take every role from the address `raw` on chain `id` (writer, then reader), so it can't read; never the admin or me. */
+  async revoke(id: string, raw: string): Promise<void> {
+    const a = address(raw)
+    const v = await this.access(id)
+    if (same(a, v.admin)) throw new Error('can’t remove the admin')
+    if (this.isMe(a)) throw new Error('can’t remove yourself')
+    if (v.me !== 'admin') throw new Error('admin only')
+    await this.accessTxs(id, `Remove ${short(a)}`, ['removeWriter', 'removeReader'], a)
+  }
+
+  /** Chain `id`'s contracts (its Aliases entries): root's from its local copy; [] for a chain not in the cloud. */
+  async contracts(id: string): Promise<ContractView[]> {
+    const read = async (f: Follower, aliases: Address) => (await call<Alias[]>(f, this.o.me, aliases, Aliases.abi as Abi, 'all'))
+      .map(({ name, target, recipe, params, access }) => ({ name, address: target, recipe, params, access }))
+    const client = this.client(`Read contracts of ${id}`)
+    if (id === 'root') { const { aliases } = await client.info('root'); return this.onRoot((f) => read(f, aliases)) }
+    const c = this.get(id)
+    if (c.status !== 'deployed' && c.status !== 'shared') return []
+    const { aliases } = await client.info(id)
+    // ponytail: a fresh copy from the cloud per call (no follower store: a live follow() may hold the stored one); keep one per chain, like root's, if this gets busy
+    const f = await Follower.open(client, id, this.o.wasm)
+    try { return await read(f, aliases) } finally { await f.dispose() }
+  }
+
   /** Whether I may issue codes: root's issuers list has me and I can write root (issuing is a root tx); false when root refuses my read. */
   async isIssuer(): Promise<boolean> { return this.issuerOn(await this.rootInfo()) }
 
@@ -208,10 +262,10 @@ export class Workspace {
     return code
   }
 
-  /** `fn` after every root tx queued before it has settled. */
-  private serial<A>(fn: () => Promise<A>): Promise<A> {
-    const p = this.rootQueue.then(fn, fn)
-    this.rootQueue = p.catch(() => {})
+  /** `fn` after every tx on chain `id` (root by default) queued before it has settled. */
+  private serial<A>(fn: () => Promise<A>, id = 'root'): Promise<A> {
+    const p = (this.queues.get(id) ?? Promise.resolve()).then(fn, fn)
+    this.queues.set(id, p.catch(() => {}))
     return p
   }
 
@@ -274,7 +328,18 @@ export class Workspace {
     })
   }
 
-  private isMe(a: string) { return a.toLowerCase() === this.o.me.toLowerCase() }
+  /** Send `fns(a)` to chain `id`'s ChainAccess in one submit, after the txs on `id` before it. */
+  private accessTxs(id: string, purpose: string, fns: ('addReader' | 'addWriter' | 'removeWriter' | 'removeReader')[], a: Address): Promise<void> {
+    return this.serial(async () => {
+      const client = this.client(purpose)
+      const [{ access }, nonce] = await Promise.all([client.info(id), client.nonce(id)])
+      const txs: Hex[] = []
+      for (const [i, fn] of fns.entries()) txs.push(await accessTx(client.account!, nonce + i, access, fn, a))
+      mined(await client.submit(id, txs))
+    }, id)
+  }
+
+  private isMe(a: string) { return same(a, this.o.me) }
 
   /** A shared record my key hasn't added. */
   private othersShared(c: ChainRecord): boolean { return c.status === 'shared' && !c.sharedBy?.some((a) => this.isMe(a)) }
