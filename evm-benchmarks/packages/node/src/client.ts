@@ -72,7 +72,7 @@ export const claimTx = (account: LocalAccount, nonce: number, code: string, acce
 export const inviteTx = (account: LocalAccount, nonce: number, access: Address, code: string, ttlS: number, uses: number, grants = GRANT_CREATE_CHAIN) =>
   call(account, nonce, access, encodeFunctionData({ abi: ChainAccess.abi, functionName: 'invite', args: [codeHash(code), BigInt(ttlS), uses, grants] }))
 
-export const accessTx = (account: LocalAccount, nonce: number, access: Address, fn: 'removeReader' | 'removeWriter' | 'addDeployer' | 'removeDeployer' | 'setReadOpen' | 'revokeInvite', arg: Address | boolean | Hex) =>
+export const accessTx = (account: LocalAccount, nonce: number, access: Address, fn: 'addReader' | 'addWriter' | 'removeReader' | 'removeWriter' | 'addDeployer' | 'removeDeployer' | 'setReadOpen' | 'revokeInvite', arg: Address | boolean | Hex) =>
   call(account, nonce, access, encodeFunctionData({ abi: ChainAccess.abi, functionName: fn, args: [arg] } as never))
 
 export class NodeError extends Error {

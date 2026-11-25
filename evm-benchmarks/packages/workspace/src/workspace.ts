@@ -6,7 +6,7 @@ import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyStore } from '@evmb/keys'
 import { Onboarding } from '@evmb/contracts'
-import { Follower, FollowerRemoved, NodeClient, NodeError, codeHash, issueTx, liveSync, mined, redeemTx, revokeTx, setupTxs, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
+import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, codeHash, issueTx, liveSync, mined, redeemTx, revokeTx, setupTxs, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { isIssuerOn, readCodes, simulate, type CodeView } from './onboarding'
 import type { ChainRecord, WorkspaceStorage } from './storage'
@@ -55,7 +55,8 @@ export class Workspace {
     return new Workspace(o, await o.storage.load())
   }
 
-  chains(): ChainRecord[] { return [...this.records.values()] }
+  /** My list: every record but another key's shared ones. */
+  chains(): ChainRecord[] { return [...this.records.values()].filter((c) => !this.othersShared(c)) }
 
   onChange(fn: () => void): () => void {
     this.listeners.add(fn)
@@ -74,6 +75,41 @@ export class Workspace {
 
   /** Whether `c` was deployed by another key than `me` (records without `by` count as mine). */
   byOther(c: ChainRecord): boolean { return !!c.by && c.by.toLowerCase() !== this.o.me.toLowerCase() }
+
+  /**
+   * Add a cloud chain I can read by its id (trimmed, lowercased: `root` or a UUID) as `shared`, named `name` or by default
+   * `Root` / `Chain <first 8 of id>`. An id already in my list gives that record unchanged. Another key's shared record of it
+   * is replaced by mine (one record per chain id).
+   */
+  async openShared(raw: string, name?: string): Promise<ChainRecord> {
+    const id = raw.trim().toLowerCase()
+    if (id !== 'root' && !CHAIN_ID_RE.test(id)) throw new Error('bad chain id')
+    const had = this.records.get(id)
+    if (had && !this.othersShared(had)) return had
+    if (!(await this.canRead(id))) throw new Error('no access to this chain')
+    return this.put({ id, name: name || (id === 'root' ? 'Root' : `Chain ${id.slice(0, 8)}`), desc: '', createdAt: Date.now(), status: 'shared', by: this.o.me })
+  }
+
+  /** Remove a shared chain from this browser (only shared ones: nothing else is deleted here). */
+  async forget(id: string): Promise<void> {
+    const c = this.get(id)
+    if (c.status !== 'shared') throw new Error(`chain ${id} is ${c.status}, not shared`)
+    await this.o.storage.remove(id)
+    this.records.delete(id)
+    this.changed()
+  }
+
+  /** Whether my key can read cloud chain `id` (GET /chains/<id>): 403 → false, 404 → `no such chain`. */
+  async canRead(id: string): Promise<boolean> {
+    try {
+      await this.client(`Open chain ${id}`).info(id)
+      return true
+    } catch (e) {
+      if (e instanceof NodeError && e.status === 403) return false
+      if (e instanceof NodeError && e.status === 404) throw new Error('no such chain', { cause: e })
+      throw e
+    }
+  }
 
   /**
    * Redeem `src.code` for this chain on root and create it in the cloud, in one request. `{vouch: true}`: an issuer
@@ -103,14 +139,14 @@ export class Workspace {
     })
   }
 
-  /** A Follower of a deployed chain, signing as `me`; the caller syncs (e.g. liveSync) and disposes it. */
+  /** A Follower of a deployed or shared chain, signing as `me`; the caller syncs (e.g. liveSync) and disposes it. */
   async follower(id: string): Promise<Follower> {
     const c = this.get(id)
-    if (c.status !== 'deployed') throw new Error(`chain ${id} is ${c.status}, not deployed`)
+    if (c.status !== 'deployed' && c.status !== 'shared') throw new Error(`chain ${id} is ${c.status}, not deployed`)
     return Follower.open(this.client(`Follow ${c.name}`), id, this.o.wasm, { store: this.o.followerStore })
   }
 
-  /** Keep a deployed chain's follower live (liveSync) until the returned stop; an open that fails reports `down`. */
+  /** Keep a deployed or shared chain's follower live (liveSync) until the returned stop; an open that fails reports `down`. */
   follow(id: string, onState?: (s: LiveState) => void): () => void {
     let stopped = false, stopLive: (() => void) | undefined, f: Follower | undefined
     // ponytail: a failed open isn't retried; reopen by calling follow again
@@ -233,9 +269,12 @@ export class Workspace {
     })
   }
 
+  private othersShared(c: ChainRecord): boolean { return c.status === 'shared' && this.byOther(c) }
+
+  /** `id` in my list (another key's shared record counts as absent). */
   private get(id: string): ChainRecord {
     const c = this.records.get(id)
-    if (!c) throw new Error(`no chain ${id}`)
+    if (!c || this.othersShared(c)) throw new Error(`no chain ${id}`)
     return c
   }
 
@@ -250,9 +289,11 @@ export class Workspace {
   private async put(c: ChainRecord): Promise<ChainRecord> {
     await this.o.storage.save(c)
     this.records.set(c.id, c)
-    for (const fn of this.listeners) fn()
+    this.changed()
     return c
   }
+
+  private changed() { for (const fn of this.listeners) fn() }
 
   /** POST /chains with the chain's dump and set-up txs, plus a redeem of `code` if given; all signed in one key scope. */
   private send(c: ChainRecord, redeem?: { code: string; onboarding: Address }): Promise<ChainRecord> {

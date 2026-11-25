@@ -3,17 +3,21 @@ import type { SerializedState } from 'webevm'
 
 export type ChainRecord = {
   id: string; name: string; desc: string; createdAt: number
-  /** unfinished: the create request may have redeemed a code but the chain wasn't confirmed; retryDeploy resends it */
-  status: 'local' | 'unfinished' | 'deployed'; dump?: SerializedState; deployedAt?: number; error?: string
-  /** the key that sent its deploy (its grant is that key's); none on records from before it was kept */
+  /**
+   * unfinished: the create request may have redeemed a code but the chain wasn't confirmed; retryDeploy resends it.
+   * shared: a cloud chain added by its id (openShared), no dump; listed only for the key in `by`.
+   */
+  status: 'local' | 'unfinished' | 'deployed' | 'shared'; dump?: SerializedState; deployedAt?: number; error?: string
+  /** the key that sent its deploy (its grant is that key's), or that added a shared chain; none on records from before it was kept */
   by?: Address
 }
-export type WorkspaceStorage = { load(): Promise<ChainRecord[]>; save(c: ChainRecord): Promise<void> }
+export type WorkspaceStorage = { load(): Promise<ChainRecord[]>; save(c: ChainRecord): Promise<void>; remove(id: string): Promise<void> }
 
 export class MemoryWorkspaceStorage implements WorkspaceStorage {
   private chains = new Map<string, ChainRecord>()
   async load() { return [...this.chains.values()].map((c) => structuredClone(c)) }
   async save(c: ChainRecord) { this.chains.set(c.id, structuredClone(c)) }
+  async remove(id: string) { this.chains.delete(id) }
 }
 
 /** IndexedDB database "evmb-workspace": object store "chains" (ChainRecord by id). */
@@ -40,4 +44,5 @@ export class IndexedDbWorkspaceStorage implements WorkspaceStorage {
 
   load() { return this.run<ChainRecord[]>('readonly', (s) => s.getAll()) }
   async save(c: ChainRecord) { await this.run('readwrite', (s) => s.put(c)) }
+  async remove(id: string) { await this.run('readwrite', (s) => s.delete(id)) }
 }
