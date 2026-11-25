@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { CodeSource } from '@evmb/workspace'
+import type { CodeSource, Role } from '@evmb/workspace'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
 import { Nav, type Section } from './shell/Nav'
@@ -10,10 +10,11 @@ import { ChainDetail } from './chains/ChainDetail'
 import { ChainList, ChainPicker } from './chains/ChainList'
 import { DeployModal } from './chains/DeployModal'
 import { NewChainModal } from './chains/NewChainModal'
+import { OpenChainModal } from './chains/OpenChainModal'
 import { OnboardingPage } from './onboarding/OnboardingPage'
 import type { Plain } from './onboarding/view'
-import { STATUS, afterCreate, checkChainName, codeFromSearch, linkDialog, refusalCopy } from './chains/view'
-import { text, useApp, type Notice } from './state'
+import { STATUS, afterCreate, chainFromSearch, checkChainName, codeFromSearch, linkDialog, refusalCopy } from './chains/view'
+import { cancelled, text, useApp, type Notice } from './state'
 import { C, FONT } from './theme'
 
 /** The layout, all state injected: app bar (with `heading`), notice, nav + `aside` + main, footer (with `chain`). */
@@ -53,23 +54,41 @@ export function App() {
   const [retrying, setRetrying] = useState(false)
   // plain codes issued in this session (by hash), never persisted
   const [plain] = useState<Plain>(() => new Map())
-  // a ?code= link: read once, then dropped from the URL; it opens New chain, and Deploy (filled in) after the create
+  // a ?code= link: read once, then dropped from the URL; it opens New chain, and Deploy (filled in) after the create.
+  // a ?chain= link: the same; it opens Open a chain, filled in.
   const [linkCode, setLinkCode] = useState(() => codeFromSearch(location.search))
-  const [dialog, setDialog] = useState(() => linkDialog(linkCode))
+  const [dialog, setDialog] = useState(() => linkDialog(linkCode, chainFromSearch(location.search)))
   useEffect(() => {
-    if (!linkCode) return
     const u = new URL(location.href)
+    if (!u.searchParams.has('code') && !u.searchParams.has('chain')) return
     u.searchParams.delete('code')
+    u.searchParams.delete('chain')
     history.replaceState(history.state, '', u)
   }, [])
+  // the selected shared chain's access, read once per chain (and key): canRead, then access (one prompt at a time)
+  const [access, setAccess] = useState<{ id: string; readable?: boolean; role?: Role; error?: string }>()
   useEffect(() => s.workspace?.onChange(() => rerender((n) => n + 1)), [s.workspace])
   useEffect(() => { if (!s.issuer && section === 'onboarding') setSection('chains') }, [s.issuer])
 
   const ws = s.workspace
   const chains = (ws?.chains() ?? []).sort((a, b) => a.createdAt - b.createdAt)
   const chain = section === 'chains' ? chains.find((c) => c.id === selected) : undefined
+  const sharedId = chain?.status === 'shared' ? chain.id : undefined
+  useEffect(() => {
+    if (!ws || !sharedId) return
+    let live = true
+    const set = (o: { readable?: boolean; role?: Role; error?: string }) => { if (live) setAccess({ id: sharedId, ...o }) }
+    set({})
+    ws.canRead(sharedId).then(async (readable) => {
+      set({ readable })
+      if (readable) set({ readable, role: (await ws.access(sharedId)).me })
+    }).catch((e) => set({ error: cancelled(e) ? undefined : text(e) }))
+    return () => { live = false }
+  }, [ws, sharedId])
+  const shared = access && access.id === sharedId ? access : undefined
   const deploying = dialog?.kind === 'deploy' ? chains.find((c) => c.id === dialog.id) : undefined
   const openNew = () => { setSection('chains'); setDialog({ kind: 'new' }) }
+  const openShared = () => { setSection('chains'); setDialog({ kind: 'open' }) }
   const pick = (id: string) => { setSection('chains'); setSelected(id) }
 
   const create = async (name: string, desc: string) => {
@@ -78,6 +97,16 @@ export function App() {
     s.setNotice({ text: `Created “${c.name}”. It’s local until you deploy it.`, kind: 'ok' })
     setDialog(afterCreate(linkCode, c.id))
     setLinkCode(undefined)
+  }
+  const open = async (id: string) => {
+    const c = await ws!.openShared(id)
+    setDialog(undefined)
+    setSection('chains')
+    setSelected(c.id)
+    s.setNotice({ text: `Added “${c.name}”.`, kind: 'ok' })
+  }
+  const forget = (id: string) => {
+    ws!.forget(id).then(() => setSelected(undefined), (e) => s.setNotice({ text: text(e), kind: 'warn' }))
   }
   // closes this chain's Deploy only, not a dialog opened since
   const closeDeploy = (id: string) => setDialog((d) => (d?.kind === 'deploy' && d.id === id ? undefined : d))
@@ -112,8 +141,8 @@ export function App() {
         navOpen={navOpen} onToggleNav={() => setNavOpen(!navOpen)} section={section} onSection={setSection}
         issuer={s.issuer} chainCount={s.workspace?.chains().length ?? 0} workerUrl={s.workerUrl}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)}
-        heading={section === 'chains' ? <ChainPicker chains={chains} selected={chain} onPick={pick} onNew={openNew} onClear={() => setSelected(undefined)} /> : undefined}
-        aside={section === 'chains' ? <ChainList chains={chains} selected={chain?.id} onPick={pick} onNew={openNew} /> : undefined}
+        heading={section === 'chains' ? <ChainPicker chains={chains} selected={chain} role={shared?.role} onPick={pick} onNew={openNew} onClear={() => setSelected(undefined)} /> : undefined}
+        aside={section === 'chains' ? <ChainList chains={chains} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} /> : undefined}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
           open: profileOpen, me: s.me, keys: s.held, onToggle: () => setProfileOpen(!profileOpen),
@@ -121,11 +150,13 @@ export function App() {
         }}
       >
         {section === 'chains' && (chain
-          ? <ChainDetail key={chain.id} chain={chain} me={s.me} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)} follow={(id) => ws!.follow(id)} />
+          ? <ChainDetail key={chain.id} chain={chain} me={s.me} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)} follow={(id) => ws!.follow(id)}
+              role={shared?.role} readable={shared?.readable} error={shared?.error} onForget={() => forget(chain.id)} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
         {section === 'onboarding' && <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} />}
       </Shell>
       {dialog?.kind === 'new' && <NewChainModal chains={chains} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
+      {dialog?.kind === 'open' && <OpenChainModal initialId={dialog.id} onOpen={ws && open} onClose={() => setDialog(undefined)} />}
       {deploying && <DeployModal key={deploying.id} chain={deploying} issuer={s.issuer} initialCode={dialog?.kind === 'deploy' ? dialog.code : undefined} onDeploy={deploy(deploying.id)} onClose={() => setDialog(undefined)} />}
       {importing && <ImportKeyDialog onClose={() => setImporting(false)} onImport={async (k) => { await s.importKey(k); setImporting(false) }} />}
       {s.prompt && <UnlockDialog key={s.prompt.seq} {...s.prompt} onSubmit={s.submitPassphrase} onCancel={s.cancelPassphrase} />}
