@@ -12,8 +12,8 @@ the scenes and never shown, and Onboarding is a standalone nav page rather than 
 prototype has it. Nobody can give anyone else access to a chain, so "Shared with you" can't happen.
 
 This step makes the model visible and usable by two people:
-- chains you didn't create show up in Chains ("Shared with you"): root for the admin, and any chain you open by
-  link or id that your key can read;
+- chains you didn't create show up in Chains ("Shared with you") when you add them explicitly by id (or a link
+  carrying the id) and your key can read them;
 - the owner of a deployed chain can say who has access (read or write) by pasting an address;
 - a chain's contracts are listed as in the prototype's Contracts view, with Onboarding as a contract on root
   whose detail is today's Onboarding page.
@@ -21,8 +21,9 @@ This step makes the model visible and usable by two people:
 ## Goals
 
 1. **Shared chains.** A remote chain can be added by a link `<app>?chain=<id>` or by pasting an id. If my key can
-   read it, it's added to Chains with the badge `Shared with you` and remembered in this browser. Root is added
-   automatically (named `Root`) when my key can read root. A shared chain can be removed from this browser.
+   read it, it's added to Chains with the badge `Shared with you` and remembered in this browser. Nothing is added
+   automatically, root included: the admin adds `root` by id like any other chain. A shared chain can be removed
+   from this browser.
 2. **Chain access (owner only).** On a chain I'm admin of, a "Who has access" section lists the readers and writers,
    adds one by pasting an address with Read or Write, removes one, and offers `Copy link` (`?chain=<id>`). Each
    change is a real `ChainAccess` transaction on that chain.
@@ -44,13 +45,27 @@ on `ChainAccess`. The "deployer" role. `setReadOpen`. Transferring a chain's adm
   member, and removing myself as a writer/reader isn't offered (I'm the admin on chains where this section shows).
 - Any access state kept off chain: who can read or write is only what `ChainAccess` says.
 
+## Direction (Aaron, 2026-11-25), which this step must not work against
+
+- Smart contracts are the tables inside deployed chain databases. The data model and access logic live in the
+  contracts, with as little app or worker bookkeeping as possible. Indexers aggregate across chains and serve the
+  results as HTTP routes.
+- Listing "my chains" comes later, from the deploy flow: redeeming an access code will go through an onboarding
+  contract that also creates the onboarded user in a Contacts contract, and so on. Until then a chain is added
+  explicitly by its id, and this browser's per-key list is the only bookkeeping. It is temporary and is replaced
+  by that contract data.
+- Later, users get **write** but not **read** on the chain holding the deploy codes, so they submit their own
+  redeem transaction while only admins can read its contracts. That needs a ChainAccess where writers aren't
+  readers, plus a migration of the deployed root; it is not in this step.
+- Contracts may move between chains later. Chain-wide ACLs (read, write, deploy) and per-contract rules both stay.
+
 ## Approaches (how a chain you didn't create reaches your list)
 
 - **A. Link or pasted id (chosen, Aaron, 2026-11-25).** The owner sends `?chain=<id>`; the app checks it can read
-  the chain and remembers it. Root is added automatically when readable. Small, and it reuses following, which
+  the chain and remembers it. Explicit only (Aaron, 2026-11-25). Small, and it reuses following, which
   already works. Cost: a new device starts with an empty list until links are reopened.
-- B. A signed worker request "chains I can read". Closest to the prototype, but the worker would need an index
-  across every chain.
+- B. An indexer over every chain's ChainAccess answering "chains for this address". Considered and deferred:
+  listing will come from the onboarding and contacts contracts instead (Aaron, 2026-11-25).
 - C. Through contacts. The right long-term home, several steps away.
 
 And whether to include giving access (Aaron, 2026-11-25): **yes, minimal**, a pasted address only, Read or Write,
@@ -87,8 +102,6 @@ so a link can be used by a second person. Contacts and access contracts are the 
   `no access to this chain`), and stores a `shared` record. Name defaults to `Root` for root, otherwise `Chain <first 8 of id>`. Adding an id that's
   already in the list returns the existing record (a chain I created and deployed stays `deployed`).
 - `forget(id)`: removes a `shared` record from this browser (only `shared`; local chains are not deleted by this).
-- Root auto-add: when the workspace opens for `me` and `isIssuer()` (which already reads root today) succeeds, a
-  `shared` root record for `me` is ensured. No extra request or prompt beyond today's.
 - `access(id): Promise<{ admin: Address; members: {address, role: 'writer'|'reader'}[]; me: 'admin'|'writer'|'reader' }>`
   from `client.nodes(id)` (no follower). One entry per address with its highest role (my call); `me` is my highest
   role, and `reader` when only `readOpen` lets me read.
