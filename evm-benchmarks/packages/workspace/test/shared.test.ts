@@ -37,7 +37,8 @@ describe('shared chains', () => {
   test('openShared adds a readable chain as shared, by me, named "Chain <8>"; it can be followed', async () => {
     const b = await open(B.a.address)
     const c = await b.openShared(id)
-    expect(c).toMatchObject({ id, name: `Chain ${id.slice(0, 8)}`, desc: '', status: 'shared', by: B.a.address })
+    expect(c).toMatchObject({ id, name: `Chain ${id.slice(0, 8)}`, desc: '', status: 'shared', sharedBy: [B.a.address] })
+    expect(c.by).toBeUndefined()
     expect(c.dump).toBeUndefined()
     expect(b.chains()).toContainEqual(c)
     expect((await open(B.a.address)).chains()).toContainEqual(c)
@@ -53,7 +54,7 @@ describe('shared chains', () => {
 
   test('openShared("root") is named Root for the root admin', async () => {
     const r = await (await open(admin.address)).openShared('root')
-    expect(r).toMatchObject({ id: 'root', name: 'Root', status: 'shared', by: admin.address })
+    expect(r).toMatchObject({ id: 'root', name: 'Root', status: 'shared', sharedBy: [admin.address] })
   })
 
   test('openShared refuses: "nope" → bad chain id; unknown uuid → no such chain; unreadable chain → no access to this chain', async () => {
@@ -76,30 +77,48 @@ describe('shared chains', () => {
     expect((await storage.load()).filter((c) => c.id === id)).toHaveLength(1)
   })
 
-  test('shared records are per key: another key\'s is hidden, and its own openShared replaces it', async () => {
-    await (await open(B.a.address)).openShared(id)
+  test('shared records are per key: hidden from a key that hasn\'t added it; each key that adds it lists it', async () => {
+    const b = await open(B.a.address)
+    await b.openShared(id)
     const c = await open(C.a.address)
     expect(c.chains().map((x) => x.id)).not.toContain(id)
     await expect(c.follower(id)).rejects.toThrow(`no chain ${id}`)
     await expect(c.forget(id)).rejects.toThrow(`no chain ${id}`)
+    await expect(c.renameChain(id, 'x', '')).rejects.toThrow(`no chain ${id}`)
     await acl('addReader', C.a.address)
-    expect(await c.openShared(id)).toMatchObject({ status: 'shared', by: C.a.address })
-    // one record per chain id: B's is gone
-    expect((await open(B.a.address)).chains().map((x) => x.id)).not.toContain(id)
+    expect(await c.openShared(id)).toMatchObject({ status: 'shared', sharedBy: [B.a.address, C.a.address] })
+    expect((await storage.load()).filter((x) => x.id === id)).toHaveLength(1)
+    // B (reopened, as after a key switch) still lists it
+    expect((await open(B.a.address)).chains().map((x) => x.id)).toContain(id)
   })
 
-  test('forget removes only shared records', async () => {
-    const b = await open(B.a.address)
+  test('forget drops only my key: the record goes when no key is left; only shared records', async () => {
+    const b = await open(B.a.address), c = await open(C.a.address)
     await b.openShared(id)
+    await c.openShared(id)
     let changes = 0
-    b.onChange(() => changes++)
-    await b.forget(id)
+    c.onChange(() => changes++)
+    await c.forget(id)
     expect(changes).toBe(1)
-    expect(b.chains().map((x) => x.id)).not.toContain(id)
+    expect(c.chains().map((x) => x.id)).not.toContain(id)
+    expect((await open(B.a.address)).chains().find((x) => x.id === id)).toMatchObject({ sharedBy: [B.a.address] })
+    await (await open(B.a.address)).forget(id)
     expect((await storage.load()).map((x) => x.id)).not.toContain(id)
     const local = await b.createChain('mine', '')
     await expect(b.forget(local.id)).rejects.toThrow(`chain ${local.id} is local, not shared`)
     expect(b.chains().map((x) => x.id)).toContain(local.id)
+  })
+
+  test('a stale Workspace whose key has been dropped from sharedBy can\'t forget or rename it', async () => {
+    const b = await open(B.a.address), c = await open(C.a.address)
+    await b.openShared(id)
+    await c.openShared(id)
+    const staleB = await open(B.a.address)
+    await b.forget(id) // B leaves; staleB's map still lists B
+    await expect(staleB.forget(id)).rejects.toThrow(`no chain ${id}`)
+    await expect(staleB.renameChain(id, 'x', '')).rejects.toThrow(`no chain ${id}`)
+    expect((await storage.load()).find((x) => x.id === id)).toMatchObject({ sharedBy: [C.a.address], name: `Chain ${id.slice(0, 8)}` })
+    await c.forget(id)
   })
 
   test('canRead turns false after the owner removes the reader', async () => {

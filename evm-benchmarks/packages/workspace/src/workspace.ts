@@ -79,21 +79,26 @@ export class Workspace {
   /**
    * Add a cloud chain I can read by its id (trimmed, lowercased: `root` or a UUID) as `shared`, named `name` or by default
    * `Root` / `Chain <first 8 of id>`. An id already in my list gives that record unchanged. Another key's shared record of it
-   * is replaced by mine (one record per chain id).
+   * gets me added to its `sharedBy` (its name kept).
    */
   async openShared(raw: string, name?: string): Promise<ChainRecord> {
     const id = raw.trim().toLowerCase()
     if (id !== 'root' && !CHAIN_ID_RE.test(id)) throw new Error('bad chain id')
-    const had = this.records.get(id)
+    const had = await this.latest(id)
     if (had && !this.othersShared(had)) return had
     if (!(await this.canRead(id))) throw new Error('no access to this chain')
-    return this.put({ id, name: name || (id === 'root' ? 'Root' : `Chain ${id.slice(0, 8)}`), desc: '', createdAt: Date.now(), status: 'shared', by: this.o.me })
+    // ponytail: read-then-save, so two keys adding one chain at the same instant can drop one; one key is active per tab
+    const now = await this.latest(id)
+    if (now) return this.put({ ...now, sharedBy: [...now.sharedBy!, this.o.me] })
+    return this.put({ id, name: name || (id === 'root' ? 'Root' : `Chain ${id.slice(0, 8)}`), desc: '', createdAt: Date.now(), status: 'shared', sharedBy: [this.o.me] })
   }
 
-  /** Remove a shared chain from this browser (only shared ones: nothing else is deleted here). */
+  /** Remove my key from a shared chain on this browser; the record goes when no key is left (only shared ones: nothing else is deleted here). */
   async forget(id: string): Promise<void> {
-    const c = this.get(id)
+    const c = await this.stored(id)
     if (c.status !== 'shared') throw new Error(`chain ${id} is ${c.status}, not shared`)
+    const left = c.sharedBy!.filter((a) => !this.isMe(a))
+    if (left.length) return void (await this.put({ ...c, sharedBy: left }))
     await this.o.storage.remove(id)
     this.records.delete(id)
     this.changed()
@@ -269,7 +274,15 @@ export class Workspace {
     })
   }
 
-  private othersShared(c: ChainRecord): boolean { return c.status === 'shared' && this.byOther(c) }
+  private isMe(a: string) { return a.toLowerCase() === this.o.me.toLowerCase() }
+
+  /** A shared record my key hasn't added. */
+  private othersShared(c: ChainRecord): boolean { return c.status === 'shared' && !c.sharedBy?.some((a) => this.isMe(a)) }
+
+  /** `id` as stored, else as held, else none (whoever it belongs to). */
+  private async latest(id: string): Promise<ChainRecord | undefined> {
+    return (await this.o.storage.load()).find((c) => c.id === id) ?? this.records.get(id)
+  }
 
   /** `id` in my list (another key's shared record counts as absent). */
   private get(id: string): ChainRecord {
@@ -283,7 +296,9 @@ export class Workspace {
    * ponytail: loads every record (dumps included) for one; add a get(id) to WorkspaceStorage if that shows up
    */
   private async stored(id: string): Promise<ChainRecord> {
-    return (await this.o.storage.load()).find((c) => c.id === id) ?? this.get(id)
+    const c = (await this.o.storage.load()).find((c) => c.id === id) ?? this.get(id)
+    if (this.othersShared(c)) throw new Error(`no chain ${id}`)
+    return c
   }
 
   private async put(c: ChainRecord): Promise<ChainRecord> {

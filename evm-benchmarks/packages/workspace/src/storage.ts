@@ -5,11 +5,13 @@ export type ChainRecord = {
   id: string; name: string; desc: string; createdAt: number
   /**
    * unfinished: the create request may have redeemed a code but the chain wasn't confirmed; retryDeploy resends it.
-   * shared: a cloud chain added by its id (openShared), no dump; listed only for the key in `by`.
+   * shared: a cloud chain added by its id (openShared), no dump, no `by`; listed only for the keys in `sharedBy`.
    */
   status: 'local' | 'unfinished' | 'deployed' | 'shared'; dump?: SerializedState; deployedAt?: number; error?: string
-  /** the key that sent its deploy (its grant is that key's), or that added a shared chain; none on records from before it was kept */
+  /** the key that sent its deploy (its grant is that key's); none on records from before it was kept */
   by?: Address
+  /** shared records: every key on this browser that added it (one record per chain id) */
+  sharedBy?: Address[]
 }
 export type WorkspaceStorage = { load(): Promise<ChainRecord[]>; save(c: ChainRecord): Promise<void>; remove(id: string): Promise<void> }
 
