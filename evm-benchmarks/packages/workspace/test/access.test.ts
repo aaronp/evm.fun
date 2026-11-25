@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { keccak256, toBytes, type Address } from 'viem'
+import { encodeFunctionData, keccak256, toBytes, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
+import { ChainAccess } from '@evmb/contracts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, NodeClient, accessTx, mined } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
@@ -77,9 +78,27 @@ describe('chain access', () => {
     const wr = await open(W.a.address)
     await expect(wr.revoke(id, W.a.address.toLowerCase())).rejects.toThrow('can’t remove yourself')
     await expect(wr.revoke(id, 'x')).rejects.toThrow('bad address')
-    // a non-admin's revoke of someone else is the contract's refusal
+    // a non-admin's revoke of someone else is refused before signing, with the contract's words
     await expect(wr.revoke(id, C.a.address)).rejects.toThrow('admin only')
     expect((await a.access(id)).members).toContainEqual({ address: W.a.address, role: 'writer' })
+  })
+
+  test('a grant that reverts on chain rejects: the admin rotated after access() was read', async () => {
+    const a = await open(A.a.address)
+    const other = (await a.deploy((await a.createChain('rotated', '')).id, { code: await w.issue() })).id
+    const read = a.access.bind(a)
+    a.access = async (id) => {
+      const v = await read(id)
+      const c = w.as(A.a), { access } = await c.info(id)
+      const data = encodeFunctionData({ abi: ChainAccess.abi, functionName: 'setAdmin', args: [W.a.address] })
+      const n = await c.nonce(id)
+      // A stays a writer, so its grant is sent and mined (and reverts) rather than refused by the worker
+      mined(await c.submit(id, [await accessTx(A.a, n, access, 'addWriter', A.a.address),
+        await A.a.signTransaction({ type: 'eip1559', chainId: 31337, nonce: n + 1, to: access, data, gas: 300_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })]))
+      return v
+    }
+    await expect(a.grant(other, B.a.address, 'read')).rejects.toThrow('admin only')
+    expect((await (await open(W.a.address)).access(other)).members).toEqual([{ address: A.a.address, role: 'writer' }])
   })
 
   test('contracts on root lists onboarding', async () => {

@@ -1,5 +1,5 @@
 // One chain's logic, independent of Durable Objects: create from a dump + set-up block, submit, redeem codes, info.
-import { decodeFunctionData, decodeFunctionResult, encodeFunctionData, getAddress, isHex, keccak256, parseEventLogs, parseTransaction, recoverTransactionAddress, type Abi, type Address, type Hex } from 'viem'
+import { decodeErrorResult, decodeFunctionData, decodeFunctionResult, encodeFunctionData, getAddress, isHex, keccak256, parseEventLogs, parseTransaction, recoverTransactionAddress, toHex, type Abi, type Address, type Hex } from 'viem'
 import type { SerializedState } from 'webevm'
 import { Aliases, ChainAccess, Onboarding } from '@evmb/contracts'
 import type { Sql } from './sql'
@@ -17,6 +17,8 @@ const BAD_CODE = 'bad, used or expired code'
 const CURSOR_REFRESH_S = 60
 /** Most blocks one `blocks()` call returns. */
 const MAX_BLOCKS = 100
+/** The receipt fields a submit reads back (webevm's SerializedReceipt, as stored). */
+type StoredReceipt = { transactionHash: string; status: 0 | 1 }
 /** A `blocks()` page stops before the block that would pass this many stored bytes (always one block), well under the 32 MiB RPC limit. */
 const MAX_PAGE_BYTES = 8 * 1024 * 1024
 const summary = (h: SerializedBlock): BlockSummary => ({ number: h.number, hash: h.hash, stateRoot: h.stateRoot })
@@ -189,17 +191,39 @@ export class ChainService {
     }
     const { results } = fresh.length ? await this.node.apply(timestamp, fresh).catch((e) => { throw new ServiceError(e instanceof NodeFault ? 503 : 400, `block rejected: ${msg(e)}`) }) : { results: [] }
     const errors = new Map([...refusals, ...results.flatMap((r) => (r.ok ? [] : [[r.hash, r.error] as const]))])
+    const blocks = new Map<number, StoredReceipt[]>()
+    const status = (hash: Hex, n: number) => {
+      if (!blocks.has(n)) blocks.set(n, this.store.blocks(n, n)[0]!.receipts as StoredReceipt[])
+      return blocks.get(n)!.find((r) => r.transactionHash === hash)?.status
+    }
     return {
       head: summary(this.node.head()),
       // looked up after the block, so a tx sent twice in one request answers mined for both copies
-      results: hashes.map((hash): TxResult => {
+      results: await Promise.all(hashes.map(async (hash, i): Promise<TxResult> => {
         const block = this.store.blockOf(hash)
-        if (block !== undefined) return { hash, result: 'mined', block }
+        if (block !== undefined) return status(hash, block) === 0 ? { hash, result: 'mined', block, reverted: await this.#whyReverted(txs[i]!) } : { hash, result: 'mined', block }
         // classed on the leading clause, as webevm and #admit word it; a decode error may mention "nonce" too
         const reason = errors.get(hash) ?? 'not in the mined block'
         return { hash, result: 'refused', code: /^nonce too (low|high)/.test(reason) ? 'nonce' : 'invalid', reason }
-      }),
+      })),
     }
+  }
+
+  /**
+   * A reverted tx's reason: re-run as an eth_call at the head, Error(string) decoded; else `tx reverted`.
+   * ponytail: the head is the state after the tx's block (the node keeps no history), so a revert that depended on that block's
+   * earlier txs may re-run differently and report `tx reverted`; turn on webevm's stateHistory to re-run at the block before.
+   */
+  async #whyReverted(raw: Hex): Promise<string> {
+    try {
+      const tx = parseTransaction(raw)
+      const from = await recoverTransactionAddress({ serializedTransaction: raw as never })
+      await this.node.read((n) => n.request({ method: 'eth_call', params: [{ from, to: tx.to, data: tx.data, value: toHex(tx.value ?? 0n), gas: toHex(tx.gas ?? 0n) }, 'latest'] }))
+    } catch (e) {
+      const data = (e as { data?: unknown }).data
+      try { if (typeof data === 'string' && data.length > 2) { const r = decodeErrorResult({ data: data as Hex }).args?.[0]; if (typeof r === 'string') return r } } catch {}
+    }
+    return 'tx reverted'
   }
 
   /**

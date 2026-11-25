@@ -41,7 +41,7 @@ export async function ensureOnboarding(client: NodeClient, admin: LocalAccount):
     await deploy(Onboarding, [allowList], nonce + 1),
     await call(admin, nonce + 2, aliases, encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: ['onboarding', onboarding, '', '', zeroAddress] })),
   ]))
-  // mined() only says the txs are in a block; a reverted deploy or register shows here
+  // mined() throws on a reverted deploy or register; this also catches a register that pointed elsewhere
   const now = (await client.health()).root?.onboarding
   if (now !== onboarding) throw new Error(`onboarding set-up failed: root's alias is ${now}, not the deployed ${onboarding}`)
   return { onboarding, allowList }

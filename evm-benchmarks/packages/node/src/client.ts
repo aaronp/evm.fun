@@ -24,14 +24,18 @@ export const MAX_SUBMIT_BYTES = 512 * 1024
 const tx = { type: 'eip1559', maxFeePerGas: 0n, maxPriorityFeePerGas: 0n } as const
 
 export interface BlockSummary { number: number; hash: string; stateRoot: string }
-/** One submitted tx's outcome. `refused` txs are not on chain: `nonce` = wrong nonce for its sender now, `invalid` = anything else. */
-export type TxResult = { hash: Hex; result: 'mined'; block: number } | { hash: Hex; result: 'refused'; code: 'nonce' | 'invalid'; reason: string }
+/**
+ * One submitted tx's outcome. `refused` txs are not on chain: `nonce` = wrong nonce for its sender now, `invalid` = anything else.
+ * A mined tx whose receipt status is 0 has `reverted`: its revert reason, or `tx reverted` when none is known.
+ */
+export type TxResult = { hash: Hex; result: 'mined'; block: number; reverted?: string } | { hash: Hex; result: 'refused'; code: 'nonce' | 'invalid'; reason: string }
 /** Submit reply: the head after the request, and one result per tx in request order. */
 export interface SubmitResult { head: BlockSummary; results: TxResult[] }
-/** `r` if every tx was mined; else throws naming the first refused tx and its reason. For callers that need all of a submit on chain. */
+/** `r` if every tx was mined and succeeded; else throws for the first that wasn't: a refused tx with its reason, a reverted one with its revert reason. For callers that need all of a submit to take effect. */
 export function mined(r: SubmitResult): SubmitResult {
-  const no = r.results.find((x) => x.result === 'refused')
+  const no = r.results.find((x) => x.result === 'refused' || x.reverted)
   if (no?.result === 'refused') throw new Error(`tx ${no.hash} refused (${no.code}): ${no.reason}`)
+  if (no?.reverted) throw new Error(no.reverted)
   return r
 }
 /** Three forms: neither `claim` nor `chainId` (root admin creates root); `claim` (evm.fun's ChainAccess code); `chainId` (+ `redeem`, an Onboarding `redeem(code, chainId)` tx, unless already granted). */
