@@ -1,5 +1,6 @@
 import type { Address } from 'viem'
 import type { SerializedState } from 'webevm'
+import type { Contact, Group } from './contacts'
 
 export type ChainRecord = {
   id: string; name: string; desc: string; createdAt: number
@@ -20,6 +21,8 @@ export type Draft = { id: string; name: string; source: string; from?: string; u
 export type WorkspaceStorage = {
   load(): Promise<ChainRecord[]>; save(c: ChainRecord): Promise<void>; remove(id: string): Promise<void>
   loadDrafts(): Promise<Draft[]>; saveDraft(d: Draft): Promise<void>; removeDraft(id: string): Promise<void>
+  loadContacts(): Promise<Contact[]>; saveContact(c: Contact): Promise<void>; removeContact(id: string): Promise<void>
+  loadGroups(): Promise<Group[]>; saveGroup(g: Group): Promise<void>; removeGroup(id: string): Promise<void>
 }
 
 export class MemoryWorkspaceStorage implements WorkspaceStorage {
@@ -31,17 +34,25 @@ export class MemoryWorkspaceStorage implements WorkspaceStorage {
   async loadDrafts() { return [...this.drafts.values()].map((d) => structuredClone(d)) }
   async saveDraft(d: Draft) { this.drafts.set(d.id, structuredClone(d)) }
   async removeDraft(id: string) { this.drafts.delete(id) }
+  private contacts = new Map<string, Contact>()
+  async loadContacts() { return [...this.contacts.values()].map((c) => structuredClone(c)) }
+  async saveContact(c: Contact) { this.contacts.set(c.id, structuredClone(c)) }
+  async removeContact(id: string) { this.contacts.delete(id) }
+  private groups = new Map<string, Group>()
+  async loadGroups() { return [...this.groups.values()].map((g) => structuredClone(g)) }
+  async saveGroup(g: Group) { this.groups.set(g.id, structuredClone(g)) }
+  async removeGroup(id: string) { this.groups.delete(id) }
 }
 
-/** IndexedDB database "evmb-workspace": object stores "chains" (ChainRecord by id) and, from v2, "drafts" (Draft by id). */
+/** IndexedDB database "evmb-workspace": object stores "chains" (ChainRecord by id) "drafts" (Draft by id, v2), "contacts" and "groups" (v3). */
 export class IndexedDbWorkspaceStorage implements WorkspaceStorage {
   private db: Promise<IDBDatabase> | undefined
 
   private open(): Promise<IDBDatabase> {
     const p = (this.db ??= new Promise((resolve, reject) => {
-      const req = indexedDB.open('evmb-workspace', 2)
+      const req = indexedDB.open('evmb-workspace', 3)
       req.onupgradeneeded = () => {
-        for (const s of ['chains', 'drafts']) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' })
+        for (const s of ['chains', 'drafts', 'contacts', 'groups']) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' })
       }
       // a tab still open on an older version holds the upgrade until it closes
       req.onblocked = () => reject(new Error('Close other tabs of this app, then reload.'))
@@ -70,4 +81,10 @@ export class IndexedDbWorkspaceStorage implements WorkspaceStorage {
   loadDrafts() { return this.run<Draft[]>('readonly', (s) => s.getAll(), 'drafts') }
   async saveDraft(d: Draft) { await this.run('readwrite', (s) => s.put(d), 'drafts') }
   async removeDraft(id: string) { await this.run('readwrite', (s) => s.delete(id), 'drafts') }
+  loadContacts() { return this.run<Contact[]>('readonly', (s) => s.getAll(), 'contacts') }
+  async saveContact(c: Contact) { await this.run('readwrite', (s) => s.put(c), 'contacts') }
+  async removeContact(id: string) { await this.run('readwrite', (s) => s.delete(id), 'contacts') }
+  loadGroups() { return this.run<Group[]>('readonly', (s) => s.getAll(), 'groups') }
+  async saveGroup(g: Group) { await this.run('readwrite', (s) => s.put(g), 'groups') }
+  async removeGroup(id: string) { await this.run('readwrite', (s) => s.delete(id), 'groups') }
 }

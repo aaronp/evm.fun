@@ -9,6 +9,7 @@ import { Aliases, Onboarding } from '@evmb/contracts'
 import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, accessTx, codeHash, issueTx, liveSync, mined, redeemTx, revokeTx, setupTxs, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
+import { SELF_ID, checkDeleteContact, parseKeyList, type Contact, type Group } from './contacts'
 import { validName } from './recipes'
 import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
 
@@ -28,6 +29,8 @@ type Options = {
 }
 
 const CHAIN_ID = 31337
+/** the prototype's contact colours, cycled for new contacts and groups */
+const PALETTE = ['#3B5BDB', '#107569', '#6941C6', '#B54708', '#C11574', '#175CD3', '#344054']
 const NOT_ALLOWED = 'not allowed to create this chain'
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -307,6 +310,61 @@ export class Workspace {
   }
 
   async deleteDraft(id: string): Promise<void> { await this.o.storage.removeDraft(id) }
+
+  /** Every contact and group; the first call creates the self contact. */
+  async contacts(): Promise<{ contacts: Contact[]; groups: Group[] }> {
+    const { storage } = this.o
+    let contacts = await storage.loadContacts()
+    if (!contacts.some((c) => c.id === SELF_ID)) {
+      const me: Contact = { id: SELF_ID, kind: 'self', name: 'You', color: PALETTE[0], source: 'manual', keys: [], url: '', urlKeys: [] }
+      await storage.saveContact(me)
+      contacts = [me, ...contacts]
+    }
+    return { contacts, groups: await storage.loadGroups() }
+  }
+
+  /** A new contact (no `id`: gets an id and the next palette colour) or a replacement. */
+  async saveContact(c: Omit<Contact, 'id' | 'color'> & { id?: string; color?: string }): Promise<Contact> {
+    const contact = { ...c, id: c.id ?? crypto.randomUUID(), color: c.color ?? PALETTE[(await this.o.storage.loadContacts()).length % PALETTE.length] }
+    await this.o.storage.saveContact(contact)
+    return contact
+  }
+
+  /** Removes the contact and drops it from every group (the groups stay). */
+  async removeContact(id: string): Promise<void> {
+    const refusal = checkDeleteContact(id)
+    if (refusal) throw new Error(refusal)
+    for (const g of await this.o.storage.loadGroups()) {
+      if (g.members.includes(id)) await this.o.storage.saveGroup({ ...g, members: g.members.filter((m) => m !== id) })
+    }
+    await this.o.storage.removeContact(id)
+  }
+
+  async saveGroup(g: Omit<Group, 'id' | 'color'> & { id?: string; color?: string }): Promise<Group> {
+    const group = { ...g, id: g.id ?? crypto.randomUUID(), color: g.color ?? PALETTE[(await this.o.storage.loadGroups()).length % PALETTE.length] }
+    await this.o.storage.saveGroup(group)
+    return group
+  }
+
+  async removeGroup(id: string): Promise<void> { await this.o.storage.removeGroup(id) }
+
+  /** Fetches a url contact's keys. A failure keeps the last `urlKeys` and records `fetchError`; the contact is saved either way. */
+  async fetchKeys(id: string, f: typeof fetch = fetch): Promise<Contact> {
+    const c = (await this.o.storage.loadContacts()).find((x) => x.id === id)
+    if (!c) throw new Error('no such contact')
+    const fetchedAt = Date.now()
+    let next: Contact
+    try {
+      const res = await f(c.url, { credentials: 'omit' })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const json = await res.json().catch(() => { throw new Error('not JSON') })
+      next = { ...c, urlKeys: parseKeyList(json, fetchedAt), fetchedAt, fetchError: undefined }
+    } catch (e) {
+      next = { ...c, fetchedAt, fetchError: e instanceof Error ? e.message : String(e) }
+    }
+    await this.o.storage.saveContact(next)
+    return next
+  }
 
   /** Whether I may install on chain `id`: a local chain no other key has installed on or deployed; a cloud chain whose admin I am. */
   async canInstall(id: string): Promise<boolean> {
