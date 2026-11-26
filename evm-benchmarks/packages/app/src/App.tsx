@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { AccessView, ChainRecord, CodeSource, Contact, ContractView, Draft, Group, Install, Ref, Workspace } from '@evmb/workspace'
+import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type Install, type Ref, type Workspace } from '@evmb/workspace'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
 import { Empty } from './shell/Empty'
@@ -13,7 +13,9 @@ import { ChainList, ChainPicker } from './chains/ChainList'
 import { DeployModal } from './chains/DeployModal'
 import { NewChainModal } from './chains/NewChainModal'
 import { OpenChainModal } from './chains/OpenChainModal'
+import { ContactDetail } from './contacts/ContactDetail'
 import { ContactsList } from './contacts/ContactsList'
+import { GroupDetail } from './contacts/GroupDetail'
 import { NewContactModal } from './contacts/NewContactModal'
 import { NewGroupModal } from './contacts/NewGroupModal'
 import { contactRows } from './contacts/view'
@@ -159,7 +161,14 @@ export function App() {
   const [contactSel, setContactSel] = useState<Ref>()
   const [contactQuery, setContactQuery] = useState('')
   const [adding, setAdding] = useState<'contact' | 'group'>()
-  const picked = contactSel && (contactSel.kind === 'contact' ? people?.contacts : people?.groups)?.find((x) => x.id === contactSel.id)
+  // the selected contact or group; You when nothing (or something since deleted) is selected
+  const found = contactSel && (contactSel.kind === 'contact' ? people?.contacts : people?.groups)?.find((x) => x.id === contactSel.id)
+  const sel: Ref = found ? contactSel! : { kind: 'contact', id: SELF_ID }
+  const pickedContact = sel.kind === 'contact' ? people?.contacts.find((c) => c.id === sel.id) : undefined
+  const pickedGroup = sel.kind === 'group' ? people?.groups.find((g) => g.id === sel.id) : undefined
+  // save, then re-read the book; rejects with the message to show
+  const reload = async (fn: () => Promise<unknown>) => { const w = ws!; await fn(); await loadContacts(w) }
+  const removed = (name: string) => { setContactSel(undefined); s.setNotice({ text: `Deleted ${name}.`, kind: 'ok' }) }
   const created = async (ref: Ref) => { await loadContacts(ws!); setAdding(undefined); setContactSel(ref) }
   const createContact = async (name: string, kind: 'person' | 'device') =>
     created({ kind: 'contact', id: (await ws!.saveContact({ kind, name, source: 'manual', keys: [], url: '', urlKeys: [] })).id })
@@ -225,7 +234,7 @@ export function App() {
         notice={s.notice} onDismiss={() => s.setNotice(undefined)}
         heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setOpened(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
         aside={section === 'contacts'
-          ? <ContactsList sections={contactRows(people?.contacts ?? [], people?.groups ?? [], s.held, contactQuery)} selected={contactSel}
+          ? <ContactsList sections={contactRows(people?.contacts ?? [], people?.groups ?? [], s.held, contactQuery)} selected={sel}
               onPick={setContactSel} onNewContact={() => setAdding('contact')} onNewGroup={() => setAdding('group')} />
           : section === 'chains'
           ? <ChainList chains={chains} me={s.me} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
@@ -237,9 +246,15 @@ export function App() {
           onChoose: s.choose, onGenerate: () => void s.generate(), onImport: () => setImporting(true), onLock: s.lock,
         }}
       >
-        {/* ponytail: the contact and group detail panes come next (Task 5) */}
-        {section === 'contacts' && (picked
-          ? <Empty title={picked.name} text="" />
+        {/* access={[]}: who has access, by name, comes with Task 6 */}
+        {section === 'contacts' && people && (pickedContact
+          ? <ContactDetail key={pickedContact.id} contact={pickedContact} contacts={people.contacts} groups={people.groups} held={s.held} access={[]}
+              onSave={(c) => reload(() => ws!.saveContact(c))} onSaveGroup={(g) => reload(() => ws!.saveGroup(g))} onFetch={() => reload(() => ws!.fetchKeys(pickedContact.id))}
+              onDelete={() => reload(() => ws!.removeContact(pickedContact.id)).then(() => removed(pickedContact.name))}
+              onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)} />
+          : pickedGroup
+          ? <GroupDetail key={pickedGroup.id} group={pickedGroup} contacts={people.contacts} groups={people.groups} held={s.held} access={[]}
+              onSave={(g) => reload(() => ws!.saveGroup(g))} onDelete={() => reload(() => ws!.removeGroup(pickedGroup.id)).then(() => removed(pickedGroup.name))} onOpenChain={pick} />
           : <Empty title="Nothing selected" text="Pick a contact or group from the list." />)}
         {section === 'chains' && (chain
           ? <ChainDetail key={chain.id} chain={chain} me={s.me} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)} follow={(id) => ws!.follow(id)}

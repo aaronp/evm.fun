@@ -1,8 +1,29 @@
 import type { Address } from 'viem'
-import { resolve, type Contact, type Group, type Ref } from '@evmb/workspace'
-import { initials } from '../chains/view'
+import { effectiveKeys, keyAddress, resolve, type Contact, type Group, type Ref } from '@evmb/workspace'
+import { ago, initials, plural } from '../chains/view'
 
 export { initials }
+
+/** The prototype's keysLabel. */
+export const keysLabel = (n: number) => (n === 0 ? 'no keys' : plural(n, 'key', 'keys'))
+
+/** A held key's label on You (default `This browser`). */
+export const heldLabel = (c: Contact, a: string) => c.heldLabels?.[a.toLowerCase()] ?? 'This browser'
+
+/** The prototype's fetch status line for a url contact (`warn`: amber, else green). */
+export function fetchStatus(c: Contact, now: number): { text: string; warn: boolean } {
+  if (c.url === '') return { text: 'Add the URL where this contact publishes their public keys.', warn: true }
+  if (c.fetchedAt === undefined) return { text: 'Not fetched yet.', warn: true }
+  if (c.fetchError) return { text: 'Couldn’t reach this URL ' + ago(now, c.fetchedAt) + '. Using the last keys it returned.', warn: true }
+  return { text: 'Fetched ' + ago(now, c.fetchedAt) + ' · ' + keysLabel(effectiveKeys(c).length) + ' found', warn: false }
+}
+
+/** Copy my keys: You's effective keys, then the held ones not already listed (by address). */
+export function myKeys(c: Contact, held: string[]): { label: string; key: string }[] {
+  const listed = effectiveKeys(c).map(({ label, key }) => ({ label, key }))
+  const seen = new Set(listed.map((k) => keyAddress(k.key)?.toLowerCase()))
+  return [...listed, ...held.filter((a) => !seen.has(a.toLowerCase())).map((a) => ({ label: heldLabel(c, a), key: a }))]
+}
 
 export type ContactRow = { ref: Ref; name: string; initials: string; color: string; round: boolean; tag?: 'YOU'; count: number; problem?: string }
 export type ContactSection = { title: 'You' | 'People' | 'Devices' | 'Groups'; empty: string; rows: ContactRow[] }
