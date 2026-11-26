@@ -69,6 +69,8 @@ describe('chain access', () => {
     await a.revoke(id, B.a.address.toLowerCase())
     expect((await a.access(id)).members.map((m) => m.address)).not.toContain(B.a.address)
     expect(await b.canRead(id)).toBe(false)
+    // a non-reader's access read is the workspace's refusal, not the node's `403: …`
+    await expect(b.access(id)).rejects.toThrow(/^no access to this chain$/)
   })
 
   test('revoke refuses the admin and me', async () => {

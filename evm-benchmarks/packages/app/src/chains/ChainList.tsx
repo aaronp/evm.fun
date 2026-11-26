@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ChainRecord, Role } from '@evmb/workspace'
 import { C, ICONS, R, SHADOW } from '../theme'
-import { MY_ACCESS, STATUS, badge, glyph, initials, plural, roleLabel } from './view'
+import { MY_ACCESS, STATUS, badge, byOther, glyph, initials, plural, roleLabel } from './view'
 
 const PLUS = 'M12 5v14M5 12h14'
 const chevron = (size: number, stroke = 'currentColor') => (
@@ -15,7 +15,7 @@ const icon = (d: string, size: number) => (
 const action = { display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44, padding: '0 12px', border: 0, borderRadius: R.md, background: 'transparent', font: 'inherit', fontSize: 15, color: C.text, cursor: 'pointer' } as const
 
 /** The prototype's SECOND TIER for Chains: New chain and Open a chain, then "Your chains" and "Shared with you". */
-export function ChainList(p: { chains: ChainRecord[]; selected?: string; onPick(id: string): void; onNew(): void; onOpen(): void }) {
+export function ChainList(p: { chains: ChainRecord[]; me?: string; selected?: string; onPick(id: string): void; onNew(): void; onOpen(): void }) {
   const section = (title: string, list: ChainRecord[], empty: string) => (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
       <h2 style={{ margin: '12px 12px 4px', fontSize: 12, fontWeight: 600, letterSpacing: '.06em', textTransform: 'uppercase', color: C.muted }}>{title}</h2>
@@ -29,8 +29,8 @@ export function ChainList(p: { chains: ChainRecord[]; selected?: string; onPick(
                 <span aria-hidden="true" style={glyph(c.id, 30)}>{initials(c.name)}</span>
                 <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1, textAlign: 'left' }}>
                   <span style={{ fontSize: 14, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.name}</span>
-                  {/* a shared chain's role needs a signed read: it shows in its detail, not here */}
-                  <span style={{ fontSize: 12, color: C.muted }}>{c.status === 'shared' ? STATUS.shared.label : `${STATUS[c.status].label} · ${MY_ACCESS}`}</span>
+                  {/* a shared chain's (or another key's deployed one's) role needs a signed read: it shows in its detail, not here */}
+                  <span style={{ fontSize: 12, color: C.muted }}>{c.status === 'shared' || byOther(c, p.me) ? STATUS[c.status].label : `${STATUS[c.status].label} · ${MY_ACCESS}`}</span>
                 </span>
               </button>
             </li>
@@ -52,10 +52,12 @@ export function ChainList(p: { chains: ChainRecord[]; selected?: string; onPick(
 }
 
 /** The prototype's heading slot for Chains: the selected chain (or the section with "Select chain"), and the switcher. */
-export function ChainPicker(p: { chains: ChainRecord[]; selected?: ChainRecord; role?: Role; onPick(id: string): void; onNew(): void; onClear(): void }) {
+export function ChainPicker(p: { chains: ChainRecord[]; selected?: ChainRecord; me?: string; role?: Role; onPick(id: string): void; onNew(): void; onClear(): void }) {
   const [open, setOpen] = useState(false)
   const run = (fn: () => void) => () => { setOpen(false); fn() }
   const c = p.selected
+  // Admin of my own chains; a shared one's, or another key's deployed one's, once its access read gives my role
+  const mine = !!c && c.status !== 'shared' && !byOther(c, p.me)
   const toggle = { onClick: () => setOpen(!open), 'aria-haspopup': 'listbox' as const, 'aria-expanded': open, className: 'hov' }
   const deployed = p.chains.filter((x) => x.status === 'deployed').length
   const menuItem = { display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, padding: '0 10px', border: 0, borderRadius: R.sm, background: 'transparent', font: 'inherit', fontSize: 14, cursor: 'pointer' } as const
@@ -70,8 +72,7 @@ export function ChainPicker(p: { chains: ChainRecord[]; selected?: ChainRecord; 
               <span style={{ fontSize: 17, fontWeight: 600, whiteSpace: 'nowrap' }}>{c.name}</span>
               <span style={badge(c.status)}>{STATUS[c.status].label}</span>
             </span>
-            {/* a shared chain's role: once its detail has read it */}
-            {(c.status !== 'shared' || p.role) && <span style={{ fontSize: 13, color: C.muted, whiteSpace: 'nowrap' }}>You: {c.status === 'shared' ? roleLabel(p.role!) : MY_ACCESS}</span>}
+            {(mine || p.role) && <span style={{ fontSize: 13, color: C.muted, whiteSpace: 'nowrap' }}>You: {mine ? MY_ACCESS : roleLabel(p.role!)}</span>}
           </span>
           {chevron(16, C.muted)}
         </button>

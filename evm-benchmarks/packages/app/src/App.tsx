@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { AccessView, CodeSource, ContractView } from '@evmb/workspace'
+import type { AccessView, CodeSource, ContractView, Workspace } from '@evmb/workspace'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
 import { Empty } from './shell/Empty'
@@ -18,7 +18,7 @@ import { ContractList, ContractsPage } from './contracts/ContractsPage'
 import { contractCard } from './contracts/view'
 import { OnboardingPage } from './onboarding/OnboardingPage'
 import type { Plain } from './onboarding/view'
-import { STATUS, afterCreate, chainFromSearch, checkChainName, codeFromSearch, linkDialog, refusalCopy } from './chains/view'
+import { STATUS, afterCreate, chainFromSearch, checkChainName, codeFromSearch, linkDialog, openRefusalCopy, refusalCopy } from './chains/view'
 import { cancelled, text, useApp, type Notice } from './state'
 import { C, FONT } from './theme'
 
@@ -70,8 +70,8 @@ export function App() {
     u.searchParams.delete('chain')
     history.replaceState(history.state, '', u)
   }, [])
-  // the selected cloud chain's access, read once per chain (and key): a shared one's canRead, then access (one prompt at a time)
-  const [access, setAccess] = useState<{ id: string; readable?: boolean; view?: AccessView; error?: string }>()
+  // the selected cloud chain's access, read once per chain and Workspace (key): a shared one's canRead, then access (one prompt at a time)
+  const [access, setAccess] = useState<{ id: string; ws: Workspace; readable?: boolean; view?: AccessView; error?: string }>()
   useEffect(() => s.workspace?.onChange(() => rerender((n) => n + 1)), [s.workspace])
 
   const ws = s.workspace
@@ -83,16 +83,16 @@ export function App() {
   useEffect(() => {
     if (!ws || !cloudId) return
     let live = true
-    const set = (o: { readable?: boolean; view?: AccessView; error?: string }) => { if (live) setAccess({ id: cloudId, ...o }) }
+    const set = (o: { readable?: boolean; view?: AccessView; error?: string }) => { if (live) setAccess({ id: cloudId, ws, ...o }) }
     set({})
-    // a deployed chain is mine: no canRead
+    // a deployed chain: no canRead (another key's may refuse the access read, shown as its error)
     ;(isShared ? ws.canRead(cloudId) : Promise.resolve(undefined)).then(async (readable) => {
       set({ readable })
       if (readable !== false) set({ readable, view: await ws.access(cloudId) })
-    }).catch((e) => set({ error: cancelled(e) ? undefined : text(e) }))
+    }).catch((e) => set({ error: cancelled(e) ? undefined : openRefusalCopy(text(e)) }))
     return () => { live = false }
   }, [ws, cloudId])
-  const shared = access && access.id === cloudId ? access : undefined
+  const shared = access && access.id === cloudId && access.ws === ws ? access : undefined
   // the selected cloud chain's contracts, read once each time the Contracts view opens on it (a shared chain's is a full download)
   const [contracts, setContracts] = useState<{ id: string; list?: ContractView[]; error?: string }>()
   const contractsId = section === 'contracts' && inCloud ? chain.id : undefined
@@ -102,7 +102,7 @@ export function App() {
     let live = true
     const set = (o: { list?: ContractView[]; error?: string }) => { if (live) setContracts({ id: contractsId, ...o }) }
     set({})
-    ws.contracts(contractsId).then((list) => set({ list }), (e) => set({ error: cancelled(e) ? undefined : text(e) }))
+    ws.contracts(contractsId).then((list) => set({ list }), (e) => set({ error: cancelled(e) ? undefined : openRefusalCopy(text(e)) }))
     return () => { live = false }
   }, [ws, contractsId])
   const listed = chain && contracts?.id === chain.id ? contracts : undefined
@@ -112,10 +112,11 @@ export function App() {
   const openAlias = opened && opened.id === chain?.id ? opened.alias : undefined
   const openContract = listed?.list?.find((c) => c.name === openAlias)
   const onSection = (x: Section) => { setSection(x); setOpened(undefined) }
-  // Who has access: add or remove, then show the fresh access (and my role) if that chain's still the one read
+  // Who has access: add or remove, then show the fresh access (and my role) if that chain and key are still the ones read
   const changeAccessOf = (id: string) => async (address: string, role?: 'read' | 'write') => {
-    const view = await changeAccess(ws!, id, address, role)
-    setAccess((a) => (a?.id === id ? { ...a, view } : a))
+    const w = ws!
+    const view = await changeAccess(w, id, address, role)
+    setAccess((a) => (a?.id === id && a.ws === w ? { ...a, view } : a))
   }
   const deploying = dialog?.kind === 'deploy' ? chains.find((c) => c.id === dialog.id) : undefined
   const openNew = () => { setSection('chains'); setDialog({ kind: 'new' }) }
@@ -172,9 +173,9 @@ export function App() {
         navOpen={navOpen} onToggleNav={() => setNavOpen(!navOpen)} section={section} onSection={onSection}
         chainCount={s.workspace?.chains().length ?? 0} contractCount={contractCount} workerUrl={s.workerUrl}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)}
-        heading={<ChainPicker chains={chains} selected={chain} role={shared?.view?.me} onPick={setSelected} onNew={openNew} onClear={() => setSelected(undefined)} />}
+        heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setOpened(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
         aside={section === 'chains'
-          ? <ChainList chains={chains} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
+          ? <ChainList chains={chains} me={s.me} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
           : <ContractList chain={chain} list={listed?.list} open={openContract?.name} onBrowse={() => setOpened(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{

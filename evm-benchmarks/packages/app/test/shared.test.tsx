@@ -74,6 +74,22 @@ describe('shared chains', () => {
     expect(h).not.toContain('You: Admin')
     expect(h).not.toContain('can’t read')
     expect(detail({ error: 'no such chain' })).toContain('no such chain')
+    // pending, or a cancelled prompt: not shown as readable
+    expect(detail({})).not.toContain('Shared with you. It lives in the cloud.')
+  })
+
+  test('a deployed chain by another key: no Admin in the list or picker (its role once read); its read error shows', () => {
+    const me = '0x00000000000000000000000000000000000000a1', other = mine({ status: 'deployed', by: '0x00000000000000000000000000000000000000b2' })
+    expect(html(<ChainList chains={[other]} me={me} onPick={noop} onNew={noop} onOpen={noop} />)).not.toContain('Admin')
+    expect(html(<ChainPicker chains={[other]} selected={other} me={me} onPick={noop} onNew={noop} onClear={noop} />)).not.toContain('Admin')
+    expect(html(<ChainPicker chains={[other]} selected={other} me={me} role="reader" onPick={noop} onNew={noop} onClear={noop} />)).toContain('You: Reader')
+    // mine (any case) still says Admin
+    const own = { ...other, by: me.toUpperCase().replace('0X', '0x') }
+    expect(html(<ChainList chains={[own]} me={me} onPick={noop} onNew={noop} onOpen={noop} />)).toContain('Deployed · Admin')
+    expect(html(<ChainPicker chains={[own]} selected={own} me={me} onPick={noop} onNew={noop} onClear={noop} />)).toContain('You: Admin')
+    const err = html(<ChainDetail chain={other} me={me} error="Your key can’t read that chain. Ask its owner to add you." onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
+    expect(err).toContain('role="alert"')
+    expect(err).toContain('Your key can’t read that chain.')
   })
 
   test('an unreadable shared chain shows "Your key can’t read this chain any more." and Remove from this browser', () => {

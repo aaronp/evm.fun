@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { AccessView, ChainRecord, Role } from '@evmb/workspace'
 import { C, FONT, R, S, short } from '../theme'
 import { AccessSection } from './AccessSection'
-import { MY_ACCESS, STATUS, ago, badge, glyph, initials, roleLabel } from './view'
+import { MY_ACCESS, STATUS, ago, badge, byOther, glyph, initials, roleLabel } from './view'
 
 const card = { display: 'flex', flexDirection: 'column', gap: 16, padding: 24, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const
 const h3 = (t: string) => <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{t}</h3>
@@ -34,7 +34,7 @@ export function ChainDetail(p: {
   const deployed = c.status === 'deployed'
   const shared = c.status === 'shared'
   // its deploy was sent by another key (its grant is that key's): only that key can retry it
-  const other = !!c.by && !!p.me && c.by.toLowerCase() !== p.me.toLowerCase()
+  const other = byOther(c, p.me)
   useEffect(() => (deployed ? p.follow?.(c.id) : undefined), [c.id, deployed])
   const [name, setName] = useState(c.name)
   const [desc, setDesc] = useState(c.desc)
@@ -78,11 +78,11 @@ export function ChainDetail(p: {
         </div>
       </section>
 
-      {shared && (p.error
-        ? <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}>{p.error}</p>
-        : p.readable === false
-          ? state({ title: 'Your key can’t read this chain any more.', tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' } })
-          : <p style={{ margin: 0, padding: 16, borderRadius: R.lg, background: '#F5F8FF', border: '1px solid #C7D7FE', fontSize: 14, color: C.text }}>Shared with you. It lives in the cloud.</p>)}
+      {(shared || deployed) && p.error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}>{p.error}</p>}
+      {/* nothing until the read says it's readable: a pending or cancelled read isn't access */}
+      {shared && !p.error && (p.readable === false
+        ? state({ title: 'Your key can’t read this chain any more.', tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' } })
+        : p.readable && <p style={{ margin: 0, padding: 16, borderRadius: R.lg, background: '#F5F8FF', border: '1px solid #C7D7FE', fontSize: 14, color: C.text }}>Shared with you. It lives in the cloud.</p>)}
 
       {!shared && <section style={card}>
         {h3('Deployment')}

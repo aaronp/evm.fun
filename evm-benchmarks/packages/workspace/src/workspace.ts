@@ -33,6 +33,11 @@ const address = (raw: string): Address => {
   if (!/^0x[0-9a-fA-F]{40}$/.test(a)) throw new Error('bad address')
   return a.toLowerCase() as Address
 }
+/** A cloud read whose refusal reads as the workspace's: 403 → `no access to this chain`, 404 → `no such chain`. */
+const cloud = <A>(p: Promise<A>): Promise<A> => p.catch((e) => {
+  if (e instanceof NodeError && (e.status === 403 || e.status === 404)) throw new Error(e.status === 403 ? 'no access to this chain' : 'no such chain', { cause: e })
+  throw e
+})
 const message = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Error ? e.message : String(e))
 
 /** A local chain's node (as packages/node/scripts/bootstrap.ts freshDump), from `dump` or a fresh genesis; disposed after `fn`. */
@@ -118,11 +123,10 @@ export class Workspace {
   /** Whether my key can read cloud chain `id` (GET /chains/<id>): 403 → false, 404 → `no such chain`. */
   async canRead(id: string): Promise<boolean> {
     try {
-      await this.client(`Open chain ${id}`).info(id)
+      await cloud(this.client(`Open chain ${id}`).info(id))
       return true
     } catch (e) {
-      if (e instanceof NodeError && e.status === 403) return false
-      if (e instanceof NodeError && e.status === 404) throw new Error('no such chain', { cause: e })
+      if (e instanceof Error && e.message === 'no access to this chain') return false
       throw e
     }
   }
@@ -176,7 +180,7 @@ export class Workspace {
 
   /** Who may use cloud chain `id` (a read, for any reader): its admin, every other member once with its highest role, and my role (`reader` when only readOpen lets me read). */
   async access(id: string): Promise<AccessView> {
-    const v = await this.client(`Read access to ${id}`).nodes(id)
+    const v = await cloud(this.client(`Read access to ${id}`).nodes(id))
     const members = v.members.flatMap((m) => (m.role === 'admin' ? [] : [{ address: m.address, role: m.role }]))
     return { admin: v.admin, members, me: this.isMe(v.admin) ? 'admin' : (members.find((m) => this.isMe(m.address))?.role ?? 'reader') }
   }
@@ -189,7 +193,7 @@ export class Workspace {
     const was = v.members.find((m) => same(m.address, a))?.role
     if (was === 'writer') throw new Error('already a writer')
     if (was === 'reader' && role === 'read') throw new Error('already a reader')
-    if (v.me !== 'admin') throw new Error('admin only') // the contract's revert; a mined revert would otherwise pass unseen
+    if (v.me !== 'admin') throw new Error('admin only') // refused before signing; the contract would revert it too
     await this.accessTxs(id, `Give ${short(a)} ${role} access`, [role === 'read' ? 'addReader' : 'addWriter'], a)
   }
 
@@ -208,10 +212,10 @@ export class Workspace {
     const read = async (f: Follower, aliases: Address) => (await call<Alias[]>(f, this.o.me, aliases, Aliases.abi as Abi, 'all'))
       .map(({ name, target, recipe, params, access }) => ({ name, address: target, recipe, params, access }))
     const client = this.client(`Read contracts of ${id}`)
-    if (id === 'root') { const { aliases } = await client.info('root'); return this.onRoot((f) => read(f, aliases)) }
+    if (id === 'root') { const { aliases } = await cloud(client.info('root')); return this.onRoot((f) => read(f, aliases)) }
     const c = this.get(id)
     if (c.status !== 'deployed' && c.status !== 'shared') return []
-    const { aliases } = await client.info(id)
+    const { aliases } = await cloud(client.info(id))
     // ponytail: a fresh copy from the cloud per call (no follower store: a live follow() may hold the stored one); keep one per chain, like root's, if this gets busy
     const f = await Follower.open(client, id, this.o.wasm)
     try { return await read(f, aliases) } finally { await f.dispose() }

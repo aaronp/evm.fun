@@ -220,7 +220,7 @@ export class ChainService {
       const from = await recoverTransactionAddress({ serializedTransaction: raw as never })
       await this.node.read((n) => n.request({ method: 'eth_call', params: [{ from, to: tx.to, data: tx.data, value: toHex(tx.value ?? 0n), gas: toHex(tx.gas ?? 0n) }, 'latest'] }))
     } catch (e) {
-      const data = (e as { data?: unknown }).data
+      const data = (e as { data?: unknown } | null | undefined)?.data
       try { if (typeof data === 'string' && data.length > 2) { const r = decodeErrorResult({ data: data as Hex }).args?.[0]; if (typeof r === 'string') return r } } catch {}
     }
     return 'tx reverted'
