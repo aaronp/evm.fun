@@ -1099,6 +1099,23 @@ Admins issue access codes on root (an `Onboarding` contract with an `AllowList` 
 - [ ] Checked in a browser (`make dev-services`, `make app`): issue a code, redeem it in a second profile and deploy, vouch as an issuer, revoke, wrong passphrase, three themes, phone width
 ```
 
+### Shared chains, chain access and Contracts (t-151 step 2)
+- id: t-157
+- parent: t-151
+- tags: chains, access, web, size-L
+- history:
+  - Doing @ 2026-11-26T09:00:00Z
+
+```md
+Second step of the Chain workspace app: open a chain shared with you by its id or a `?chain=` link (per browser and per key), a "Who has access" section where an admin grants and removes Read and Write, and a Contracts view. Onboarding becomes the `onboarding` contract on root (Chains › Root › Contracts › Onboarding); the standalone nav item is gone. Workspace: `openShared`, `forget`, `canRead`, `access`, `grant`, `revoke`, `contracts`. Risks R64, R65, R66.
+```
+
+```dod
+- [x] `@evmb/workspace` shared chains, access and contracts built and tested
+- [x] `@evmb/app` Open a chain, Who has access, Contracts built; READMEs and risks written
+- [ ] Checked in a browser (`make dev-services`, `make app`): two profiles, share with Read and Write, remove access, Contracts and Onboarding on root, three themes, phone width
+```
+
 ### Followers: streaming instead of polling
 - id: t-144
 - parent: t-112

@@ -1181,3 +1181,55 @@ Known limits (plan 24):
 | The grant and plaintext key exist only inside a callback; Lock drops the in-memory signer | Preventive | Partial |
 | Auto-lock after 15 minutes idle drops the in-memory signer | Preventive | Partial |
 | Keep a copy of the key elsewhere: there is no recovery by design | Corrective | None yet |
+
+## R64 · The shared-chains list is per browser
+- impact: 2
+- likelihood: 4
+- target: 2x2
+- appetite: 4
+- category: Usability
+- driver: Claude
+- approver: Aaron
+
+A chain shared with you is a record in this browser's storage, added by its id (`Open a chain…` or a `?chain=` link). Another browser or device, or cleared site data, starts with an empty "Shared with you" list, and nothing is added automatically; the grant itself lives on the chain, so re-adding the id restores it. The list is also per key: switching keys hides the other key's chains. Access is not synced across devices.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The grant is on the chain; re-add the id or open the link on any browser | Corrective | Strong |
+| A chain whose access was revoked shows "Your key can’t read this chain any more." with Remove from this browser | Detective | Strong |
+
+## R65 · A reader sees the whole chain, until removed
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 6
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Read access is all or nothing: a reader sees every block, tx and the full state of the chain, including data written before they were added. A reader can also keep a copy they have already synced, so removing them stops future reads but can't recall what they saw. A grant stays until the admin removes it.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The grant dialog says "Read means they can see everything on this chain." | Preventive | Partial |
+| Only the admin grants; Who has access lists every member, and Remove drops every role of an address | Detective | Strong |
+| Keep sensitive data on a separate chain with a smaller list | Preventive | Partial |
+
+## R66 · contracts() boots a follower per call
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Performance
+- driver: Claude
+- approver: Aaron
+
+`contracts()` boots a short-lived follower per call (ponytail; cache later). Each call downloads the chain's state, so opening Contracts on a large chain, or on All contracts across many chains, is slow and costs worker reads (see R57).
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Root's contracts come from its already-open local copy | Preventive | Partial |
+| Cache one follower per chain when it gets busy | Corrective | None yet |
