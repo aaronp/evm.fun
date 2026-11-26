@@ -1,6 +1,6 @@
 # @evmb/workspace
 
-What an app does, without UI: local chains (webevm, kept in browser storage), deploy to the worker with a code or vouched by an issuer, retrying a failed create without a new code, following deployed chains, and issuing, listing and revoking onboarding codes on root, opening chains shared with you, managing who has access, listing a chain's contracts, and installing contracts and calling them. Depends on `@evmb/node`, `@evmb/contracts` and `@evmb/keys`; `@evmb/app` is its first user. ADR-0026.
+What an app does, without UI: local chains (webevm, kept in browser storage), deploy to the worker with a code or vouched by an issuer, retrying a failed create without a new code, following deployed chains, and issuing, listing and revoking onboarding codes on root, opening chains shared with you, managing who has access (to several keys at once), an address book of contacts and groups, listing a chain's contracts, and installing contracts and calling them. Depends on `@evmb/node`, `@evmb/contracts` and `@evmb/keys`; `@evmb/app` is its first user. ADR-0026.
 
 Test: `bun test packages/workspace`. End to end against the local worker: `make e2e-node` (runs `scripts/e2e-onboarding.ts`; starts the worker if needed).
 
@@ -20,3 +20,12 @@ Test: `bun test packages/workspace`. End to end against the local worker: `make 
 - `read(id, address, abi, fn, args)`, `write(id, address, abi, fn, args)` (simulated first, so a revert throws its reason before signing; one at a time per chain) and `events(id, address, abi, limit = 20)` (newest first). A cloud chain's events come from the worker's blocks, a local chain's from its dump.
 - Drafts: `drafts()` (newest first), `saveDraft({ id?, name, source, from? })`, `deleteDraft(id)`; kept in this browser's storage for every key, not in chain state.
 - Refusals (exact strings): `bad name`, `name taken`, `admin only` (all before signing), `deployed but not named: <reason>` (the contract is on the chain without a name), `names not copied: <reason>`, `bad marketplace index` (`@evmb/app`'s index parser).
+
+## Contacts
+
+- Types (`contacts.ts`): `Contact` (`kind` `self | person | device`, `source` `manual | url`, `keys`, `url`, `urlKeys`, `fetchedAt`, `fetchError`, `heldLabels`), `Group` (`members`: contact ids), `Ref`. A key is an address or an uncompressed public key; `keyAddress` maps either to a checksummed address (viem `publicKeyToAddress`) and compares case-insensitively.
+- `contacts()` returns `{ contacts, groups }` and the first call creates the self contact (id `me`, name `You`). `saveContact` / `saveGroup` create (no `id`: new id and the next palette colour) or replace. `removeContact` refuses `You can’t delete yourself.` and drops the contact from every group. `removeGroup`.
+- `fetchKeys(id, f = fetch)`: plain `fetch(url, { credentials: 'omit' })`, parsed by `parseKeyList` (`{ keys: [{ label, key }] }`, at most 100, any bad entry throws `bad key list`). A failure keeps the last `urlKeys`, records `fetchError` and `fetchedAt`, and the contact is saved either way.
+- Pure helpers: `resolve(ref, contacts, groups, held)` gives `{ name, addresses, problems }` (deduplicated; You also includes the held addresses once; problems are `No public keys yet`, `No keys fetched from the URL yet`, `Key URL unreachable, using last known keys`), `nameFor(address, ...)`, `groupsOf`, `checkContactName`, `checkGroupName`, `checkKey`, `keyListJson`.
+- `grantMany(id, addresses, role)` returns `{ granted, skipped, failed: { address, reason }[] }`. Admin only (`admin only`, before signing). Access is read once; duplicates count once; addresses that already have the role (or are the admin) are skipped; each send is one tx on the chain's queue, and a failed send is recorded while the rest still go. It does not throw for a failed send.
+- Storage: IndexedDB `evmb-workspace` version 3 adds the stores `contacts` and `groups` (keyPath `id`) to `chains` and `drafts`; the `onblocked` / `onversionchange` handling from version 2 is kept. Contacts are per browser, for every key, and are not part of chain state.

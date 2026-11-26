@@ -1133,6 +1133,23 @@ Third step of the Chain workspace app: Deploy a contract (Marketplace of built-i
 - [ ] Checked in a browser (`make dev-services`, `make app`, `bunx serve --cors examples/market`): editor mounts and click-to-jump on an error line; Read, Write and Events on a KeyValueStore installed from `examples/market` served locally; deploy of a local chain with installs, then the names on the cloud chain; Retry copying names
 ```
 
+### Contacts: people, devices and groups (t-151 step 4)
+- id: t-159
+- parent: t-151
+- tags: contacts, access, web, size-M
+- history:
+  - Doing @ 2026-11-27T09:00:00Z by Claude
+
+```md
+Fourth step of the Chain workspace app: a Contacts section (You, People, Devices, Groups) of public keys kept in this browser, added by hand or fetched from a URL (`{ "keys": [{ "label", "key" }] }`), and access by name: Who has access takes a contact or group and grants every key at once, with names shown in the list. Workspace: `contacts`, `saveContact`, `removeContact`, `saveGroup`, `removeGroup`, `fetchKeys`, `grantMany`, IndexedDB v3. Risks R74–R76. Design: `docs/superpowers/specs/2026-11-27-contacts-design.md`.
+```
+
+```dod
+- [x] Workspace contacts, groups, key URL fetch and `grantMany`, app Contacts and access by name built and tested
+- [x] READMEs and risks R74–R76 written
+- [ ] Checked in a browser (`make dev-services`, `make app`): add a person by pasted key, a device from a served key URL, a group of both, grant the group on a deployed chain, names in Who has access; open the app with existing chains after this upgrade (IndexedDB v3) and confirm the chains are still there and Contacts opens; rename a held key then remove another key (the label is kept); Copy my keys; cancel the passphrase during a group grant
+```
+
 ### Followers: streaming instead of polling
 - id: t-144
 - parent: t-112

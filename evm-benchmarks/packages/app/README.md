@@ -1,10 +1,21 @@
 # @evmb/app
 
-The user-friendly chain app (React 19 + Vite), built from the prototype over `@evmb/workspace` and `@evmb/keys`: app shell, Chains (create locally, deploy with a code or as an issuer, open a shared chain), who has access to a chain, and Contracts (root's Onboarding contract issues, lists and revokes codes; Deploy a contract installs built-in and marketplace contracts and your own drafts, and each installed contract has a page to read, write and see events). evm.fun (`@evmb/web`) is unchanged. Local only for now: mychain.dev fronts evm.fun.
+The user-friendly chain app (React 19 + Vite), built from the prototype over `@evmb/workspace` and `@evmb/keys`: app shell, Chains (create locally, deploy with a code or as an issuer, open a shared chain), who has access to a chain (by name, from Contacts), Contacts (people, devices and groups with their public keys), and Contracts (root's Onboarding contract issues, lists and revokes codes; Deploy a contract installs built-in and marketplace contracts and your own drafts, and each installed contract has a page to read, write and see events). evm.fun (`@evmb/web`) is unchanged. Local only for now: mychain.dev fronts evm.fun.
 
 Run: `make dev-services` (the worker, http://127.0.0.1:8799), then `make app` and open the URL Vite prints, **http://localhost:5174** or the next free port (not 127.0.0.1: the worker's CORS allows `localhost` only). `VITE_WORKER_URL` points the app at another worker. To issue codes, import the root admin key (`ROOT_ADMIN_KEY` from `.env.local`) from the profile menu, add the chain `root` (Chains › Open a chain…), then open Chains › Root › Contracts › Onboarding.
 
 Try sharing with two browser profiles: in profile A, deploy a chain, open it and under Who has access add profile B's address as Read or Write, then Copy link. In profile B (its own key), open the link (`?chain=<id>`, or Chains › Open a chain…) and click Add; the chain appears under Shared with you. Remove A's grant and B sees "Your key can’t read this chain any more." The shared list is per browser and per key. Read means they can see everything on the chain.
+
+## Contacts
+
+The Contacts section (nav) is a local address book of people and devices, so you give access by name instead of pasting addresses. It is kept in this browser's storage (IndexedDB), not in any chain; it never signs or prompts, only a grant signs.
+
+- **You** is always first (can't be deleted). It lists the keys held in this browser (`held`, each with an editable label), plus keys you add by hand; Generate key, Import key… and Copy my keys sit here. Copy my keys copies `{ "keys": [{ "label", "key" }] }` with your listed keys, then the held ones not already listed.
+- **People** and **Devices** (New contact: kind Person or Device) come in two sources. Listed here: add keys by label and a pasted address (`0x` + 40 hex) or uncompressed public key (`0x04` + 128 hex); public keys become addresses, and a key already listed (same address, any case) is refused. From a URL: the contact publishes its keys at a URL and Fetch now reads them.
+- Key URL format (any static host with CORS): `{ "keys": [{ "label": string, "key": string }] }`, at most 100 entries; any bad entry, a non-JSON body or an HTTP error counts as a failed fetch. Fetching is a plain `fetch` with no credentials and only happens on Save URL or Fetch now. A failed fetch keeps the last keys and the list says `Key URL unreachable, using last known keys`.
+- **Groups** (New group) are sets of contacts. Deleting a contact removes it from its groups; the groups stay. A contact or group with no usable keys shows why in the list and can't be given access.
+- A contact's page shows its groups and `Has access to`: the chains among those you can read where any of its addresses has a role (`Owner`, `Write` or `Read`, best of its addresses, with ` (some keys)` when not every address is covered).
+- Access by name: on a chain you own, Who has access has a `Choose a contact or group…` picker with Read or Write; it grants every address the choice resolves to, in one go. The notice reads `Gave <n> keys <Read|Write> access.` plus ` <n> already had it.` and ` <n> failed: <first reason>` when non-zero. Members rows show the contact's name when an address belongs to one (You owns the held keys).
 
 ## Contract studio
 
