@@ -117,6 +117,11 @@ describe('AbiForm', () => {
       [{ name: 'n', type: 'uint8' }, { name: 'i', type: 'int16' }, { name: 'a', type: 'address' }, { name: 's', type: 'string' }, { name: 'b', type: 'bool' }, { name: 'x', type: 'uint256[]' }],
       [' 255 ', '-3', me, 'hi', 'true', '[1, 2]'],
     )).toEqual({ args: [255n, -3n, me, 'hi', true, [1n, 2n]] })
+    // above 2^53: exact, in arrays and tuple fields; strings that look like numbers stay strings
+    expect(parseArgs([{ name: 'x', type: 'uint256[]' }], ['[1234567890123456789]'])).toEqual({ args: [[1234567890123456789n]] })
+    const t = { name: 't', type: 'tuple', components: [{ name: 'n', type: 'uint256' }, { name: 's', type: 'string' }] }
+    expect(parseArgs([t], ['{"n": 1234567890123456789, "s": "12 3"}'])).toEqual({ args: [{ n: 1234567890123456789n, s: '12 3' }] })
+    expect(parseArgs([{ name: 'x', type: 'uint256[]' }], ['[1.5]'])).toHaveProperty('error')
   })
 })
 
