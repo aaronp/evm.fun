@@ -8,6 +8,7 @@ import type { Sql } from './sql'
 import { ChainService, ServiceError, checkSetup } from './service'
 import type { NodeConfig } from './node'
 import { CHAIN_ID_RE } from './onboarding'
+import { serveApi } from './api'
 import { MAX_CREATE_BYTES, MAX_SUBMIT_BYTES, type BlockSummary, type CreateChainRequest } from './client'
 
 /** A request as a chain sees it (plain data, so it crosses a Durable Object RPC boundary). */
@@ -68,7 +69,7 @@ export async function handle(req: Request, deps: RouterDeps): Promise<Response> 
   try {
     if (req.method === 'GET' && url.pathname === '/health') return json({ status: 200, body: { ok: true, root: await deps.chain('root').rootInfo() } })
     // POST /chains goes to the root chain: it checks the code, then creates the new chain
-    const id = url.pathname === '/chains' ? 'root' : url.pathname.match(/^\/chains\/([\w-]{1,64})(\/[\w-]*)?$/)?.[1]
+    const id = url.pathname === '/chains' ? 'root' : url.pathname.match(/^\/chains\/([\w-]{1,64})(\/[\w-]*|\/api\/.+)?$/)?.[1]
     if (!id) return json({ status: 404, body: { error: 'not found' } })
     if (req.method === 'GET' && url.pathname === `/chains/${id}/subscribe`) {
       if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return json({ status: 426, body: { error: 'expected a websocket upgrade' } })
@@ -177,7 +178,8 @@ export class ChainHost implements ChainHandleLike {
     const route = `${r.method} ${rest.join('/')}`
     const isRoot = id === 'root'
     await this.#ready(id)
-    const known = url.pathname === '/chains' ? isRoot && r.method === 'POST' : ['GET ', 'POST submit', 'GET nonce', 'GET state', 'GET blocks', 'GET subscribe', 'GET nodes', 'POST join', ...(isRoot ? ['GET codes'] : [])].includes(route)
+    const isApi = r.method === 'GET' && rest[0] === 'api' && rest.length >= 3
+    const known = url.pathname === '/chains' ? isRoot && r.method === 'POST' : isApi || ['GET ', 'POST submit', 'GET nonce', 'GET state', 'GET blocks', 'GET subscribe', 'GET nodes', 'POST join', ...(isRoot ? ['GET codes'] : [])].includes(route)
     if (!known) return { status: 404, body: { error: 'not found' } }
     if (url.pathname !== '/chains' && !this.service) return { status: 404, body: { error: 'no such chain' } }
     const signer = await this.#auth(r)
@@ -185,6 +187,7 @@ export class ChainHost implements ChainHandleLike {
     const s = this.service!
 
     if (url.pathname === '/chains') return this.#createChain(signer, r)
+    if (isApi) return this.#api(s, signer as Address, rest, url.searchParams)
     switch (route) {
       case 'GET ':
         if (!(await s.canRead(signer))) throw new ServiceError(403, `${signer} is not a reader of this chain`)
@@ -224,6 +227,17 @@ export class ChainHost implements ChainHandleLike {
       default: // GET codes
         if (signer !== this.cfg.rootAdmin.toLowerCase()) throw new ServiceError(403, 'only the root admin can list codes')
         return { status: 200, body: await s.codes() }
+    }
+  }
+
+  /** GET api/<api>/<path…>: no chain read check; the API's own callers list decides, and the read runs as the signer. */
+  async #api(s: ChainService, signer: Address, [, api, ...path]: string[], query: URLSearchParams): Promise<Reply> {
+    try {
+      return await serveApi({ call: (to, data, from) => s.readAs(from, to, data), alias: (n) => s.alias(n) }, signer, api!, path.join('/'), query)
+    } catch (e) {
+      // an undecodable result or a node fault: its first line, never a stack
+      const why = (e as { shortMessage?: string }).shortMessage ?? String((e as Error)?.message ?? e).split('\n')[0]
+      return { status: 500, body: { error: `can't read ${api}: ${why}` } }
     }
   }
 

@@ -6,6 +6,7 @@ import type { Sql } from './sql'
 import { chainAcl, type ACL } from './acl'
 import { ChainStore, type SerializedBlock } from './store'
 import { ChainNode, NodeFault, type NodeConfig } from './node'
+import { ApiError } from './api'
 import { codeHash, GRANT_CREATE_CHAIN, GRANT_DEPLOY, GRANT_READER, GRANT_WRITER, type BlockRecord, type BlockSummary, type CodeRecord, type Member, type NodesView, type RemoteChainInfo, type SubmitResult, type TxResult } from './client'
 
 export class ServiceError extends Error {
@@ -126,11 +127,23 @@ export class ChainService {
   #onboarding: Address | null = null
   /** Root: the Onboarding registered as alias "onboarding" (null if none yet; cached once found). */
   async onboarding(): Promise<Address | null> {
-    if (!this.#onboarding) {
-      const { target } = await this.call(Aliases.abi, 'get', ['onboarding'], this.aliases)
-      if (BigInt(target) !== 0n) this.#onboarding = target
-    }
+    this.#onboarding ??= (await this.alias('onboarding')) ?? null
     return this.#onboarding
+  }
+
+  /** The contract registered in Aliases as `name`, if any. */
+  async alias(name: string): Promise<Address | undefined> {
+    const { target } = await this.call(Aliases.abi, 'get', [name], this.aliases)
+    return BigInt(target) !== 0n ? target : undefined
+  }
+
+  /** eth_call `data` to `to` as `from` on the head state; a revert throws ApiError(422, its reason). */
+  readAs(from: Address, to: Address, data: Hex): Promise<Hex> {
+    return this.node.read((n) => n.request({ method: 'eth_call', params: [{ from, to, data }, 'latest'] })).then((r) => r as Hex, (e) => {
+      // webevm's RpcError: code 3 is a revert, its data the revert bytes
+      if ((e as { code?: unknown })?.code !== 3) throw e
+      throw new ApiError(422, revertReason((e as { data?: unknown }).data) ?? (e as Error).message)
+    })
   }
 
   async #needOnboarding(): Promise<Address> {
@@ -220,8 +233,8 @@ export class ChainService {
       const from = await recoverTransactionAddress({ serializedTransaction: raw as never })
       await this.node.read((n) => n.request({ method: 'eth_call', params: [{ from, to: tx.to, data: tx.data, value: toHex(tx.value ?? 0n), gas: toHex(tx.gas ?? 0n) }, 'latest'] }))
     } catch (e) {
-      const data = (e as { data?: unknown } | null | undefined)?.data
-      try { if (typeof data === 'string' && data.length > 2) { const r = decodeErrorResult({ data: data as Hex }).args?.[0]; if (typeof r === 'string') return r } } catch {}
+      const r = revertReason((e as { data?: unknown } | null | undefined)?.data)
+      if (r !== undefined) return r
     }
     return 'tx reverted'
   }
@@ -401,6 +414,15 @@ export class ChainService {
   dispose(): Promise<void> {
     return this.node.dispose()
   }
+}
+
+/** Error(string)'s reason, or a Panic as `Panic(<code>)`; undefined for anything else (a custom error needs its ABI). */
+function revertReason(data: unknown): string | undefined {
+  try {
+    if (typeof data !== 'string' || data.length <= 2) return undefined
+    const r = decodeErrorResult({ data: data as Hex })
+    return r.errorName === 'Error' ? (r.args[0] as string) : `${r.errorName}(${r.args.join(', ')})`
+  } catch { return undefined }
 }
 
 async function ethCall(n: { request(a: { method: string; params: unknown[] }): Promise<unknown> }, to: Address, abi: Abi, fn: string, args: unknown[] = []) {
