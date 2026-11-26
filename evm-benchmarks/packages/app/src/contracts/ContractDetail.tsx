@@ -1,16 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { Abi, AbiFunction } from 'viem'
 import { compileInWorker } from '@evmb/solc'
-import { parseRecipe, type ChainRecord, type ContractView, type EventView, type Workspace } from '@evmb/workspace'
+import { defaultMapping, mappingText, parseRecipe, type ChainRecord, type Contact, type ContractView, type EventView, type Group, type Workspace } from '@evmb/workspace'
+import type { Address } from 'viem'
+import { ApiPage } from '../apis/ApiPage'
+import { ApisCard } from '../apis/ApisCard'
+import { apiName, apisFor, isApi } from '../apis/view'
 import { cancelled, text } from '../state'
 import { AbiForm, parseArgs } from '../studio/AbiForm'
 import type { MarketEntry } from '../studio/market'
 import { resolveAbi, type Resolved } from '../studio/resolve'
 import { C, FONT, R, S } from '../theme'
-import { TYPES, contractCard, permBadge, tile } from './view'
+import { TYPES, card, contractCard, permBadge, tile } from './view'
 
 type Market = { url: string; entries: MarketEntry[] }
-const card = { margin: 0, padding: 24, display: 'flex', flexDirection: 'column', gap: 16, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const
 const h3 = (t: string) => <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{t}</h3>
 const alert = (t: string) => <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, overflowWrap: 'anywhere' }}>{t}</p>
 const note = (t: string) => <p style={{ margin: 0, padding: 14, borderRadius: R.md, background: '#FFFAEB', border: '1px solid #FEDF89', fontSize: 14, color: '#93370D' }}>{t}</p>
@@ -54,12 +57,14 @@ function Fn(p: { f: AbiFunction; action: 'Call' | 'Send'; onRun(args: unknown[])
 
 /**
  * A contract other than root's Onboarding: name, address, recipe and params; then, by its `resolved` ABI, Read (view
- * and pure functions), Write (nonpayable) and Events (`events`, newest first), or why its functions can't be shown.
+ * and pure functions), Write (nonpayable) and Events (`events`, newest first), or why its functions can't be shown;
+ * then `children` (its APIs card, or an API's page).
  */
 export function ContractDetail(p: {
   contract: ContractView; chainName: string; market?: Market
   resolved?: Resolved; events?: EventView[]; eventsError?: string
   onRead?(fn: string, args: unknown[]): Promise<unknown>; onWrite?(fn: string, args: unknown[]): Promise<void>
+  children?: ReactNode
 }) {
   const k = p.contract
   const c = contractCard(k, p.chainName, p.market)
@@ -125,26 +130,49 @@ export function ContractDetail(p: {
             : <p style={{ margin: 0, fontSize: 14, color: C.muted }}>No events yet</p>)}
         </section>
       </>}
+      {p.children}
     </div>
   )
 }
 
-/** ContractDetail for chain `chain` on `ws`: resolves the ABI (drafts, compile, the market URL), reads events, and reloads them after a write. */
-export function ContractPage(p: { ws: Workspace; chain: ChainRecord; contract: ContractView; market: Market }) {
+/**
+ * ContractDetail for chain `chain` on `ws`: resolves the ABI (drafts, compile, the market URL), reads events, and reloads
+ * them after a write; its APIs card (the chain's HTTP APIs serving it, read from `contracts`). An HTTP API shows its page.
+ */
+export function ContractPage(p: {
+  ws: Workspace; chain: ChainRecord; contract: ContractView; market: Market
+  contracts?: ContractView[]; canAddApi?: boolean; origin: string; me?: string; contacts?: Contact[]; groups?: Group[]; held?: Address[]
+  onOpen(alias: string): void; onAddApi(a: { name: string; routes: string }): Promise<void>
+}) {
   const { ws, chain, contract: k } = p
+  const api = isApi(k)
   const [resolved, setResolved] = useState<Resolved>()
   const [ev, setEv] = useState<{ list?: EventView[]; error?: string }>({})
+  const [apis, setApis] = useState<ContractView[]>()
   const loadEvents = (abi: Abi) => ws.events(chain.id, k.address, abi).then((list) => setEv({ list }), (e) => setEv({ error: text(e) }))
   useEffect(() => {
+    if (api) return
     let live = true
     ws.drafts().then((drafts) => resolveAbi(k, { drafts, compile: compileInWorker, marketUrl: p.market.url }))
       .then((r) => { if (!live) return; setResolved(r); if ('abi' in r) void loadEvents(r.abi) }, (e) => { if (live) setResolved({ error: text(e) }) })
     return () => { live = false }
   }, [ws, chain.id, k.address, k.recipe])
+  useEffect(() => {
+    if (api || !p.contracts) return
+    let live = true
+    apisFor(k.address, p.contracts, (name) => ws.api(chain.id, name)).then((l) => { if (live) setApis(l) })
+    return () => { live = false }
+  }, [ws, chain.id, k.address, p.contracts])
   const abi = resolved && 'abi' in resolved ? resolved.abi : undefined
+  const people = { contacts: p.contacts, groups: p.groups, held: p.held }
   return (
     <ContractDetail contract={k} chainName={chain.name} market={p.market} resolved={resolved} events={ev.list} eventsError={ev.error}
       onRead={(fn, args) => ws.read(chain.id, k.address, abi!, fn, args)}
-      onWrite={async (fn, args) => { await ws.write(chain.id, k.address, abi!, fn, args); void loadEvents(abi!) }} />
+      onWrite={async (fn, args) => { await ws.write(chain.id, k.address, abi!, fn, args); void loadEvents(abi!) }}>
+      {api
+        ? <ApiPage ws={ws} chain={chain} contract={k} origin={p.origin} me={p.me} {...people} />
+        : <ApisCard apis={apis} canAdd={p.canAddApi} name={apiName(k.name, (p.contracts ?? []).map((c) => c.name))}
+            routes={abi ? mappingText(defaultMapping(abi)) : ''} onOpen={p.onOpen} onAdd={p.onAddApi} />}
+    </ContractDetail>
   )
 }

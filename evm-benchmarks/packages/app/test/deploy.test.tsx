@@ -42,7 +42,7 @@ describe('deploy a contract', () => {
   test('chips are All plus the types present; the Marketplace URL field shows the url', () => {
     const h = page()
     const group = /aria-label="Category"[\s\S]*?<\/div>/.exec(h)![0]
-    expect([...group.matchAll(/aria-pressed="(?:true|false)"[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(['All', 'Token', 'Access', 'Storage'])
+    expect([...group.matchAll(/aria-pressed="(?:true|false)"[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(['All', 'Token', 'Access', 'API', 'Storage'])
     expect(h).toContain('Marketplace URL')
     expect(h).toContain(`value="${URL_}"`)
     expect(card(h, 'Key–value store')).toContain('Storage · v0.1')
@@ -67,7 +67,7 @@ describe('deploy a contract', () => {
     expect(panel).toContain('Name on this chain')
     expect(panel).toContain('value="token-2"')
     expect(panel).not.toContain('Edit source')
-    expect(page({ select: items([kv], URL_)[2]!.key })).toContain('Edit source')
+    expect(page({ select: items([kv], URL_)[builtins.length]!.key })).toContain('Edit source')
   })
 
   test('Onboarding on a local chain: the reason and a disabled deploy', () => {
@@ -97,10 +97,10 @@ describe('deploy a contract', () => {
     const f = (async (u: string) => u === 'https://m.test/market/KeyValueStore.sol' ? new Response(source) : new Response('', { status: 404 })) as unknown as typeof fetch
     const abi = [{ type: 'constructor', inputs: [], stateMutability: 'nonpayable' }]
     const compile = async () => ({ contracts: [{ file: 'f', name: 'A', abi: [], bytecode: '0x01' as const }, { file: 'f', name: 'KeyValueStore', abi, bytecode: '0x02' as const }], errors: [] })
-    const m = await build(items([kv], URL_)[2]!, URL_, compile, f)
+    const m = await build(items([kv], URL_)[builtins.length]!, URL_, compile, f)
     expect(m).toEqual({ abi, bytecode: '0x02', recipe: `market:${URL_}#kv@v0.1;contract=KeyValueStore;sha256=${await sha256Hex(source)}` })
     const bad = async () => ({ contracts: [], errors: [{ severity: 'error' as const, message: 'ParserError: oops', line: 3 }] })
-    await expect(build(items([kv], URL_)[2]!, URL_, bad, f)).rejects.toThrow('ParserError: oops')
+    await expect(build(items([kv], URL_)[builtins.length]!, URL_, bad, f)).rejects.toThrow('ParserError: oops')
   })
 })
 

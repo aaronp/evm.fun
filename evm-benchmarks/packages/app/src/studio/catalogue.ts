@@ -1,4 +1,4 @@
-import { MintableToken, Onboarding, type Contract } from '@evmb/contracts'
+import { HttpApi, MintableToken, Onboarding, type Contract } from '@evmb/contracts'
 import { parseRecipe, type ChainRecord, type ContractView } from '@evmb/workspace'
 import { typeOf, type ContractType } from '../contracts/view'
 import type { MarketEntry } from './market'
@@ -16,10 +16,12 @@ export const builtins: Item[] = [
     desc: 'A fungible token the owner can mint.', note: 'Owner starts as you; hand it over with transferOwnership.', source: 'builtin' },
   { key: 'builtin:onboarding', id: 'onboarding', name: 'Onboarding', type: 'Access', version: 'Built-in', publisher: 'Built-in', roles: ['Issuer'],
     desc: ONBOARDING_DESC, source: 'builtin' },
+  { key: 'builtin:http-api', id: 'http-api', name: 'HTTP API', type: 'API', version: 'Built-in', publisher: 'Built-in', roles: ['Admin'],
+    desc: 'Serves a contract’s data over HTTP routes, to the people you choose.', note: 'Choose who can edit its routes and who can call it from its page.', source: 'builtin' },
 ]
 
 /** A built-in's package contract (for its bytecode and ABI). */
-export const builtinContract = (id: string): Contract | undefined => ({ token: MintableToken, onboarding: Onboarding } as Record<string, Contract>)[id]
+export const builtinContract = (id: string): Contract | undefined => ({ token: MintableToken, onboarding: Onboarding, 'http-api': HttpApi } as Record<string, Contract>)[id]
 
 /** Built-ins first, then the marketplace's entries as `Community`; an unknown type is Custom. */
 export function items(market: MarketEntry[], marketUrl: string): Item[] {

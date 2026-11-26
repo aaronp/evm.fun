@@ -48,11 +48,11 @@ describe('catalogue', () => {
     const all = items(es, URL_)
     expect(all.slice(0, builtins.length)).toEqual(builtins)
     expect(builtins[0]!.note).toBe('Owner starts as you; hand it over with transferOwnership.')
-    expect(all.slice(2).map((i) => [i.id, i.type, i.publisher])).toEqual([['kv', 'Storage', 'Community'], ['z', 'Custom', 'Community']])
+    expect(all.slice(builtins.length).map((i) => [i.id, i.type, i.publisher])).toEqual([['kv', 'Storage', 'Community'], ['z', 'Custom', 'Community']])
   })
   test('onChain', () => {
     const [token, onboarding] = builtins as [typeof builtins[0], typeof builtins[0]]
-    const kv = items(es, URL_)[2]!
+    const kv = items(es, URL_)[builtins.length]!
     expect(onChain(token, [view(formatRecipe({ kind: 'builtin', id: 'token', sha256: 'ab' }))])).toBe(true)
     expect(onChain(token, [])).toBe(false)
     expect(onChain(onboarding, [view('', 'onboarding')])).toBe(true)

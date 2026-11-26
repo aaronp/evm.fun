@@ -2,9 +2,10 @@ import { useEffect, useState, type CSSProperties } from 'react'
 import { hexToBytes, type Abi, type AbiParameter, type Hex } from 'viem'
 import { compileInWorker, type CompileResult } from '@evmb/solc'
 import { formatRecipe, sha256Hex, type ChainRecord, type ContractView, type Draft, type Install } from '@evmb/workspace'
+import { apiName, isApi } from '../apis/view'
 import { TYPES, tile } from '../contracts/view'
 import { cancelled, text } from '../state'
-import { C, R, S } from '../theme'
+import { C, FONT, R, S } from '../theme'
 import { AbiForm, parseArgs } from './AbiForm'
 import { builtinContract, defaultName, installable, items, onChain, type Item } from './catalogue'
 import { CreateTab, forkDraft, type NewDraft } from './CreateTab'
@@ -67,12 +68,14 @@ const glyph = (d: string, size: number, stroke: number) => (
 /**
  * The prototype's "Deploy a contract" (studio) pane: Marketplace tab with type chips, cards and the selected one's
  * panel. `onInstall` gets the contract to deploy and name; its refusal shows inline as given. Create your own
- * (and a market item's Edit source) makes drafts with `onNewDraft`, which opens the editor.
+ * (and a market item's Edit source) makes drafts with `onNewDraft`, which opens the editor. HTTP API takes a contract
+ * of the chain as its target and its routes (blank: the target's default) and goes to `onAddApi`.
  */
 export function DeployPage(p: {
   chain: ChainRecord; installed: ContractView[]; canInstall?: boolean; market: Market; select?: string
   drafts: Draft[]; tab?: 'market' | 'create'
   onMarketUrl(url: string): void; onInstall(c: Install): Promise<void>
+  onAddApi?(a: { name: string; target: ContractView; routes: string }): Promise<void>
   onNewDraft(d: NewDraft): Promise<void>; onOpenDraft(d: Draft): void; onDeleteDraft(id: string): void
 }) {
   const [tab, setTab] = useState(p.tab ?? 'market')
@@ -82,9 +85,13 @@ export function DeployPage(p: {
   const sel = all.find((i) => i.key === picked) ?? all[0]!
   const taken = p.installed.map((c) => c.name)
   // the name and args typed for the selected item (until then: the default name, no args)
-  const [form, setForm] = useState<{ key: string; name?: string; values: string[] }>()
+  const [form, setForm] = useState<{ key: string; name?: string; values: string[]; target?: string; routes?: string }>()
   const typed = form?.key === sel.key ? form : { key: sel.key, values: [] }
-  const name = typed.name ?? defaultName(sel.id, taken)
+  // HTTP API: a target picked from the chain's contracts (not another API), not its constructor's raw inputs
+  const api = sel.source === 'builtin' && sel.id === 'http-api'
+  const targets = p.installed.filter((c) => !isApi(c))
+  const target = targets.find((c) => c.name === typed.target)
+  const name = typed.name ?? (target ? apiName(target.name, taken) : defaultName(sel.id, taken))
   const [built, setBuilt] = useState<Record<string, Built | { error: string }>>({})
   const b = built[sel.key]
   useEffect(() => {
@@ -101,11 +108,17 @@ export function DeployPage(p: {
   const reason = installable(sel, p.chain) ?? (p.canInstall === false ? `You don’t have Deploy permission on ${p.chain.name}.` : undefined)
   const ready = b && 'abi' in b ? b : undefined
   const inputs: readonly AbiParameter[] = (ready?.abi.find((x) => x.type === 'constructor') as { inputs?: AbiParameter[] } | undefined)?.inputs ?? []
-  const canDeploy = !reason && p.canInstall === true && !!ready && !busy
+  const canDeploy = !reason && p.canInstall === true && !!ready && !busy && (!api || (!!target && !!p.onAddApi))
   const shownErr = err?.key === sel.key ? err.text : b && 'error' in b ? b.error : undefined
 
   const deploy = async () => {
     if (!ready) return
+    if (api) {
+      setErr(undefined)
+      setBusy(true)
+      try { await p.onAddApi!({ name, target: target!, routes: typed.routes ?? '' }) } catch (e) { if (!cancelled(e)) setErr({ key: sel.key, text: text(e) }) } finally { setBusy(false) }
+      return
+    }
     const parsed = parseArgs(inputs, typed.values)
     if ('error' in parsed) return setErr({ key: sel.key, text: parsed.error })
     setErr(undefined)
@@ -195,7 +208,20 @@ export function DeployPage(p: {
               </div>
             </div>
             {sel.source === 'market' && !b && <span style={{ fontSize: 13, color: C.muted }}>Compiling…</span>}
-            <AbiForm inputs={inputs} values={typed.values} disabled={busy} onChange={(values) => setForm({ ...typed, name, values })} />
+            {api
+              ? <>
+                  <label style={S.label}>Contract
+                    <select value={typed.target ?? ''} disabled={busy} onChange={(e) => setForm({ ...typed, target: e.target.value })} style={S.input}>
+                      <option value="">Choose a contract…</option>
+                      {targets.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+                    </select>
+                  </label>
+                  <label style={S.label}>Routes
+                    <textarea value={typed.routes ?? ''} disabled={busy} spellCheck={false} rows={6} placeholder="Blank: every view function of the contract, at its name"
+                      onChange={(e) => setForm({ ...typed, routes: e.target.value })} style={{ ...S.input, padding: 12, fontFamily: FONT.mono, fontSize: 13, resize: 'vertical' }} />
+                  </label>
+                </>
+              : <AbiForm inputs={inputs} values={typed.values} disabled={busy} onChange={(values) => setForm({ ...typed, name, values })} />}
             <label style={S.label}>Name on this chain
               <input type="text" value={name} disabled={busy} spellCheck={false} onChange={(e) => setForm({ ...typed, name: e.target.value })} style={S.input} />
             </label>
