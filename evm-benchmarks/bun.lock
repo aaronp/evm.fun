@@ -39,8 +39,16 @@
     "packages/app": {
       "name": "@evmb/app",
       "dependencies": {
+        "@codemirror/language": "^6.11.0",
+        "@codemirror/state": "^6.5.2",
+        "@codemirror/view": "^6.38.0",
+        "@evmb/contracts": "workspace:*",
         "@evmb/keys": "workspace:*",
+        "@evmb/solc": "workspace:*",
         "@evmb/workspace": "workspace:*",
+        "@lezer/highlight": "^1.2.1",
+        "@replit/codemirror-lang-solidity": "^6.0.2",
+        "codemirror": "^6.0.2",
         "react": "^19",
         "react-dom": "^19",
         "revm-wasm": "0.3.1",
@@ -142,6 +150,14 @@
         "webevm": "0.9.1",
       },
     },
+    "packages/solc": {
+      "name": "@evmb/solc",
+      "devDependencies": {
+        "@evmb/contracts": "workspace:*",
+        "@openzeppelin/contracts": "5.6.1",
+        "solc": "0.8.38",
+      },
+    },
     "packages/swap": {
       "name": "@evmb/swap",
       "dependencies": {
@@ -169,6 +185,7 @@
         "@evmb/node": "workspace:*",
         "@evmb/orderbook": "workspace:*",
         "@evmb/pool": "workspace:*",
+        "@evmb/solc": "workspace:*",
         "@evmb/swap": "workspace:*",
         "@lezer/highlight": "^1.2.1",
         "@openzeppelin/contracts": "5.6.1",
@@ -376,6 +393,8 @@
     "@evmb/orderbook": ["@evmb/orderbook@workspace:packages/orderbook"],
 
     "@evmb/pool": ["@evmb/pool@workspace:packages/pool"],
+
+    "@evmb/solc": ["@evmb/solc@workspace:packages/solc"],
 
     "@evmb/swap": ["@evmb/swap@workspace:packages/swap"],
 
