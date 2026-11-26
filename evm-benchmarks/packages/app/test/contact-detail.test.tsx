@@ -30,13 +30,13 @@ describe('contact detail', () => {
       expect(h).toContain(t)
     expect(h).toContain('2 keys · 1 group · access to 0 chains')
     expect(h).toMatch(/role="radio" aria-checked="true"[^>]*>Listed here/)
-    expect(h).not.toContain('Fetch now')
+    expect(h).not.toContain('Refresh')
     expect(h).not.toContain('Generate key')
   })
 
-  test('a url contact: URL field, Fetch now, From URL rows, no add-key form', () => {
+  test('a url contact: URL field, Refresh, From URL rows, no add-key form', () => {
     const h = detail(ana)
-    for (const t of ['value="https://keys.example/ana.json"', 'Save URL', 'Fetch now', 'From URL', 'Desk', '1 key from a URL · 1 group · access to 0 chains', 'Fetched 2 min ago · 1 key found'])
+    for (const t of ['value="https://keys.example/ana.json"', 'Save URL', 'Refresh', 'From URL', 'Desk', '1 key from a URL · 1 group · access to 0 chains', 'Fetched 2 min ago · 1 key found'])
       expect(h).toContain(t)
     expect(h).toMatch(/role="radio" aria-checked="true"[^>]*>From a URL/)
     expect(h).not.toContain('Add key')

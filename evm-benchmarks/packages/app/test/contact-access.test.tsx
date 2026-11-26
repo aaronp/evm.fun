@@ -58,7 +58,9 @@ describe('access by contact', () => {
     expect(r.view).toBe(views.get('c1')!.view)
     expect(r.notice).toBe('Gave 1 keys Read access.')
     calls.length = 0
-    await expect(grantRef(ws, 'c1', { kind: 'contact', id: 'nil' }, 'read', contacts, groups, [])).rejects.toThrow('No public keys yet')
+    await expect(grantRef(ws, 'c1', { kind: 'contact', id: 'nil' }, 'read', contacts, groups, [])).rejects.toThrow('No keys yet, so this contact can’t be given access.')
+    const web: Contact = { ...empty, id: 'web', name: 'Web', source: 'url', url: 'https://k.example' }
+    await expect(grantRef(ws, 'c1', { kind: 'contact', id: 'web' }, 'read', [...contacts, web], groups, [])).rejects.toThrow('No keys from the URL yet, so this contact can’t be given access.')
     await expect(grantRef(ws, 'c1', { kind: 'group', id: 'e' }, 'read', contacts, groups, [])).rejects.toThrow('Group has no members')
     expect(calls).toEqual([])
   })

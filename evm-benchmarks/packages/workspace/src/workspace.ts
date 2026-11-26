@@ -257,7 +257,10 @@ export class Workspace {
         if (hasRole(v, a, role)) { r.skipped.push(raw); continue }
         await this.sendGrant(id, a, role)
         r.granted.push(raw)
-      } catch (e) { r.failed.push({ address: raw, reason: e instanceof Error ? e.message : String(e) }) }
+      } catch (e) {
+        if (e instanceof Error && e.message === 'cancelled') throw e // a cancelled passphrase stops the call, not just this address
+        r.failed.push({ address: raw, reason: e instanceof Error ? e.message : String(e) })
+      }
     }
     return r
   }

@@ -60,11 +60,12 @@ export function resolve(ref: Ref, contacts: Contact[], groups: Group[], held: Ad
   }
   const g = groups.find((x) => x.id === ref.id)
   if (!g) throw new Error('bug: unknown group ' + ref.id)
-  const members = g.members.map((id) => resolve({ kind: 'contact', id }, contacts, groups, held))
+  // a member id with no contact (deleted in another tab) is skipped
+  const members = g.members.flatMap((id) => contacts.filter((c) => c.id === id)).map((c) => resolveContact(c, held))
   const seen = new Set<string>()
   const addresses = members.flatMap((m) => m.addresses).filter((a) => !seen.has(a.toLowerCase()) && !!seen.add(a.toLowerCase()))
   const problems = members.filter((m) => m.problems.length > 0).map((m) => m.name + ': ' + m.problems[0]!.toLowerCase())
-  if (g.members.length === 0) problems.push('Group has no members')
+  if (members.length === 0) problems.push('Group has no members')
   return { name: g.name, addresses, problems }
 }
 

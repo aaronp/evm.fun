@@ -1370,7 +1370,7 @@ A contact from a URL is resolved to addresses when you grant. Granting reads the
 | Control | Type | Effectiveness |
 |---|---|---|
 | Who has access lists each address; Remove revokes it | Corrective | Partial |
-| Fetch now before granting to use current keys | Preventive | Partial |
+| Refresh before granting to use current keys | Preventive | Partial |
 
 ## R75 · Contacts are kept only in this browser
 - impact: 2

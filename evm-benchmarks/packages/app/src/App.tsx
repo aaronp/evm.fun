@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type Install, type Ref, type Workspace } from '@evmb/workspace'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
@@ -102,16 +102,20 @@ export function App() {
       if (readable !== false) {
         const view = await ws.access(cloudId)
         set({ readable, view })
-        remember(ws, cloudId, view)
+        if (live) remember(ws, cloudId, view)
       }
     }).catch((e) => set({ error: cancelled(e) ? undefined : openRefusalCopy(text(e)) }))
     return () => { live = false }
   }, [ws, cloudId])
   const shared = access && access.id === cloudId && access.ws === ws ? access : undefined
   // every access view read so far, per Workspace (key), for the Has access to cards (Contacts never reads one itself)
+  // a read or grant that finishes after a key switch (w is no longer ws) is dropped, so it can't clear or pollute the new key's views
   const [seen, setSeen] = useState<{ ws: Workspace; views: Map<string, AccessView> }>()
-  const remember = (w: Workspace, id: string, view: AccessView) =>
-    setSeen((x) => ({ ws: w, views: new Map(x?.ws === w ? x.views : []).set(id, view) }))
+  const current = useRef(ws)
+  current.current = ws
+  const remember = (w: Workspace, id: string, view: AccessView) => {
+    if (w === current.current) setSeen((x) => ({ ws: w, views: new Map(x?.ws === w ? x.views : []).set(id, view) }))
+  }
   const views = new Map(chains.flatMap((c) => { const view = seen?.ws === ws && seen.views.get(c.id); return view ? [[c.id, { name: c.name, view }] as const] : [] }))
   // the selected chain's contracts, read once each time the Contracts view opens on it (a shared chain's is a full download)
   const [contracts, setContracts] = useState<{ id: string; list?: ContractView[]; error?: string }>()

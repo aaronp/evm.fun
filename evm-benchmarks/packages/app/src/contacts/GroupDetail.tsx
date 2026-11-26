@@ -33,7 +33,7 @@ export function GroupDetail(p: {
     <div style={page}>
       <div style={head}>
         <span aria-hidden="true" style={avatar(g.color, false, 56)}>{initials(g.name)}</span>
-        <label style={{ ...S.label, flex: '1 1 220px' }}>{`Group · ${plural(g.members.length, 'member', 'members')} · ${keysLabel(r.addresses.length)}`}
+        <label style={{ ...S.label, flex: '1 1 220px' }}>{`Group · ${plural(members.length, 'member', 'members')} · ${keysLabel(r.addresses.length)}`}
           <input type="text" value={name} onChange={(e) => { setName(e.target.value); setError('') }} style={nameInput} />
         </label>
         <button type="button" onClick={saveName} disabled={unchanged || busy} style={S.secondary(!unchanged && !busy)}>Save name</button>
@@ -49,7 +49,7 @@ export function GroupDetail(p: {
               <span style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
                 <span style={{ fontSize: 14, fontWeight: 600 }}>{c.name}</span><span style={{ fontSize: 12, color: C.muted }}>{detail(c)}</span>
               </span>
-              {removeBtn(`Remove ${c.name} from ${g.name}`, () => save({ ...g, members: g.members.filter((m) => m !== c.id) }))}
+              {removeBtn(`Remove ${c.name} from ${g.name}`, () => save({ ...g, members: g.members.filter((m) => m !== c.id) }), busy)}
             </div>
           ))}
           {members.length === 0 && <p style={{ margin: 0, padding: 16, fontSize: 14, color: C.muted }}>No members yet.</p>}

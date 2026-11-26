@@ -47,7 +47,7 @@ export function contactRows(contacts: Contact[], groups: Group[], held: Address[
     { title: 'Devices', empty: empty('No devices yet'), rows: of('device') },
     {
       title: 'Groups', empty: empty('No groups yet'),
-      rows: groups.filter(match).sort(byName).map((g) => ({ ref: { kind: 'group', id: g.id }, name: g.name, initials: initials(g.name), color: g.color, round: false, count: g.members.length })),
+      rows: groups.filter(match).sort(byName).map((g) => ({ ref: { kind: 'group', id: g.id }, name: g.name, initials: initials(g.name), color: g.color, round: false, count: g.members.filter((id) => contacts.some((c) => c.id === id)).length })),
     },
   ]
 }

@@ -25,11 +25,15 @@ export const grantNotice = (r: GrantResult, role: 'read' | 'write') =>
 
 /**
  * Grant `role` on chain `id` to every address `ref` resolves to, then its fresh access and the notice to show.
- * Nothing resolved: rejects with the first problem, sending nothing.
+ * Nothing resolved: rejects sending nothing, with the detail's empty-keys copy for a contact, or the group's first problem.
  */
 export async function grantRef(ws: Pick<Workspace, 'grantMany' | 'access'>, id: string, ref: Ref, role: 'read' | 'write', contacts: Contact[], groups: Group[], held: Address[]) {
   const { addresses, problems } = resolve(ref, contacts, groups, held)
-  if (addresses.length === 0) throw new Error(problems[0])
+  if (addresses.length === 0) {
+    if (ref.kind === 'group') throw new Error(problems[0])
+    const url = contacts.find((c) => c.id === ref.id)!.source === 'url'
+    throw new Error(url ? 'No keys from the URL yet, so this contact can’t be given access.' : 'No keys yet, so this contact can’t be given access.')
+  }
   const r = await ws.grantMany(id, addresses, role)
   return { view: await ws.access(id), notice: grantNotice(r, role), failed: r.failed.length > 0 }
 }

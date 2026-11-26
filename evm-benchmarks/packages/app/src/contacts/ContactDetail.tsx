@@ -25,8 +25,8 @@ export const alert = (t: string) => t && <p role="alert" style={{ margin: 0, fon
 export const x = (size: number, stroke: string, width = 2) => (
   <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={width} strokeLinecap="round"><path d={ICONS.close} /></svg>
 )
-export const removeBtn = (label: string, run: () => void) => (
-  <button type="button" onClick={run} aria-label={label} className="hov" style={{ width: 36, height: 36, border: 0, borderRadius: R.sm, background: 'transparent', display: 'grid', placeItems: 'center', cursor: 'pointer' }}>{x(16, C.muted)}</button>
+export const removeBtn = (label: string, run: () => void, disabled = false) => (
+  <button type="button" onClick={run} disabled={disabled} aria-label={label} className="hov" style={{ width: 36, height: 36, border: 0, borderRadius: R.sm, background: 'transparent', display: 'grid', placeItems: 'center', cursor: 'pointer' }}>{x(16, C.muted)}</button>
 )
 const seg = (on: boolean): CSSProperties => ({
   minHeight: 36, padding: '0 12px', border: 0, borderRadius: R.sm, font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer',
@@ -157,7 +157,7 @@ export function ContactDetail(p: {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {groups.map((g) => (
             <span key={g.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 4px 4px 12px', borderRadius: R.pill, background: '#EEF4FF', color: '#3538CD', fontSize: 13, fontWeight: 600 }}>{g.name}
-              <button type="button" onClick={() => run(() => p.onSaveGroup({ ...g, members: g.members.filter((m) => m !== c.id) }), setNameErr)} aria-label={`Remove from ${g.name}`}
+              <button type="button" onClick={() => run(() => p.onSaveGroup({ ...g, members: g.members.filter((m) => m !== c.id) }), setNameErr)} disabled={busy} aria-label={`Remove from ${g.name}`}
                 style={{ width: 26, height: 26, border: 0, borderRadius: R.pill, background: 'transparent', display: 'grid', placeItems: 'center', cursor: 'pointer' }}>{x(12, '#3538CD', 2.5)}</button>
             </span>
           ))}
@@ -165,7 +165,7 @@ export function ContactDetail(p: {
         </div>
         {joinable.length > 0 && (
           <label style={S.label}>Add to group
-            <select value="" onChange={(e) => { const g = joinable.find((j) => j.id === e.target.value); if (g) run(() => p.onSaveGroup({ ...g, members: [...g.members, c.id] }), setNameErr) }} style={select}>
+            <select value="" disabled={busy} onChange={(e) => { const g = joinable.find((j) => j.id === e.target.value); if (g) run(() => p.onSaveGroup({ ...g, members: [...g.members, c.id] }), setNameErr) }} style={select}>
               <option value="">Choose a group…</option>
               {joinable.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
             </select>
@@ -190,7 +190,7 @@ export function ContactDetail(p: {
                 <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" style={{ ...S.input, fontFamily: FONT.mono, fontSize: 13 }} />
               </label>
               <button type="button" onClick={saveUrl} disabled={url.trim() === c.url || busy} style={S.secondary(url.trim() !== c.url && !busy)}>Save URL</button>
-              <button type="button" onClick={fetchNow} disabled={c.url === '' || busy} className="hov" style={S.secondary(c.url !== '' && !busy)}>Fetch now</button>
+              <button type="button" onClick={fetchNow} disabled={c.url === '' || busy} className="hov" style={S.secondary(c.url !== '' && !busy)}>Refresh</button>
             </div>
             <div style={fetchTone(status.warn)}>{status.text}</div>
             {alert(urlErr)}
@@ -217,7 +217,7 @@ export function ContactDetail(p: {
                 <span title={k.key} style={{ fontFamily: FONT.mono, fontSize: 12, color: C.muted }}>{short(k.key)}</span>
               </span>
               <span style={{ fontSize: 12, color: C.muted }}>{isUrl ? 'From URL' : `Added ${ago(now, k.addedAt)}`}</span>
-              {!isUrl && removeBtn(`Remove key ${k.label}`, () => save({ ...c, keys: c.keys.filter((e) => e.id !== k.id) }, setKeyErr))}
+              {!isUrl && removeBtn(`Remove key ${k.label}`, () => save({ ...c, keys: c.keys.filter((e) => e.id !== k.id) }, setKeyErr), busy)}
             </div>
           ))}
           {count === 0 && <p style={{ margin: 0, padding: 16, fontSize: 14, color: C.warn }}>{isUrl ? 'No keys from the URL yet, so this contact can’t be given access.' : 'No keys yet, so this contact can’t be given access.'}</p>}

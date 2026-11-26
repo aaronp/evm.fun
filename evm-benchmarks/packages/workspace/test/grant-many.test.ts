@@ -46,3 +46,14 @@ test('one failed send is recorded with its reason; the rest are still sent', asy
   expect(r[frank.toLowerCase()]).toBe('reader')
   expect(r[erin.toLowerCase()]).toBeUndefined()
 })
+
+test('a cancelled passphrase stops the whole call after one prompt', async () => {
+  const p = a as unknown as { accessTxs: (...x: unknown[]) => Promise<void> }, real = p.accessTxs
+  const g = acct('gm-gina').a.address, h = acct('gm-hank').a.address
+  let sends = 0
+  p.accessTxs = () => { sends++; return Promise.reject(new Error('cancelled')) }
+  try {
+    await expect(a.grantMany(id, [g, h], 'read')).rejects.toThrow('cancelled')
+  } finally { p.accessTxs = real }
+  expect(sends).toBe(1)
+})

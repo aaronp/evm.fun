@@ -67,6 +67,16 @@ test('resolve: manual, url with error, empty, group', () => {
   expect(r('e', 'group', gs).problems).toEqual(['Group has no members'])
 })
 
+test('resolve: a group member id with no contact (deleted in another tab) is skipped', () => {
+  const sue = contact({ id: 's', name: 'Sue', keys: [ke(A.address)] })
+  const gs: Group[] = [
+    { id: 'g', name: 'G', color: '#000', members: ['gone', 's'] },
+    { id: 'o', name: 'O', color: '#000', members: ['gone'] }
+  ]
+  expect(resolve({ kind: 'group', id: 'g' }, [sue], gs, [])).toEqual({ name: 'G', addresses: [A.address], problems: [] })
+  expect(resolve({ kind: 'group', id: 'o' }, [sue], gs, []).problems).toEqual(['Group has no members'])
+})
+
 test('resolve self: held once each, with url keys', () => {
   const me = contact({ id: SELF_ID, kind: 'self', name: 'Me', source: 'url', urlKeys: [ke(A.address), ke(C.publicKey)] })
   const res = resolve({ kind: 'contact', id: SELF_ID }, [me], [], [A.address.toLowerCase() as `0x${string}`, B.address])
