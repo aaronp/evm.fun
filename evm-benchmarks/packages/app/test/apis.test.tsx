@@ -43,15 +43,12 @@ describe('HTTP APIs', () => {
     expect(contractCard(api('kv-public'), 'Household').type).toBe('API')
   })
 
-  test('apisFor reads only HTTP API contracts and keeps those whose target is this one', async () => {
-    const read: string[] = []
-    const targets: Record<string, string> = { 'kv-public': KV.toUpperCase().replace('0X', '0x'), other: BOB }
-    const got = await apisFor(KV, [kv, api('kv-public'), api('other'), api('broken'), contract('token', `builtin:token;sha256=${SHA}`)], async (n) => {
-      read.push(n)
-      if (!targets[n]) throw new Error('no such API')
-      return { ...view, target: targets[n] as never }
-    })
-    expect(read.sort()).toEqual(['broken', 'kv-public', 'other'])
+  test('apisFor matches HTTP APIs by their params\' target, ignoring case; unparsable params don\'t match', () => {
+    const on = (name: string, params: string) => ({ ...api(name), params })
+    const got = apisFor(KV, [
+      { ...kv, params: JSON.stringify([KV]) }, on('kv-public', JSON.stringify([KV.toUpperCase().replace('0X', '0x')])), on('other', JSON.stringify([BOB])),
+      on('broken', '{'), on('empty', ''), { ...contract('token', `builtin:token;sha256=${SHA}`), params: JSON.stringify([KV]) },
+    ])
     expect(got.map((c) => c.name)).toEqual(['kv-public'])
   })
 

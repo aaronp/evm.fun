@@ -137,7 +137,7 @@ export function ContractDetail(p: {
 
 /**
  * ContractDetail for chain `chain` on `ws`: resolves the ABI (drafts, compile, the market URL), reads events, and reloads
- * them after a write; its APIs card (the chain's HTTP APIs serving it, read from `contracts`). An HTTP API shows its page.
+ * them after a write; its APIs card (the chain's HTTP APIs serving it, by their params in `contracts`). An HTTP API shows its page.
  */
 export function ContractPage(p: {
   ws: Workspace; chain: ChainRecord; contract: ContractView; market: Market
@@ -148,7 +148,6 @@ export function ContractPage(p: {
   const api = isApi(k)
   const [resolved, setResolved] = useState<Resolved>()
   const [ev, setEv] = useState<{ list?: EventView[]; error?: string }>({})
-  const [apis, setApis] = useState<ContractView[]>()
   const loadEvents = (abi: Abi) => ws.events(chain.id, k.address, abi).then((list) => setEv({ list }), (e) => setEv({ error: text(e) }))
   useEffect(() => {
     if (api) return
@@ -157,12 +156,6 @@ export function ContractPage(p: {
       .then((r) => { if (!live) return; setResolved(r); if ('abi' in r) void loadEvents(r.abi) }, (e) => { if (live) setResolved({ error: text(e) }) })
     return () => { live = false }
   }, [ws, chain.id, k.address, k.recipe])
-  useEffect(() => {
-    if (api || !p.contracts) return
-    let live = true
-    apisFor(k.address, p.contracts, (name) => ws.api(chain.id, name)).then((l) => { if (live) setApis(l) })
-    return () => { live = false }
-  }, [ws, chain.id, k.address, p.contracts])
   const abi = resolved && 'abi' in resolved ? resolved.abi : undefined
   const people = { contacts: p.contacts, groups: p.groups, held: p.held }
   return (
@@ -171,7 +164,7 @@ export function ContractPage(p: {
       onWrite={async (fn, args) => { await ws.write(chain.id, k.address, abi!, fn, args); void loadEvents(abi!) }}>
       {api
         ? <ApiPage ws={ws} chain={chain} contract={k} origin={p.origin} me={p.me} {...people} />
-        : <ApisCard apis={apis} canAdd={p.canAddApi} name={apiName(k.name, (p.contracts ?? []).map((c) => c.name))}
+        : <ApisCard apis={p.contracts && apisFor(k.address, p.contracts)} canAdd={p.canAddApi} name={apiName(k.name, (p.contracts ?? []).map((c) => c.name))}
             routes={abi ? mappingText(defaultMapping(abi)) : ''} onOpen={p.onOpen} onAdd={p.onAddApi} />}
     </ContractDetail>
   )

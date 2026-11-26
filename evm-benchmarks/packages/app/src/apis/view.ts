@@ -24,11 +24,13 @@ export function requestPath(path: string, inputs: readonly AbiParameter[], value
 /** Can `me` edit routes (the admin or an editor)? */
 export const canEdit = (v: ApiView, me?: string) => !!me && [v.admin, ...v.editors].some((a) => a.toLowerCase() === me.toLowerCase())
 
-/** The chain's HTTP APIs (read by `api`, one each) whose target is `target`; one that can't be read is left out. */
-export async function apisFor(target: Address, contracts: ContractView[], api: (name: string) => Promise<ApiView>): Promise<ContractView[]> {
+/** The chain's HTTP APIs whose target (their Aliases params, `[target]`) is `target`; unparsable params don't match. */
+export function apisFor(target: Address, contracts: ContractView[]): ContractView[] {
   const t = target.toLowerCase()
-  const hits = await Promise.all(contracts.filter(isApi).map((c) => api(c.name).then((v) => v.target.toLowerCase() === t, () => false)))
-  return contracts.filter(isApi).filter((_, i) => hits[i])
+  return contracts.filter((c) => {
+    if (!isApi(c)) return false
+    try { const [x] = JSON.parse(c.params); return typeof x === 'string' && x.toLowerCase() === t } catch { return false }
+  })
 }
 
 /** `routes`, or when blank the default mapping of the target's ABI (`abi` resolves it). */
