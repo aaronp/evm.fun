@@ -1,7 +1,7 @@
 // The app layer, UI-free: this device's chains (local webevm chains kept as dumps), deploying one with an
 // onboarding code (or vouched for), retrying an unfinished deploy, following a deployed one, and root's codes.
 import { toAccount } from 'viem/accounts'
-import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, zeroAddress, type Abi, type Address, type Hex, type LocalAccount } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, parseEventLogs, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyStore } from '@evmb/keys'
@@ -10,7 +10,7 @@ import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, accessTx
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
 import { validName } from './recipes'
-import type { ChainRecord, WorkspaceStorage } from './storage'
+import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
 
 export type CodeSource = { code: string } | { vouch: true }
 type RootInfo = { onboarding: Address; access: Address }
@@ -20,6 +20,7 @@ export type ContractView = { name: string; address: Address; recipe: string; par
 /** A contract to install: `args` are its constructor's; `recipe` as recipes.ts formats it. */
 export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; recipe: string }
 type Alias = { name: string; target: Address; recipe: string; params: string; access: Address }
+export type EventView = { name: string; args: Record<string, unknown>; block: number; tx: Hex }
 type Options = {
   workerUrl: string; keys: KeyStore; me: Address; storage: WorkspaceStorage; wasm: NodeConfig['wasm']
   /** where followers keep their copies (keyed by chain id); none: each follower boots from the cloud */
@@ -46,14 +47,17 @@ const reader = (n: SlimNode): Reader => ({ read: (fn) => fn(n) })
 const message = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Error ? e.message : String(e))
 
 const deployData = (c: Install) => encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args: c.args } as never)
-const registerData = (c: Install, target: Address, params: string) =>
-  encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: [c.name, target, c.recipe, params, zeroAddress] })
+const register = (a: Alias) => encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: [a.name, a.target, a.recipe, a.params, a.access] })
+const registerData = (c: Install, target: Address, params: string) => register({ name: c.name, target, recipe: c.recipe, params, access: zeroAddress })
 const TX = { type: 'eip1559', chainId: CHAIN_ID, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n } as const
 /** `c`'s creation at `nonce` and its register in `aliases` at `nonce + 1` (`target`: where the creation lands). */
 const installTxs = (a: LocalAccount, nonce: number, c: Install, aliases: Address, target: Address, params: string) => Promise.all([
   a.signTransaction({ ...TX, nonce, data: deployData(c), gas: 10_000_000n }),
   a.signTransaction({ ...TX, nonce: nonce + 1, to: aliases, data: registerData(c, target, params), gas: 1_000_000n }),
 ])
+const nonceOf = async (n: SlimNode, a: Address) => Number(BigInt(await n.request({ method: 'eth_getTransactionCount', params: [a, 'latest'] }) as string))
+const succeeded = async (n: SlimNode, t: Hex) => Number((await n.request({ method: 'eth_getTransactionReceipt', params: [keccak256(t)] }) as { status: string }).status) === 1
+const names = (f: Reader, me: Address, aliases: Address) => call<Alias[]>(f, me, aliases, Aliases.abi as Abi, 'all')
 /** Why `data` from `from` reverts on `f` now (re-run as an eth_call): its reason, else `tx reverted`. */
 const why = (f: Reader, from: Address, to: Address | undefined, data: Hex) => simulate(f, from, to, data).then(() => 'tx reverted', message)
 
@@ -156,23 +160,36 @@ export class Workspace {
     return this.once(id, async () => {
       const code = 'code' in src ? normalizeCode(src.code) : undefined
       if (code !== undefined && !isValidCode(code)) throw new Error('bad code')
-      const c = this.get(id)
+      const c = await this.stored(id)
       if (c.status !== 'local') throw new Error(`chain ${id} is ${c.status}, not local`)
+      if (this.byOther(c)) throw new Error('admin only') // another key installed on it
       const root = await this.rootInfo()
-      if (code) return this.send(c, { code, onboarding: root.onboarding })
+      if (code) return this.send(id, { code, onboarding: root.onboarding })
       if (!(await this.issuerOn(root))) throw new Error('Only issuers can vouch')
-      return this.send(c, { code: await this.issue(root.onboarding, generateCode(), `Vouch: ${c.name}`, VOUCH_SECONDS, 1), onboarding: root.onboarding })
+      return this.send(id, { code: await this.issue(root.onboarding, generateCode(), `Vouch: ${c.name}`, VOUCH_SECONDS, 1), onboarding: root.onboarding })
     })
   }
 
-  /** Resend an unfinished deploy without the redeem (the grant may exist from the first attempt). */
+  /**
+   * Resend an unfinished deploy without the redeem (the grant may exist from the first attempt); on a deployed chain whose
+   * names weren't copied, copy the ones still missing.
+   */
   retryDeploy(id: string): Promise<ChainRecord> {
     return this.once(id, async () => {
-      const c = this.get(id)
-      if (c.status !== 'unfinished') throw new Error(`chain ${id} is ${c.status}, not unfinished`)
+      const c = await this.stored(id)
+      const copy = c.status === 'deployed' && !!c.error?.startsWith('names not copied')
+      if (c.status !== 'unfinished' && !copy) throw new Error(`chain ${id} is ${c.status}, not unfinished`)
       // its grant is the deployer's: a retry by another key would be refused, and must not reset the record
       if (this.byOther(c)) throw new Error(`deployed by ${short(c.by!)}; switch to that key to retry`)
-      return this.send(c)
+      if (!copy) return this.send(id)
+      return this.serial(async () => {
+        const r = await this.stored(id)
+        // the record's dump (the deploy's reply) holds the local Aliases as sent
+        const failed = await this.copyNames(this.client(`Copy names to ${r.name}`), id, r.dump!, r.aliases!)
+        if (failed) { await this.put({ ...r, error: failed }); throw new Error(failed) }
+        const { error: _, aliases: _a, ...rest } = await this.stored(id)
+        return this.put(rest)
+      }, id)
     })
   }
 
@@ -226,22 +243,74 @@ export class Workspace {
 
   /** Chain `id`'s contracts (its Aliases entries): root's from its local copy, a local chain's from its dump ([] before its first install); [] for an unfinished chain. */
   async contracts(id: string): Promise<ContractView[]> {
-    const read = async (f: Reader, aliases: Address) => (await call<Alias[]>(f, this.o.me, aliases, Aliases.abi as Abi, 'all'))
+    const c = await this.record(id)
+    if (c && (c.status === 'local' ? !c.aliases : c.status === 'unfinished')) return []
+    const aliases = c?.status === 'local' ? c.aliases! : (await cloud(this.client(`Read contracts of ${id}`).info(id))).aliases
+    return (await this.onChain(c, (f) => names(f, this.o.me, aliases)))
       .map(({ name, target, recipe, params, access }) => ({ name, address: target, recipe, params, access }))
-    const client = this.client(`Read contracts of ${id}`)
-    if (id === 'root') { const { aliases } = await cloud(client.info('root')); return this.onRoot((f) => read(f, aliases)) }
-    const c = await this.stored(id)
-    if (c.status === 'local') return c.aliases ? withNode(this.o.wasm, c.dump, (n) => read(reader(n), c.aliases!)) : []
-    if (c.status !== 'deployed' && c.status !== 'shared') return []
-    const { aliases } = await cloud(client.info(id))
-    // ponytail: a fresh copy from the cloud per call (no follower store: a live follow() may hold the stored one); keep one per chain, like root's, if this gets busy
-    const f = await Follower.open(client, id, this.o.wasm)
-    try { return await read(f, aliases) } finally { await f.dispose() }
   }
+
+  /** `fn(args)` of the contract at `address` on chain `id`, called as me; a revert throws. */
+  async read(id: string, address: Address, abi: Abi, fn: string, args: unknown[]): Promise<unknown> {
+    return this.onChain(await this.record(id), (f) => call(f, this.o.me, address, abi, fn, args))
+  }
+
+  /**
+   * Send `fn(args)` to the contract at `address` on chain `id`, after the txs on `id` before it; simulated first, so a revert
+   * throws its reason before signing. Local: applied to the dump in one block and saved. Cloud: submitted and mined.
+   */
+  write(id: string, address: Address, abi: Abi, fn: string, args: unknown[]): Promise<void> {
+    const { keys, me, wasm } = this.o
+    const data = encodeFunctionData({ abi, functionName: fn, args } as never)
+    const tx = (a: LocalAccount, nonce: number) => a.signTransaction({ ...TX, nonce, to: address, data, gas: 10_000_000n })
+    return this.serial(async () => {
+      const c = await this.record(id)
+      if (c?.status === 'local') return withNode(wasm, c.dump, async (n) => {
+        await simulate(reader(n), me, address, data, abi)
+        const nonce = await nonceOf(n, me)
+        const t = await (await keys.resolve(me, `${fn} on ${c.name}`)).withSigner((a) => tx(a, nonce))
+        await n.request({ method: 'eth_sendRawTransaction', params: [t] })
+        await n.mine()
+        if (!(await succeeded(n, t))) throw new Error('tx reverted')
+        await this.put({ ...(await this.stored(id)), dump: await n.dumpState() })
+      })
+      await this.onChain(c, (f) => simulate(f, me, address, data, abi))
+      const client = this.client(`${fn} on ${c?.name ?? id}`)
+      mined(await client.submit(id, [await tx(client.account!, await client.nonce(id))]))
+    }, id)
+  }
+
+  /**
+   * The contract at `address`'s events on chain `id` that `abi` decodes, newest first, at most `limit`. A local chain's from
+   * its dump; a cloud chain's from the worker's blocks (a cloud copy boots from state without receipts).
+   */
+  async events(id: string, address: Address, abi: Abi, limit = 20): Promise<EventView[]> {
+    const c = await this.record(id)
+    const logs = (c?.status === 'local'
+      ? await withNode(this.o.wasm, c.dump, (n) => n.request({ method: 'eth_getLogs', params: [{ address, fromBlock: '0x0' }] }))
+      : await this.cloudLogs(id, address)) as Log[]
+    return parseEventLogs({ abi, logs }).reverse().slice(0, limit)
+      .map((l) => ({ name: l.eventName as string, args: l.args as Record<string, unknown>, block: Number(l.blockNumber), tx: l.transactionHash! }))
+  }
+
+  /** This browser's drafts (every key's), newest first. */
+  async drafts(): Promise<Draft[]> {
+    return (await this.o.storage.loadDrafts()).sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
+  /** Save a new draft (no `id`) or replace one; its `updatedAt` is after every other draft's. */
+  async saveDraft(d: { id?: string; name: string; source: string; from?: string }): Promise<Draft> {
+    const all = await this.o.storage.loadDrafts()
+    const draft = { ...d, id: d.id ?? crypto.randomUUID(), updatedAt: Math.max(Date.now(), ...all.map((x) => x.updatedAt + 1)) }
+    await this.o.storage.saveDraft(draft)
+    return draft
+  }
+
+  async deleteDraft(id: string): Promise<void> { await this.o.storage.removeDraft(id) }
 
   /** Whether I may install on chain `id`: a local chain no other key has installed on or deployed; a cloud chain whose admin I am. */
   async canInstall(id: string): Promise<boolean> {
-    const c = id === 'root' ? undefined : await this.stored(id)
+    const c = await this.record(id)
     if (c?.status === 'local') return !this.byOther(c)
     if (c?.status === 'unfinished') return false
     return (await this.access(id)).me === 'admin'
@@ -260,7 +329,7 @@ export class Workspace {
     return this.serial(async () => {
       // again in the queue: an install queued before this one may have taken the name
       await this.installable(id, c.name)
-      const r = id === 'root' ? undefined : await this.stored(id)
+      const r = await this.record(id)
       return r?.status === 'local' ? this.installLocal(r, c, params) : this.installCloud(id, c, params)
     }, id)
   }
@@ -274,7 +343,7 @@ export class Workspace {
   private installLocal(r: ChainRecord, c: Install, params: string): Promise<ContractView> {
     const { keys, me, wasm } = this.o
     return withNode(wasm, r.dump, async (n) => {
-      const nonce = Number(BigInt(await n.request({ method: 'eth_getTransactionCount', params: [me, 'latest'] }) as string))
+      const nonce = await nonceOf(n, me)
       const aliases = r.aliases ?? getContractAddress({ from: me, nonce: BigInt(nonce + 1) })
       const at = nonce + (r.aliases ? 0 : 2)
       const target = getContractAddress({ from: me, nonce: BigInt(at) })
@@ -282,7 +351,7 @@ export class Workspace {
         [...(r.aliases ? [] : await setupTxs(a, nonce, CHAIN_ID)), ...(await installTxs(a, at, c, aliases, target, params))])
       for (const t of txs) await n.request({ method: 'eth_sendRawTransaction', params: [t] })
       await n.mine()
-      const ok = await Promise.all(txs.map(async (t) => Number((await n.request({ method: 'eth_getTransactionReceipt', params: [keccak256(t)] }) as { status: string }).status) === 1))
+      const ok = await Promise.all(txs.map((t) => succeeded(n, t)))
       const [created, named] = ok.slice(-2)
       if (ok.length > 2 && !(ok[0] && ok[1])) throw new Error('a setup tx reverted')
       if (!created) throw new Error(await why(reader(n), me, undefined, deployData(c)))
@@ -452,6 +521,35 @@ export class Workspace {
     return c
   }
 
+  /**
+   * Every log `address` emitted on cloud chain `id`, oldest first, from its blocks after genesis.
+   * ponytail: pages through every block per call; ask the worker for logs by address if chains get long
+   */
+  private async cloudLogs(id: string, address: Address): Promise<Log[]> {
+    const client = this.client(`Read events on ${id}`)
+    const logs: Log[] = []
+    for (let after = 0; ;) {
+      const { head, blocks } = await cloud(client.blocks(id, after))
+      for (const b of blocks) for (const r of b.receipts as { logs: Log[] }[]) logs.push(...r.logs.filter((l) => same(l.address, address)))
+      if (!blocks.length || (after = blocks.at(-1)!.header.number) >= head.number) return logs
+    }
+  }
+
+  /** `id`'s record as stored; none for root (root's reads go to its local copy). */
+  private record(id: string): Promise<ChainRecord | undefined> {
+    return id === 'root' ? Promise.resolve(undefined) : this.stored(id)
+  }
+
+  /** `fn` on a chain's state: root's local copy (no record), a local chain's dump, else a fresh copy from the cloud. */
+  private async onChain<A>(c: ChainRecord | undefined, fn: (f: Reader) => Promise<A>): Promise<A> {
+    if (!c) return this.onRoot(fn)
+    if (c.status === 'local') return withNode(this.o.wasm, c.dump, (n) => fn(reader(n)))
+    if (c.status !== 'deployed' && c.status !== 'shared') throw new Error(`chain ${c.id} is ${c.status}, not deployed`)
+    // ponytail: a fresh copy from the cloud per call (no follower store: a live follow() may hold the stored one); keep one per chain, like root's, if this gets busy
+    const f = await cloud(Follower.open(this.client(`Read ${c.name}`), c.id, this.o.wasm))
+    try { return await fn(f) } finally { await f.dispose() }
+  }
+
   private async put(c: ChainRecord): Promise<ChainRecord> {
     await this.o.storage.save(c)
     this.records.set(c.id, c)
@@ -461,18 +559,44 @@ export class Workspace {
 
   private changed() { for (const fn of this.listeners) fn() }
 
-  /** POST /chains with the chain's dump and set-up txs, plus a redeem of `code` if given; all signed in one key scope. */
-  private send(c: ChainRecord, redeem?: { code: string; onboarding: Address }): Promise<ChainRecord> {
-    // a redeem is a root tx: its nonce read and its mining (in the create) wait for the root txs before it
-    return redeem ? this.serial(() => this.create(c, redeem)) : this.create(c)
+  /**
+   * POST /chains with the chain's dump and set-up txs, plus a redeem of `code` if given; all signed in one key scope.
+   * After the txs on the chain before it (an install queued first is in the dump sent).
+   */
+  private send(id: string, redeem?: { code: string; onboarding: Address }): Promise<ChainRecord> {
+    return this.serial(async () => {
+      const c = await this.stored(id)
+      // a redeem is a root tx: its nonce read and its mining (in the create) wait for the root txs before it
+      return redeem ? this.serial(() => this.create(c, redeem)) : this.create(c)
+    }, id)
+  }
+
+  /**
+   * Register on cloud chain `id`'s Aliases, in one submit, each name of the local Aliases at `local` in `dump` it lacks
+   * (same target, recipe, params, access). Its failure as `names not copied: <reason>`, else none.
+   */
+  private async copyNames(client: NodeClient, id: string, dump: SerializedState, local: Address): Promise<string | undefined> {
+    const { me, wasm } = this.o
+    try {
+      const want = await withNode(wasm, dump, (n) => names(reader(n), me, local))
+      const { aliases } = await client.info(id)
+      const f = await Follower.open(client, id, wasm)
+      let have: Alias[]
+      try { have = await names(f, me, aliases) } finally { await f.dispose() }
+      const missing = want.filter((a) => !have.some((h) => h.name === a.name))
+      if (!missing.length) return
+      const nonce = await client.nonce(id)
+      const txs = await Promise.all(missing.map((a, i) => client.account!.signTransaction({ ...TX, nonce: nonce + i, to: aliases, data: register(a), gas: 1_000_000n })))
+      mined(await client.submit(id, txs))
+    } catch (e) { return `names not copied: ${message(e)}` }
   }
 
   private async create(c: ChainRecord, onRoot?: { code: string; onboarding: Address }): Promise<ChainRecord> {
     const code = onRoot?.code
     const { keys, me, workerUrl, wasm } = this.o
     const dump = c.dump!
-    const nonce = await withNode(wasm, dump, async (n) => Number(BigInt(await n.request({ method: 'eth_getTransactionCount', params: [me, 'latest'] }) as string)))
-    let sent = false
+    const nonce = await withNode(wasm, dump, (n) => nonceOf(n, me))
+    let sent = false, failed: string | undefined, deployed: ChainRecord
     const { error: _, ...base } = { ...c, by: me }
     // the name and description as they are by then (a rename may have landed while this ran)
     const rest = async () => { const { name, desc } = await this.stored(c.id); return { ...base, name, desc } }
@@ -483,15 +607,20 @@ export class Workspace {
         let redeem
         if (onRoot) redeem = await redeemTx(account, await client.nonce('root'), onRoot.onboarding, onRoot.code, c.id)
         sent = true
+        let created
         try {
-          return await client.createChain({ chainId: c.id, dump, setup, redeem })
+          created = await client.createChain({ chainId: c.id, dump, setup, redeem })
         } catch (e) {
           // a retry finding the chain: an earlier attempt landed
-          if (!code && e instanceof NodeError && e.status === 409) return client.state(c.id)
-          throw e
+          if (code || !(e instanceof NodeError && e.status === 409)) throw e
+          created = await client.state(c.id)
         }
+        if (c.aliases) failed = await this.copyNames(client, c.id, dump, c.aliases)
+        return created
       })
-      return await this.put({ ...(await rest()), status: 'deployed', dump: r.dump, deployedAt: Date.now() })
+      // the local Aliases stays in the record only while a retry needs it to copy names
+      const { aliases: _a, ...done } = await rest()
+      deployed = await this.put({ ...done, status: 'deployed', dump: r.dump, deployedAt: Date.now(), ...(failed && { aliases: c.aliases, error: failed }) })
     } catch (e) {
       const reason = message(e)
       // a 5xx (a 502: not created after the grant was recorded; else the worker failed, maybe after) or no reply: the grant may exist
@@ -499,5 +628,7 @@ export class Workspace {
       else if (!code && !this.byOther(c) && e instanceof NodeError && e.status === 403 && e.error === NOT_ALLOWED) await this.put({ ...(await rest()), status: 'local' })
       throw new Error(reason, { cause: e })
     }
+    if (failed) throw new Error(failed)
+    return deployed
   }
 }

@@ -15,31 +15,42 @@ export type ChainRecord = {
   /** shared records: every key on this browser that added it (one record per chain id) */
   sharedBy?: Address[]
 }
-export type WorkspaceStorage = { load(): Promise<ChainRecord[]>; save(c: ChainRecord): Promise<void>; remove(id: string): Promise<void> }
+/** A contract source being edited in this browser (any key's); `from`: the recipe it was forked from. */
+export type Draft = { id: string; name: string; source: string; from?: string; updatedAt: number }
+export type WorkspaceStorage = {
+  load(): Promise<ChainRecord[]>; save(c: ChainRecord): Promise<void>; remove(id: string): Promise<void>
+  loadDrafts(): Promise<Draft[]>; saveDraft(d: Draft): Promise<void>; removeDraft(id: string): Promise<void>
+}
 
 export class MemoryWorkspaceStorage implements WorkspaceStorage {
   private chains = new Map<string, ChainRecord>()
   async load() { return [...this.chains.values()].map((c) => structuredClone(c)) }
   async save(c: ChainRecord) { this.chains.set(c.id, structuredClone(c)) }
   async remove(id: string) { this.chains.delete(id) }
+  private drafts = new Map<string, Draft>()
+  async loadDrafts() { return [...this.drafts.values()].map((d) => structuredClone(d)) }
+  async saveDraft(d: Draft) { this.drafts.set(d.id, structuredClone(d)) }
+  async removeDraft(id: string) { this.drafts.delete(id) }
 }
 
-/** IndexedDB database "evmb-workspace": object store "chains" (ChainRecord by id). */
+/** IndexedDB database "evmb-workspace": object stores "chains" (ChainRecord by id) and, from v2, "drafts" (Draft by id). */
 export class IndexedDbWorkspaceStorage implements WorkspaceStorage {
   private db: Promise<IDBDatabase> | undefined
 
   private open(): Promise<IDBDatabase> {
     return (this.db ??= new Promise((resolve, reject) => {
-      const req = indexedDB.open('evmb-workspace', 1)
-      req.onupgradeneeded = () => req.result.createObjectStore('chains', { keyPath: 'id' })
+      const req = indexedDB.open('evmb-workspace', 2)
+      req.onupgradeneeded = () => {
+        for (const s of ['chains', 'drafts']) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' })
+      }
       req.onsuccess = () => resolve(req.result)
       req.onerror = () => reject(req.error)
     }))
   }
 
-  private async run<T>(mode: IDBTransactionMode, op: (s: IDBObjectStore) => IDBRequest): Promise<T> {
-    const tx = (await this.open()).transaction('chains', mode)
-    const req = op(tx.objectStore('chains'))
+  private async run<T>(mode: IDBTransactionMode, op: (s: IDBObjectStore) => IDBRequest, store = 'chains'): Promise<T> {
+    const tx = (await this.open()).transaction(store, mode)
+    const req = op(tx.objectStore(store))
     return new Promise((resolve, reject) => {
       tx.oncomplete = () => resolve(req.result as T)
       tx.onerror = tx.onabort = () => reject(tx.error ?? req.error)
@@ -49,4 +60,7 @@ export class IndexedDbWorkspaceStorage implements WorkspaceStorage {
   load() { return this.run<ChainRecord[]>('readonly', (s) => s.getAll()) }
   async save(c: ChainRecord) { await this.run('readwrite', (s) => s.put(c)) }
   async remove(id: string) { await this.run('readwrite', (s) => s.delete(id)) }
+  loadDrafts() { return this.run<Draft[]>('readonly', (s) => s.getAll(), 'drafts') }
+  async saveDraft(d: Draft) { await this.run('readwrite', (s) => s.put(d), 'drafts') }
+  async removeDraft(id: string) { await this.run('readwrite', (s) => s.delete(id), 'drafts') }
 }
