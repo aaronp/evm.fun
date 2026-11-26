@@ -19,8 +19,8 @@ export type Role = 'admin' | 'writer' | 'reader'
 export type AccessView = { admin: Address; members: { address: Address; role: 'writer' | 'reader' }[]; me: Role }
 export type GrantResult = { granted: Address[]; skipped: Address[]; failed: { address: Address; reason: string }[] }
 export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address }
-/** A contract to install: `args` are its constructor's; `recipe` as recipes.ts formats it. */
-export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; recipe: string }
+/** A contract to install: `args` are its constructor's; `recipe` as recipes.ts formats it; `params` what Aliases records (default: `args` as JSON). */
+export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; recipe: string; params?: string }
 export type ApiView = { target: Address; routes: string; admin: Address; editors: Address[]; callers: Address[] }
 type Alias = { name: string; target: Address; recipe: string; params: string; access: Address }
 export type EventView = { name: string; args: Record<string, unknown>; block: number; tx: Hex }
@@ -323,12 +323,12 @@ export class Workspace {
 
   /**
    * Install the built-in HTTP API `a.name` serving `a.target` with mapping `a.routes` (as `install`; refused before signing
-   * with the mapping's parse error).
+   * with the mapping's parse error). Its Aliases params are `[target]`: the routes live in the contract.
    */
   async addApi(id: string, a: { name: string; target: Address; routes: string }): Promise<ContractView> {
     parseMapping(a.routes)
     const recipe = formatRecipe({ kind: 'builtin', id: 'http-api', sha256: await sha256Hex(hexToBytes(HttpApi.bytecode)) })
-    return this.install(id, { name: a.name, abi: HttpApi.abi, bytecode: HttpApi.bytecode, args: [a.target, a.routes], recipe })
+    return this.install(id, { name: a.name, abi: HttpApi.abi, bytecode: HttpApi.bytecode, args: [a.target, a.routes], recipe, params: JSON.stringify([a.target]) })
   }
 
   /** API `name` on chain `id`: its target, routes and roles (a read, as me). */
@@ -476,7 +476,7 @@ export class Workspace {
   async install(id: string, c: Install): Promise<ContractView> {
     if (!validName(c.name)) throw new Error('bad name')
     await this.installable(id, c.name)
-    const params = JSON.stringify(c.args, (_, v) => (typeof v === 'bigint' ? v.toString() : v))
+    const params = c.params ?? JSON.stringify(c.args, (_, v) => (typeof v === 'bigint' ? v.toString() : v))
     return this.serial(async () => {
       // again in the queue: an install queued before this one may have taken the name
       await this.installable(id, c.name)

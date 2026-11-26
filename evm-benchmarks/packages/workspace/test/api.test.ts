@@ -35,7 +35,7 @@ describe('APIs on a local chain', () => {
     const a = await open(A.a.address)
     const v = await a.addApi(id, { name: 'kv-public', target: kv, routes: kvMap() })
     expect(v.recipe).toBe(`builtin:http-api;sha256=${await sha256Hex(hexToBytes(HttpApi.bytecode))}`)
-    expect(v.params).toBe(JSON.stringify([kv, kvMap()]))
+    expect(v.params).toBe(JSON.stringify([kv]))
     await a.write(id, kv, kvAbi, 'set', ['colour', 'blue'])
     await a.write(id, kv, kvAbi, 'set', ['colour', 'blue2'])
     expect(await a.callApi(id, 'kv-public', 'values/colour')).toEqual({ status: 200, body: { result: 'blue2' } })
