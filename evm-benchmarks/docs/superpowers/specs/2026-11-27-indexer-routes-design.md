@@ -1,76 +1,90 @@
-# Indexer routes — design
+# Indexers — design
 
 Date: 2026-11-27 · Card: t-151 (next step) · Status: draft for approval
 
 ## Intent
 
-Serve any contract's data over HTTP, generally — not a solution hard-coded for one contract. Each contract on a
-chain gets **routes** defined by a **mapping** that is designed alongside the contract and recorded on the chain at
-deploy. The server answers a route by running the mapped read function on the chain's latest state, subject to the
-chain's access rules. KeyValueStore is the case study: `values/:key` → `get(key)` returns the latest value for a key.
+Serve any contract's data over HTTP, generally — not a solution hard-coded for one contract. An **indexer** is its
+own contract on a chain: it holds **route mappings** (paths → read functions of contracts on that chain), its own
+**editors** (who may change the routes) and its own **callers** (who may use them). The server answers a route by
+running the mapped read function on the chain's latest state for a caller the indexer allows. KeyValueStore is the
+case study: `values/:key` → `kv.get(key)` returns the latest value for a key.
+
+Aaron's calls: the mapping is designed alongside the contract and recorded on the chain; an indexer's access is set
+**separately from the chain's** ("these are separate things"); routes can be updated, replaced and added to; and
+**the indexer's caller list is enough** — a caller need not be able to read the chain. An indexer is a narrow
+window: its editors decide what it exposes.
 
 This follows the standing direction: contracts are the tables; data and access logic live in contracts; indexers
 serve HTTP routes with as little worker or app bookkeeping as possible.
 
 ## Goals
 
-- A per-chain **`Routes`** contract holding one mapping per contract name, found through the chain's `Aliases` under
-  the name `routes`.
-- A mapping format: route paths → read functions, with the ABI entries they need.
-- A worker route `GET /chains/<chain>/c/<name>/<path>` that serves a mapping (signed request, chain read access).
-- The same mapping served in the browser against a local chain, so routes can be tried before deploy.
-- App: a Routes file next to a contract's source (editor, marketplace entry), a **Routes** tab on the contract page
-  (URLs, Try it, Save routes), mappings copied at cloud deploy.
+- `Indexer.sol`: a built-in contract with route mappings per contract name, an admin, editors and callers.
+- A mapping format: route paths → read functions, with the ABI entries they need; a default generated from an ABI.
+- A worker route `GET /chains/<chain>/i/<indexer>/<contract>/<path>` served for the indexer's callers.
+- The same routes served in the browser against a local chain, so they can be tried before deploy.
+- App: Indexer as a built-in on the Deploy page; an indexer's contract page with Routes (per contract, Try it),
+  Who can edit, Who can call; a Routes file beside a contract's source (editor, marketplace entry) used as the
+  default when the contract is added to an indexer.
 
 ## Non-goals
 
 - History or event-derived tables (the chain already has history; Aaron: "I don't know if we need the history").
-- Aggregation across chains or across contracts (later; this step is one route → one read call).
-- Unauthenticated/public routes (every route needs a signed request from a chain reader, as every read today).
-- Per-contract read rules (the `Alias.access` field exists; this step uses the chain's `ChainAccess` only).
+- Aggregation across chains, or one route reading several contracts (later; one route → one read call).
+- Unauthenticated/public routes: every call is a signed request from an address on the caller list.
 - Writes over routes.
 
 ## Anti-goals
 
-- Anything specific to KeyValueStore in the worker or the mapping format.
-- Worker or app bookkeeping that duplicates the chain: the mapping lives only in the `Routes` contract.
+- Anything specific to KeyValueStore in the worker, the contract or the mapping format.
+- Worker or app bookkeeping that duplicates the chain: mappings and both access lists live only in the indexer.
 - A route answering from stale or cached data: every answer is a read call on the head state.
+- A route that can change state: the server only ever runs `eth_call`.
 
 ## Constraints
 
-- No change to chain creation: the worker's `checkSetup` (exactly two setup creation txs: ChainAccess, Aliases) and
-  the deployed `Aliases` contract stay as they are. Existing deployed chains get routes without migration.
-- `Aliases` names are `[a-z0-9-]`, 1–32 chars, `access-controls` built in. `routes` becomes a name the app
-  reserves (its `validName` refuses it for contracts) — the chain itself doesn't enforce it.
-- Contract creation needs Deploy permission (admin + deployers); `Routes.set` is admin only (as `Aliases.register`).
-- Worker request size limits stay (`MAX_BODY_BYTES` 64 KiB for GETs is irrelevant; mapping size is bounded by
-  gas and a client-side cap, below).
+- No change to chain creation (`checkSetup`, the deployed `Aliases`, `ChainAccess`). Existing deployed chains get
+  indexers by installing one, like any contract.
+- An indexer is installed like any contract: creating it needs the chain's Deploy permission, and naming it is
+  `Aliases.register` (admin). Sending any transaction — including an editor's route change — still needs the chain's
+  Write permission (the worker refuses submits otherwise). **Calling** routes needs only the indexer's caller list.
+- An indexer holds addresses, not a reference to `ChainAccess`, so it moves to the cloud with the chain's dump at
+  deploy unchanged; its name is copied with the other names.
 
 ## Approaches
 
-- **A. A separate `Routes` registry contract, registered as the alias `routes` (chosen).** Deployed by the app the
-  first time a chain needs routes; no setup or migration change; mappings change independently of installs.
-- **B. A new `routes` field on `Aliases`.** Tidy, but a new version of a contract already deployed on cloud chains —
-  they'd need migrating or never get routes.
-- **C. Packed into `Alias.params`.** No contract change, but overloads the constructor-args field and changing a
-  mapping means re-registering the name.
-
-Where the mapping comes from (decided earlier): **recorded on the chain at install/deploy** (Aaron: "design the
-indexer alongside the smart contract"), not compiled on the server from the recipe and not sent per request.
+- **A. Routes as a registry contract per chain, under the chain's ACL** (first draft). Simple, but ties route
+  access to chain access, and the registry bound to the local ChainAccess needed replaying at deploy.
+- **B. Indexers as their own contracts with their own access lists (chosen).** Several per chain, each with its own
+  routes, editors and callers; separate from chain access (Aaron's call); nothing to replay at deploy.
+- **C. Mapping stored in `Alias.params` or a new `Aliases` field.** Ties routes to the contract's name entry,
+  can't have several sets of routes, and B/C-style `Aliases` changes need migrating deployed chains.
 
 ## Design
 
-### `Routes.sol` (`packages/contracts`)
+### `Indexer.sol` (`packages/contracts`, built-in id `indexer`)
 
 ```solidity
-constructor(address access_)                       // the chain's ChainAccess (admin check as Aliases)
-function set(string name, string mapping) external onlyAdmin   // empty mapping = remove
-function get(string name) external view returns (string)       // "" when unset
+constructor()                                        // admin = msg.sender
+address public admin
+function setAdmin(address a) external onlyAdmin
+function setEditor(address a, bool on) external onlyAdmin
+function setCaller(address a, bool on) external onlyAdmin
+function editors() external view returns (address[])
+function callers() external view returns (address[])
+function canEdit(address a) public view returns (bool)   // admin or editor
+function canCall(address a) public view returns (bool)   // admin, editor or caller
+function set(string contractName, string mapping) external   // canEdit(msg.sender); "" removes
+function get(string contractName) external view returns (string)
 function names() external view returns (string[])
-event Set(string name)
+event Routes(string contractName)
+event Access(address indexed who, string role, bool on)
 ```
 
-### Mapping format (JSON text)
+Reverts: `admin only`, `editors only`. Names are the chain's Aliases names (`[a-z0-9-]`, 1–32).
+
+### Mapping format (JSON text, one per contract in an indexer)
 
 ```json
 { "version": 1,
@@ -82,71 +96,71 @@ event Set(string name)
 - `functions`: ABI entries, `view`/`pure` only.
 - `routes[].path`: `/`-separated segments of `[A-Za-z0-9_-]+` or `:param`; `fn` names an entry in `functions`
   (overloads: the first whose input names cover the route's params).
-- A `:param` fills the input of that name; remaining inputs come from the query string by name; a missing input →
-  400. Values are parsed by ABI type as `AbiForm` does (big integers exact, `bool` as `true`/`false`, arrays/tuples as
-  JSON).
-- **Default mapping** (generated when none is authored): every view/pure function becomes `path = <fn name>`, all
-  inputs from the query string.
-- Validation (`parseMapping`, shared by app and worker): version 1, ≤ 64 routes, ≤ 8 KiB text (my call: one
-  `Routes.set` must fit one transaction — 8 KiB is ~256 storage slots, ~6M gas; saves use a 10M gas limit, as
-  installs do; webevm/revm runs without a block gas limit), unique paths, every
-  `fn` present, every `:param` an input of it. Invalid → refused at Save and served as 500 `bad mapping`.
+- A `:param` fills the input of that name; other inputs come from the query string by name; a missing input → 400.
+  Values parse by ABI type as `AbiForm` does (big integers exact, `bool` as `true`/`false`, arrays/tuples as JSON).
+- **Default mapping** from an ABI: every view/pure function → `path = <fn name>`, inputs from the query string.
+- Validation (`parseMapping`, shared by app and worker): version 1, ≤ 64 routes, ≤ 8 KiB text (one `set` must fit
+  one transaction: ~256 storage slots, ~6M gas; saves use a 10M gas limit as installs do), unique paths, every `fn`
+  present, every `:param` an input of it. Invalid → refused at save; served as 500 `bad mapping`.
 
 ### Serving (`packages/node`)
 
-`GET /chains/<chain>/c/<name>/<path…>?<query>`:
-1. Authenticate as every route; require `canRead` (403 otherwise).
-2. Find `routes` and `<name>` in the chain's Aliases (404 `no such contract` / `no routes`), read the mapping from
-   `Routes.get(name)` (404 `no routes` when empty), parse it.
-3. Match the path (404 `no such route`), build args (400 `bad <param>: <reason>`), run the read call on the head
-   state **as the signer** (`from` = the authenticated caller, so views that use `msg.sender` answer for the
-   caller, and the browser and worker agree — my call; the worker gains a public read method taking `from`), return `200 { "result": <decoded> }` — bigints as decimal strings, bytes as hex,
-   structs as objects keyed by output names (positional when unnamed), multiple outputs as an object or array.
-4. A revert → 422 `{ "error": "<reason>" }`.
+`GET /chains/<chain>/i/<indexer>/<contract>/<path…>?<query>`:
+1. Authenticate the signed request as every route does. **No chain `canRead` check** for this route.
+2. Resolve `<indexer>` and `<contract>` through the chain's Aliases (404 `no such indexer` / `no such contract`);
+   require `Indexer.canCall(signer)` (403 `not a caller of <indexer>`).
+3. Read `Indexer.get(<contract>)` (404 `no routes for <contract>`), parse, match the path (404 `no such route`),
+   build args (400 `bad <param>: <reason>`).
+4. Run the read call on the head state **as the signer** (`from` = the caller; a new public read method on
+   `ChainService` taking `from`), return `200 { "result": <decoded> }` — bigints as decimal strings, bytes as hex,
+   structs as objects keyed by output names (positional when unnamed), several outputs as an object or array.
+5. A revert → 422 `{ "error": "<reason>" }`.
 
-The shared parts (`parseMapping`, `defaultMapping`, `matchRoute`, `encodeArgs`, `toJson`) live in one module used by
-both the worker and the app (`@evmb/workspace`, or a small new package if the worker can't depend on workspace).
+The shared module (`parseMapping`, `defaultMapping`, `matchRoute`, `encodeArgs`, `toJson`) is used by the worker and
+the app — in `@evmb/workspace` if the worker can depend on it, else a small new package.
 
 ### Workspace (`@evmb/workspace`)
 
-- `routes(id, name)`: the mapping (parsed) or `undefined`.
-- `saveRoutes(id, name, mapping)`: on first use deploys `Routes` (with the chain's ChainAccess) and registers it as
-  `routes` in Aliases (recipe `builtin:routes;sha256=<bytecode>`), then `Routes.set`. Admin only (`admin only`),
-  local and cloud, on the chain's queue/lock like `install`.
-- `serveRoute(id, name, path, query)`: the same answer the worker gives — local chains run it in the browser
-  against the dump, called as me; cloud chains call the worker route (signed).
-- **Cloud deploy (my call).** A local `Routes` contract is bound to the local ChainAccess, which is dead on the cloud
-  chain (deploy sends the dump, then a fresh ChainAccess + Aliases). So the name copy **skips `routes`**; after the
-  names, if the local chain had a `routes` registry, deploy creates a fresh `Routes` on the cloud chain (cloud
-  ChainAccess), registers it as `routes`, and replays every local mapping with `set`. It is part of the existing
-  name copy: a failure is `names not copied: …`, and `Retry copying names` reruns it, skipping mappings already
-  equal on the cloud chain.
+- Indexer is a built-in (`builtin:indexer;sha256=<bytecode>`); installing one uses the existing `install`.
+- `indexer(id, name)`: `{ admin, editors, callers, mappings: Record<contract, Mapping> }` (a read; local or cloud).
+- `setRoutes(id, indexer, contract, mapping | undefined)`, `setIndexerRole(id, indexer, address, 'editor' |
+  'caller', on)`, on the chain's queue/lock like other writes. Refusals before signing: `editors only`,
+  `admin only`, bad mapping copy.
+- `callRoute(id, indexer, contract, path, query)`: the same answer the worker gives — local chains run it in the
+  browser against the dump (called as me, caller list checked), cloud chains call the worker route (signed).
 
 ### App (`@evmb/app`)
 
-- Editor and drafts: a second tab `Routes` beside the source, starting from the default mapping of the last compile;
-  validated live; saved in the draft. Marketplace entries may carry `routes: "<file>.routes.json"`; the example
-  market gets `KeyValueStore.routes.json` with `values/:key` and `keys`.
-- Install / Deploy from the studio saves the draft's or entry's mapping (else the default) right after the install.
-- Contract page: a **Routes** tab — each route as `GET /c/<name>/<path>` with inputs for its params, `Try it` showing
-  the JSON or the error, the full URL with `Copy`; `Save routes` (admin) with a JSON editor for the mapping;
-  `No routes yet` with `Use default routes` when the chain has none for it.
+- Deploy page: **Indexer** as a built-in (type `Indexer`, desc "Serves contracts' data over HTTP routes, to the
+  people you choose.").
+- An indexer's contract page:
+  - **Routes**: one card per contract it maps — each route as `GET …/i/<indexer>/<contract>/<path>` with inputs for
+    its params, `Try it` (shows the JSON or the error), the full URL with `Copy`; `Edit routes` (JSON editor,
+    validated live) and `Remove`. `Add contract`: pick a contract on the chain; its mapping starts from its Routes
+    file when it has one (draft or marketplace entry), else the default from its ABI.
+  - **Who can edit** and **Who can call**: address/contact lists like Who has access (Contacts picker), admin only.
+- Editor and drafts: a `Routes` tab beside the source, starting from the default of the last compile, saved in the
+  draft. Marketplace entries may carry `routes: "<file>.routes.json"`; the example market gets
+  `KeyValueStore.routes.json` with `values/:key` and `keys`.
 
 ## Risks
 
-- A contract name `routes` registered by hand would shadow the registry (the app reserves it; the chain doesn't).
-- Mappings are admin-written JSON; a bad one makes that contract's routes fail (validated at Save; served as 500).
-- Routes expose every mapped read to every chain reader — the same as reading the chain today, but easier.
+- An indexer exposes whatever its editors map to its callers, including people who can't read the chain — by
+  design. Editors should be trusted like readers of everything the contracts hold.
 - Heavy view functions (e.g. `keys()` over thousands of keys) run per request with no cache.
+- Editors need chain Write permission to save routes (any transaction does); the indexer can't relax that.
+- A bad mapping makes that contract's routes fail (validated at save; served as 500).
 
 ## Verifying
 
-Unit tests for the mapping module (parse, default, match, args, JSON); `Routes.sol` tests; worker route tests on a
-chain with KeyValueStore (200, 400, 403, 404s, 422); workspace local/cloud save + serve; app render tests; a browser
-check: install KeyValueStore locally, set a key twice, `Try it` on `values/:key` returns the second value; deploy the
-chain; the same route answers from the cloud.
+Unit tests for the mapping module; `Indexer.sol` tests (roles, reverts, set/get); worker route tests on a chain with
+KeyValueStore and an indexer: a caller who is **not** a chain reader gets 200; a non-caller 403; 400/404/422; the
+read runs as the caller. Workspace local/cloud setRoutes + callRoute; app render tests. Browser check: install
+KeyValueStore and an Indexer locally, add `kv` with its Routes file, set a key twice, `Try it` on `values/:key`
+returns the second value; add a contact as a caller; deploy the chain; the same route answers from the cloud for
+that contact.
 
 ## Left to the builder
 
-Exact error copy beyond the codes above, the Routes tab layout (no prototype screen), whether the mapping module is a
-new package, and the JSON editor (a CodeMirror JSON mode or a plain textarea).
+Exact error copy beyond the codes above, the indexer page layout (no prototype screen), whether the mapping module is
+a new package, and the JSON editor (a CodeMirror JSON mode or a plain textarea).
