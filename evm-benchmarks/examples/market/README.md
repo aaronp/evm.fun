@@ -1,0 +1,18 @@
+# Example marketplace
+
+A marketplace is an `index.json` and the `.sol` files it points at, served as static files (e.g. a GitHub repo's raw path). The app's Deploy a contract tab lists its entries beside the built-ins; paste the index URL into the Marketplace tab.
+
+Try it: `bunx serve --cors examples/market`, then paste `http://localhost:3000/index.json` (the app, on localhost:5174, needs CORS headers).
+
+```json
+{ "contracts": [ { "id": "kv", "name": "Key–value store", "type": "Storage", "version": "v0.1",
+  "roles": ["Writer"], "desc": "…", "source": "KeyValueStore.sol", "contract": "KeyValueStore" } ] }
+```
+
+- `id`, `name`, `source` are required; a missing one gives `bad marketplace index` shown in the Marketplace tab.
+- `type` (default `Custom`) makes the filter chips; `version` and `desc` show on the card; `roles` lists the contract's own roles.
+- `source` is a `.sol` file relative to the index URL. `contract` picks the contract in the file (default: the last one).
+- Hosted ABIs are ignored: the app compiles the source. The index and source are untrusted; they only ever run in the chain's EVM.
+- An installed contract records `market:<index url>#<id>@<version>;contract=<name>;sha256=<hex>`. The hash pins the source: if the file changes, the contract's page says the source has changed and shows no functions.
+
+`KeyValueStore.sol`: string keys and values; `set`, `get`, `remove`, `keys`; events `Set(key, value, by)` and `Removed(key, by)`; its own writer list (starts as the deployer; `addWriter`, `removeWriter`, `writers`), separate from chain access.

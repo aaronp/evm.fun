@@ -1116,6 +1116,23 @@ Second step of the Chain workspace app: open a chain shared with you by its id o
 - [ ] Checked in a browser (`make dev-services`, `make app`): two profiles, share with Read and Write, remove access, Contracts and Onboarding on root, three themes, phone width
 ```
 
+### Contract studio: find, edit and install contracts (t-151 step 3)
+- id: t-158
+- parent: t-151
+- tags: contracts, web, size-L
+- history:
+  - Doing @ 2026-11-26T13:28:01Z by Claude
+
+```md
+Third step of the Chain workspace app: Deploy a contract (Marketplace of built-ins and a marketplace URL; Create your own with an editor, drafts and fork), install = deploy + name in Aliases with a recipe, local chains with their own ChainAccess/Aliases and a name copy at cloud deploy, and a contract page with Read, Write and Events. `@evmb/solc` (the compiler, shared with evm.fun), `examples/market` (KeyValueStore). Workspace: `install`, `canInstall`, `read`, `write`, `events`, drafts, recipes. Risks R67–R73. Design: `docs/superpowers/specs/2026-11-26-contract-studio-design.md`.
+```
+
+```dod
+- [x] `@evmb/solc`, workspace install/read/write/events/drafts, app Deploy a contract, editor and contract page built and tested
+- [x] READMEs and risks R67–R73 written
+- [ ] Checked in a browser (`make dev-services`, `make app`, `bunx serve --cors examples/market`): editor mounts and click-to-jump on an error line; Read, Write and Events on a KeyValueStore installed from `examples/market` served locally; deploy of a local chain with installs, then the names on the cloud chain; Retry copying names
+```
+
 ### Followers: streaming instead of polling
 - id: t-144
 - parent: t-112

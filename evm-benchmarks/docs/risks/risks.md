@@ -1233,3 +1233,124 @@ Read access is all or nothing: a reader sees every block, tx and the full state 
 |---|---|---|
 | Root's contracts come from its already-open local copy | Preventive | Partial |
 | Cache one follower per chain when it gets busy | Corrective | None yet |
+
+## R67 · The first compile downloads a 10 MB compiler
+- impact: 2
+- likelihood: 4
+- target: 2x2
+- appetite: 4
+- category: Performance
+- driver: Claude
+- approver: Aaron
+
+Compiling a marketplace entry or a draft loads soljson (~10 MB) into a worker on first use, so the first Compile or marketplace page in a browser is slow on a cold cache. Built-ins don't compile. Compile results are cached in the browser by source sha256.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Built-ins skip the compiler; results cached by sha256 | Preventive | Partial |
+| The browser caches soljson after the first load | Corrective | Partial |
+
+## R68 · A marketplace source is untrusted code
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+A marketplace URL is whoever controls it. Its `.sol` is compiled in the browser and deployed to the user's own chain; no app code from it runs, only EVM code on that chain (EVM only), but a contract can still be malicious (take funds, lock data, call other contracts). The index and source are fetched before deploy and the source is editable first (`Edit source`).
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Only the marketplace URL the user pastes is fetched; the default is empty | Preventive | Partial |
+| Edit source shows the Solidity before deploy | Detective | Partial |
+| Deploy only to a local chain first, then cloud deploy copies it | Preventive | Partial |
+
+## R69 · Recipes point at mutable URLs
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Reliability
+- driver: Claude
+- approver: Aaron
+
+A `market:` recipe records the index URL, not a copy of the source. If the file moves, changes or the host goes away, the contract's page can't recompile it: the sha256 check shows "The source has changed since this contract was deployed, so its functions can’t be shown." and no functions, and the old ABI can't be recovered. The contract itself keeps working on the chain.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| sha256 in the recipe: a changed file is detected, never a wrong ABI shown | Detective | Strong |
+| Host the marketplace at pinned URLs (a commit's raw path) | Preventive | Partial |
+| Store the ABI on chain beside the alias | Corrective | None yet |
+
+## R70 · A draft-deployed contract is viewable only with its draft
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Usability
+- driver: Claude
+- approver: Aaron
+
+A contract installed from a draft records `draft:<id>` and the source's sha256, but the source lives only in the browser that holds the draft. Elsewhere its page says "This contract’s source isn’t available in this browser." until the same file is published to the current marketplace (found by its sha256). Deleting the draft or clearing site data has the same effect.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The page says so instead of showing a wrong ABI | Detective | Strong |
+| Publish the draft's file to the marketplace; the page then resolves it by sha256 | Corrective | Partial |
+
+## R71 · A local chain leaves an unused ChainAccess and Aliases after cloud deploy
+- impact: 2
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Reliability
+- driver: Claude
+- approver: Aaron
+
+A local chain makes its own ChainAccess and Aliases on its first install. Cloud deploy sends that state plus a fresh pair, and the fresh pair becomes the chain's real one; the local pair stays in state, unused. A contract that stored the local ChainAccess address itself (rather than `access = 0`, "the chain's") keeps checking the unused list. Built-ins and the example don't.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Built-ins and the example use access = 0 | Preventive | Strong |
+| Names are copied into the real Aliases at deploy; failures show `names not copied: <reason>` with Retry copying names | Corrective | Strong |
+
+## R72 · A cloud deploy sends state, not blocks, so past events are missing
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Reliability
+- driver: Claude
+- approver: Aaron
+
+Cloud deploy sends a state dump, not the local blocks. Events emitted while the chain was local aren't in the deployed chain's `events`, and an indexer reading them won't see them. Indexer tests must emit their events after deploy.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Emit events after deploy when testing an indexer | Preventive | Partial |
+| The contract's state is intact; read it with its getters | Corrective | Strong |
+
+## R73 · The app serves soljson from the web build's output
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+The app's `publicDir` is `../web/public`, generated by the web build (`packages/web/build.ts`), so `packages/web` must be built (or its statics generated) before the app can serve soljson and the OpenZeppelin sources. Without them Compile fails and marketplace pages can't recompile.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The app README says to build packages/web first | Preventive | Partial |
+| Move the statics to @evmb/solc when a third consumer appears | Corrective | None yet |
