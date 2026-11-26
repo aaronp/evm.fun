@@ -17,6 +17,7 @@ export type CodeSource = { code: string } | { vouch: true }
 type RootInfo = { onboarding: Address; access: Address }
 export type Role = 'admin' | 'writer' | 'reader'
 export type AccessView = { admin: Address; members: { address: Address; role: 'writer' | 'reader' }[]; me: Role }
+export type GrantResult = { granted: Address[]; skipped: Address[]; failed: { address: Address; reason: string }[] }
 export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address }
 /** A contract to install: `args` are its constructor's; `recipe` as recipes.ts formats it. */
 export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; recipe: string }
@@ -34,6 +35,13 @@ const PALETTE = ['#3B5BDB', '#107569', '#6941C6', '#B54708', '#C11574', '#175CD3
 const NOT_ALLOWED = 'not allowed to create this chain'
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+/** Why granting `a` `role` would change nothing on a chain with access `v` (already the admin / a writer / a reader), else undefined. */
+const hasRole = (v: AccessView, a: Address, role: 'read' | 'write') => {
+  if (same(a, v.admin)) return 'already the admin'
+  const was = v.members.find((m) => same(m.address, a))?.role
+  if (was === 'writer') return 'already a writer'
+  if (was === 'reader' && role === 'read') return 'already a reader'
+}
 /** A pasted address: trimmed, `0x` + 40 hex digits in any case; lowercased (no checksum to fail). */
 const address = (raw: string): Address => {
   const a = raw.trim()
@@ -226,12 +234,36 @@ export class Workspace {
   async grant(id: string, raw: string, role: 'read' | 'write'): Promise<void> {
     const a = address(raw)
     const v = await this.access(id)
-    if (same(a, v.admin)) throw new Error('already the admin')
-    const was = v.members.find((m) => same(m.address, a))?.role
-    if (was === 'writer') throw new Error('already a writer')
-    if (was === 'reader' && role === 'read') throw new Error('already a reader')
+    const had = hasRole(v, a, role)
+    if (had) throw new Error(had)
     if (v.me !== 'admin') throw new Error('admin only') // refused before signing; the contract would revert it too
-    await this.accessTxs(id, `Give ${short(a)} ${role} access`, [role === 'read' ? 'addReader' : 'addWriter'], a)
+    await this.sendGrant(id, a, role)
+  }
+
+  /**
+   * Grant each of `addresses` `role` on chain `id`, one send at a time as `grant` would; access is read once. Those that
+   * already have it (or are the admin) are skipped, duplicates count once, and a failed send is recorded and the rest still sent.
+   */
+  async grantMany(id: string, addresses: Address[], role: 'read' | 'write'): Promise<GrantResult> {
+    const v = await this.access(id)
+    if (v.me !== 'admin') throw new Error('admin only')
+    const r: GrantResult = { granted: [], skipped: [], failed: [] }
+    const seen = new Set<string>()
+    for (const raw of addresses) {
+      if (seen.has(raw.toLowerCase())) continue
+      seen.add(raw.toLowerCase())
+      try {
+        const a = address(raw)
+        if (hasRole(v, a, role)) { r.skipped.push(raw); continue }
+        await this.sendGrant(id, a, role)
+        r.granted.push(raw)
+      } catch (e) { r.failed.push({ address: raw, reason: e instanceof Error ? e.message : String(e) }) }
+    }
+    return r
+  }
+
+  private sendGrant(id: string, a: Address, role: 'read' | 'write'): Promise<void> {
+    return this.accessTxs(id, `Give ${short(a)} ${role} access`, [role === 'read' ? 'addReader' : 'addWriter'], a)
   }
 
   /** Take every role from the address `raw` on chain `id` (writer, then reader), so it can't read; never the admin or me. */
