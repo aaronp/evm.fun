@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { AccessView, ChainRecord, Role } from '@evmb/workspace'
+import type { Address } from 'viem'
+import type { AccessView, ChainRecord, Contact, Group, Ref, Role } from '@evmb/workspace'
 import { C, FONT, R, S, short } from '../theme'
 import { AccessSection } from './AccessSection'
 import { MY_ACCESS, STATUS, ago, badge, byOther, glyph, initials, roleLabel } from './view'
@@ -22,13 +23,14 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  * A shared chain: `readable`/`role` as read for it (undefined while unknown), or the `error` that read gave;
  * `onForget` removes it from this browser. It isn't followed.
  * A cloud chain (not root) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
- * removes an address, rejecting with the message to show.
+ * removes an address, rejecting with the message to show; `onGrant` gives a contact or group (from `contacts`/`groups`) a role.
  */
 export function ChainDetail(p: {
   chain: ChainRecord; me?: string; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
   follow?(id: string): () => void
   role?: Role; readable?: boolean; error?: string; onForget?(): void
   access?: AccessView; onAccess?(address: string, role?: 'read' | 'write'): Promise<void>
+  contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>
 }) {
   const c = p.chain
   const deployed = c.status === 'deployed'
@@ -110,7 +112,7 @@ export function ChainDetail(p: {
       </section>}
 
       {(deployed || shared) && c.id !== 'root' && p.access?.me === 'admin' && p.onAccess
-        && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} />}
+        && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} />}
     </div>
   )
 }

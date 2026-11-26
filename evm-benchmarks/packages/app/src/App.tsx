@@ -18,6 +18,7 @@ import { ContactsList } from './contacts/ContactsList'
 import { GroupDetail } from './contacts/GroupDetail'
 import { NewContactModal } from './contacts/NewContactModal'
 import { NewGroupModal } from './contacts/NewGroupModal'
+import { accessOf, grantRef } from './contacts/access'
 import { contactRows } from './contacts/view'
 import { ContractPage } from './contracts/ContractDetail'
 import { ContractList, ContractsPage } from './contracts/ContractsPage'
@@ -98,11 +99,20 @@ export function App() {
     // a deployed chain: no canRead (another key's may refuse the access read, shown as its error)
     ;(isShared ? ws.canRead(cloudId) : Promise.resolve(undefined)).then(async (readable) => {
       set({ readable })
-      if (readable !== false) set({ readable, view: await ws.access(cloudId) })
+      if (readable !== false) {
+        const view = await ws.access(cloudId)
+        set({ readable, view })
+        remember(ws, cloudId, view)
+      }
     }).catch((e) => set({ error: cancelled(e) ? undefined : openRefusalCopy(text(e)) }))
     return () => { live = false }
   }, [ws, cloudId])
   const shared = access && access.id === cloudId && access.ws === ws ? access : undefined
+  // every access view read so far, per Workspace (key), for the Has access to cards (Contacts never reads one itself)
+  const [seen, setSeen] = useState<{ ws: Workspace; views: Map<string, AccessView> }>()
+  const remember = (w: Workspace, id: string, view: AccessView) =>
+    setSeen((x) => ({ ws: w, views: new Map(x?.ws === w ? x.views : []).set(id, view) }))
+  const views = new Map(chains.flatMap((c) => { const view = seen?.ws === ws && seen.views.get(c.id); return view ? [[c.id, { name: c.name, view }] as const] : [] }))
   // the selected chain's contracts, read once each time the Contracts view opens on it (a shared chain's is a full download)
   const [contracts, setContracts] = useState<{ id: string; list?: ContractView[]; error?: string }>()
   const contractsId = section === 'contracts' ? chain?.id : undefined
@@ -152,6 +162,15 @@ export function App() {
     const w = ws!
     const view = await changeAccess(w, id, address, role)
     setAccess((a) => (a?.id === id && a.ws === w ? { ...a, view } : a))
+    remember(w, id, view)
+  }
+  // Who has access: a contact or group, then the fresh access and the Grant notice
+  const grantOf = (id: string) => async (ref: Ref, role: 'read' | 'write') => {
+    const w = ws!
+    const r = await grantRef(w, id, ref, role, people?.contacts ?? [], people?.groups ?? [], s.held)
+    setAccess((a) => (a?.id === id && a.ws === w ? { ...a, view: r.view } : a))
+    remember(w, id, r.view)
+    s.setNotice({ text: r.notice, kind: r.failed ? 'warn' : 'ok' })
   }
   // contacts and groups, read when the Workspace opens and after each create
   const [book, setBook] = useState<{ ws: Workspace; contacts: Contact[]; groups: Group[] }>()
@@ -246,20 +265,20 @@ export function App() {
           onChoose: s.choose, onGenerate: () => void s.generate(), onImport: () => setImporting(true), onLock: s.lock,
         }}
       >
-        {/* access={[]}: who has access, by name, comes with Task 6 */}
         {section === 'contacts' && people && (pickedContact
-          ? <ContactDetail key={pickedContact.id} contact={pickedContact} contacts={people.contacts} groups={people.groups} held={s.held} access={[]}
+          ? <ContactDetail key={pickedContact.id} contact={pickedContact} contacts={people.contacts} groups={people.groups} held={s.held} access={accessOf({ kind: 'contact', id: pickedContact.id }, views, people.contacts, people.groups, s.held)}
               onSave={(c) => reload(() => ws!.saveContact(c))} onSaveGroup={(g) => reload(() => ws!.saveGroup(g))} onFetch={() => reload(() => ws!.fetchKeys(pickedContact.id))}
               onDelete={() => reload(() => ws!.removeContact(pickedContact.id)).then(() => removed(pickedContact.name))}
               onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)} />
           : pickedGroup
-          ? <GroupDetail key={pickedGroup.id} group={pickedGroup} contacts={people.contacts} groups={people.groups} held={s.held} access={[]}
+          ? <GroupDetail key={pickedGroup.id} group={pickedGroup} contacts={people.contacts} groups={people.groups} held={s.held} access={accessOf({ kind: 'group', id: pickedGroup.id }, views, people.contacts, people.groups, s.held)}
               onSave={(g) => reload(() => ws!.saveGroup(g))} onDelete={() => reload(() => ws!.removeGroup(pickedGroup.id)).then(() => removed(pickedGroup.name))} onOpenChain={pick} />
           : <Empty title="Nothing selected" text="Pick a contact or group from the list." />)}
         {section === 'chains' && (chain
           ? <ChainDetail key={chain.id} chain={chain} me={s.me} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)} follow={(id) => ws!.follow(id)}
               role={shared?.view?.me} readable={shared?.readable} error={shared?.error} onForget={() => forget(chain.id)}
-              access={shared?.view} onAccess={changeAccessOf(chain.id)} />
+              access={shared?.view} onAccess={changeAccessOf(chain.id)}
+              contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
         {section === 'contracts' && (shown?.kind === 'deploy'
           ? <DeployPage key={chain!.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} market={market} onMarketUrl={market.setUrl}
