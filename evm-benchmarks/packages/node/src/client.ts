@@ -88,6 +88,13 @@ export class NodeClient {
   constructor(readonly baseUrl: string, readonly account?: LocalAccount, private opts: { name?: string; timeoutMs?: number } = {}) {}
 
   private async req<T>(method: string, path: string, body?: unknown, sign = true): Promise<T> {
+    const r = await this.request(method, path, body, sign)
+    if (!r.res.ok) throw new NodeError(r.res.status, (r.body as { error?: string }).error ?? r.res.statusText)
+    return r.body as T
+  }
+
+  /** One request, its JSON body ({} when none), whatever the status. */
+  private async request(method: string, path: string, body?: unknown, sign = true): Promise<{ res: Response; body: unknown }> {
     const url = new URL(path, this.baseUrl)
     const text = body === undefined ? '' : JSON.stringify(body)
     const headers: Record<string, string> = text ? { 'content-type': 'application/json' } : {}
@@ -105,8 +112,7 @@ export class NodeClient {
       res = await fetch(url, { method, headers, body: text || undefined, signal: ctl.signal })
       out = await res.json().catch(() => { if (ctl.signal.aborted) throw ctl.signal.reason; return {} })
     } finally { clearTimeout(timer) }
-    if (!res.ok) throw new NodeError(res.status, (out as { error?: string }).error ?? res.statusText)
-    return out as T
+    return { res, body: out }
   }
 
   /** A `ws(s):` URL for GET /chains/:id/subscribe, signed in its query (a socket can't carry headers). */
@@ -130,5 +136,11 @@ export class NodeClient {
   join(chainId: string, claim: Hex) { return this.req<{ head: BlockSummary; role: 'reader' | 'writer' }>('POST', `/chains/${chainId}/join`, { claim }) }
   submit(chainId: string, txs: Hex[]) { return this.req<SubmitResult>('POST', `/chains/${chainId}/submit`, { txs }) }
   createChain(r: CreateChainRequest) { return this.req<CreateChainResult>('POST', '/chains', r) }
+  /** GET /chains/:id/api/<api>/<path>?<query> (signed): the worker's answer as is, whatever its status. */
+  async getApi(chainId: string, api: string, path: string, query = '') {
+    const q = query.replace(/^\?/, '')
+    const { res, body } = await this.request('GET', `/chains/${chainId}/api/${api}/${path}${q ? `?${q}` : ''}`)
+    return { status: res.status, body }
+  }
   codes() { return this.req<CodeRecord[]>('GET', '/chains/root/codes') }
 }

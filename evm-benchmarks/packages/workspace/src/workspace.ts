@@ -1,16 +1,16 @@
 // The app layer, UI-free: this device's chains (local webevm chains kept as dumps), deploying one with an
 // onboarding code (or vouched for), retrying an unfinished deploy, following a deployed one, and root's codes.
 import { toAccount } from 'viem/accounts'
-import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, parseEventLogs, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyStore } from '@evmb/keys'
-import { Aliases, Onboarding } from '@evmb/contracts'
-import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, accessTx, codeHash, issueTx, liveSync, mined, redeemTx, revokeTx, setupTxs, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
+import { Aliases, HttpApi, Onboarding } from '@evmb/contracts'
+import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, issueTx, liveSync, mined, parseMapping, redeemTx, revokeTx, serveApi, setupTxs, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
 import { SELF_ID, checkDeleteContact, parseKeyList, type Contact, type Group } from './contacts'
-import { validName } from './recipes'
+import { formatRecipe, sha256Hex, validName } from './recipes'
 import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
 
 export type CodeSource = { code: string } | { vouch: true }
@@ -21,6 +21,7 @@ export type GrantResult = { granted: Address[]; skipped: Address[]; failed: { ad
 export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address }
 /** A contract to install: `args` are its constructor's; `recipe` as recipes.ts formats it. */
 export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; recipe: string }
+export type ApiView = { target: Address; routes: string; admin: Address; editors: Address[]; callers: Address[] }
 type Alias = { name: string; target: Address; recipe: string; params: string; access: Address }
 export type EventView = { name: string; args: Record<string, unknown>; block: number; tx: Hex }
 type Options = {
@@ -60,11 +61,13 @@ const message = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof
 const deployData = (c: Install) => encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args: c.args } as never)
 const register = (a: Alias) => encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: [a.name, a.target, a.recipe, a.params, a.access] })
 const registerData = (c: Install, target: Address, params: string) => register({ name: c.name, target, recipe: c.recipe, params, access: zeroAddress })
+/** A register's gas: stored params cost ~22k per 32 bytes (an HTTP API's hold its whole mapping), so 1k per byte on top. */
+const registerGas = (params: string) => 1_000_000n + 1_000n * BigInt(new TextEncoder().encode(params).length)
 const TX = { type: 'eip1559', chainId: CHAIN_ID, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n } as const
 /** `c`'s creation at `nonce` and its register in `aliases` at `nonce + 1` (`target`: where the creation lands). */
 const installTxs = (a: LocalAccount, nonce: number, c: Install, aliases: Address, target: Address, params: string) => Promise.all([
   a.signTransaction({ ...TX, nonce, data: deployData(c), gas: 10_000_000n }),
-  a.signTransaction({ ...TX, nonce: nonce + 1, to: aliases, data: registerData(c, target, params), gas: 1_000_000n }),
+  a.signTransaction({ ...TX, nonce: nonce + 1, to: aliases, data: registerData(c, target, params), gas: registerGas(params) }),
 ])
 const nonceOf = async (n: SlimNode, a: Address) => Number(BigInt(await n.request({ method: 'eth_getTransactionCount', params: [a, 'latest'] }) as string))
 const succeeded = async (n: SlimNode, t: Hex) => Number((await n.request({ method: 'eth_getTransactionReceipt', params: [keccak256(t)] }) as { status: string }).status) === 1
@@ -316,6 +319,61 @@ export class Workspace {
       const client = this.client(`${fn} on ${c?.name ?? id}`)
       mined(await client.submit(id, [await tx(client.account!, await client.nonce(id))]))
     }, id)
+  }
+
+  /**
+   * Install the built-in HTTP API `a.name` serving `a.target` with mapping `a.routes` (as `install`; refused before signing
+   * with the mapping's parse error).
+   */
+  async addApi(id: string, a: { name: string; target: Address; routes: string }): Promise<ContractView> {
+    parseMapping(a.routes)
+    const recipe = formatRecipe({ kind: 'builtin', id: 'http-api', sha256: await sha256Hex(hexToBytes(HttpApi.bytecode)) })
+    return this.install(id, { name: a.name, abi: HttpApi.abi, bytecode: HttpApi.bytecode, args: [a.target, a.routes], recipe })
+  }
+
+  /** API `name` on chain `id`: its target, routes and roles (a read, as me). */
+  async api(id: string, name: string): Promise<ApiView> {
+    const at = await this.apiAt(id, name)
+    return this.onChain(await this.record(id), async (f) => {
+      const get = <A>(fn: string) => call<A>(f, this.o.me, at, HttpApi.abi, fn)
+      const [target, routes, admin, editors, callers] = await Promise.all([get<Address>('target'), get<string>('routes'), get<Address>('admin'), get<Address[]>('editors'), get<Address[]>('callers')])
+      return { target, routes, admin, editors, callers }
+    })
+  }
+
+  /** Replace API `name`'s routes (as `write`; refused before signing: the mapping's parse error, `editors only`). */
+  async setApiRoutes(id: string, name: string, routes: string): Promise<void> {
+    parseMapping(routes)
+    await this.write(id, await this.apiAt(id, name), HttpApi.abi, 'setRoutes', [routes])
+  }
+
+  /** Make `who` an editor or caller of API `name`, or not (as `write`; refused before signing: `admin only`). */
+  async setApiRole(id: string, name: string, who: Address, role: 'editor' | 'caller', on: boolean): Promise<void> {
+    await this.write(id, await this.apiAt(id, name), HttpApi.abi, role === 'editor' ? 'setEditor' : 'setCaller', [who, on])
+  }
+
+  /**
+   * GET `path`?`query` of API `name` as me, answered as the worker would: a local chain's by serveApi on its dump, a cloud
+   * chain's by the worker (signed).
+   */
+  async callApi(id: string, name: string, path: string, query = ''): Promise<{ status: number; body: unknown }> {
+    const c = await this.record(id)
+    if (c?.status !== 'local') return this.client(`Call ${name} on ${c?.name ?? id}`).getApi(id, name, path, query)
+    const { me, wasm } = this.o
+    return withNode(wasm, c.dump, (n) => serveApi({
+      call: (to, data, from) => callAs(n, from, to, data),
+      alias: async (a) => {
+        const t = c.aliases && (await call<Alias>(reader(n), me, c.aliases, Aliases.abi as Abi, 'get', [a])).target
+        return t && BigInt(t) !== 0n ? t : undefined
+      },
+    }, me, name, path, new URLSearchParams(query)))
+  }
+
+  /** API `name`'s address on chain `id` (`no such API`). */
+  private async apiAt(id: string, name: string): Promise<Address> {
+    const at = (await this.contracts(id)).find((c) => c.name === name)?.address
+    if (!at) throw new Error('no such API')
+    return at
   }
 
   /**
@@ -687,7 +745,7 @@ export class Workspace {
       const missing = want.filter((a) => !have.some((h) => h.name === a.name))
       if (!missing.length) return
       const nonce = await client.nonce(id)
-      const txs = await Promise.all(missing.map((a, i) => client.account!.signTransaction({ ...TX, nonce: nonce + i, to: aliases, data: register(a), gas: 1_000_000n })))
+      const txs = await Promise.all(missing.map((a, i) => client.account!.signTransaction({ ...TX, nonce: nonce + i, to: aliases, data: register(a), gas: registerGas(a.params) })))
       mined(await client.submit(id, txs))
     } catch (e) { return `names not copied: ${message(e)}` }
   }

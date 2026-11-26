@@ -139,11 +139,7 @@ export class ChainService {
 
   /** eth_call `data` to `to` as `from` on the head state; a revert throws ApiError(422, its reason). */
   readAs(from: Address, to: Address, data: Hex): Promise<Hex> {
-    return this.node.read((n) => n.request({ method: 'eth_call', params: [{ from, to, data }, 'latest'] })).then((r) => r as Hex, (e) => {
-      // webevm's RpcError: code 3 is a revert, its data the revert bytes
-      if ((e as { code?: unknown })?.code !== 3) throw e
-      throw new ApiError(422, revertReason((e as { data?: unknown }).data) ?? (e as Error).message)
-    })
+    return this.node.read((n) => callAs(n, from, to, data))
   }
 
   async #needOnboarding(): Promise<Address> {
@@ -414,6 +410,15 @@ export class ChainService {
   dispose(): Promise<void> {
     return this.node.dispose()
   }
+}
+
+/** eth_call `data` to `to` as `from` on node `n`'s head; a revert throws ApiError(422, its reason). */
+export function callAs(n: { request(a: { method: string; params: unknown[] }): Promise<unknown> }, from: Address, to: Address, data: Hex): Promise<Hex> {
+  return n.request({ method: 'eth_call', params: [{ from, to, data }, 'latest'] }).then((r) => r as Hex, (e) => {
+    // webevm's RpcError: code 3 is a revert, its data the revert bytes
+    if ((e as { code?: unknown })?.code !== 3) throw e
+    throw new ApiError(422, revertReason((e as { data?: unknown }).data) ?? (e as Error).message)
+  })
 }
 
 /** Error(string)'s reason, or a Panic as `Panic(<code>)`; undefined for anything else (a custom error needs its ABI). */

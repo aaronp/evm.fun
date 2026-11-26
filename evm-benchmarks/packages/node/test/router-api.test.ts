@@ -22,10 +22,12 @@ const chainHost = (id: string): ChainHandleLike => {
 }
 let srv: ReturnType<typeof Bun.serve>, url: string
 const as = (a: typeof admin) => new NodeClient(url, a)
-/** GET /chains/root/api/<rest> as `who` (unsigned if none) → { status, body } */
-const get = (who: typeof admin | undefined, rest: string) =>
-  new NodeClient(url, who)['req']<unknown>('GET', `/chains/root/api/${rest}`, undefined, !!who)
-    .then((body) => ({ status: 200, body }), (e) => ({ status: (e as NodeError).status, body: { error: (e as NodeError).error } }))
+/** GET /chains/root/api/<rest> as `who` → { status, body } */
+const get = (who: typeof admin, rest: string) => {
+  const [path, query] = rest.split('?')
+  const [api, ...p] = path!.split('/')
+  return new NodeClient(url, who).getApi('root', api!, p.join('/'), query)
+}
 
 const tx = { type: 'eip1559', maxFeePerGas: 0n, maxPriorityFeePerGas: 0n, chainId: 31337, gas: 10_000_000n } as const
 let nonce = 2 // after the two set-up txs
@@ -106,6 +108,6 @@ describe('GET /chains/<chain>/api/<api>/<path…>', () => {
   })
 
   test('unsigned is 401', async () => {
-    expect((await get(undefined, 'kv-public/values/colour')).status).toBe(401)
+    expect((await fetch(`${url}/chains/root/api/kv-public/values/colour`)).status).toBe(401)
   })
 })

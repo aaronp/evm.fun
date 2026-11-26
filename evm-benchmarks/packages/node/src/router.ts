@@ -231,14 +231,8 @@ export class ChainHost implements ChainHandleLike {
   }
 
   /** GET api/<api>/<path…>: no chain read check; the API's own callers list decides, and the read runs as the signer. */
-  async #api(s: ChainService, signer: Address, [, api, ...path]: string[], query: URLSearchParams): Promise<Reply> {
-    try {
-      return await serveApi({ call: (to, data, from) => s.readAs(from, to, data), alias: (n) => s.alias(n) }, signer, api!, path.join('/'), query)
-    } catch (e) {
-      // an undecodable result or a node fault: its first line, never a stack
-      const why = (e as { shortMessage?: string }).shortMessage ?? String((e as Error)?.message ?? e).split('\n')[0]
-      return { status: 500, body: { error: `can't read ${api}: ${why}` } }
-    }
+  #api(s: ChainService, signer: Address, [, api, ...path]: string[], query: URLSearchParams): Promise<Reply> {
+    return serveApi({ call: (to, data, from) => s.readAs(from, to, data), alias: (n) => s.alias(n) }, signer, api!, path.join('/'), query)
   }
 
   async #reader(s: ChainService, signer: string) {

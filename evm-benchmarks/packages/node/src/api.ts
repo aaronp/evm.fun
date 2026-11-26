@@ -128,7 +128,10 @@ export function toJson(fn: ApiFunction, decoded: unknown): unknown {
 /** `call` throws ApiError(422, <revert reason>) on a revert. */
 export type ApiReader = { call(to: Address, data: Hex, from: Address): Promise<Hex>; alias(name: string): Promise<Address | undefined> }
 
-/** GET <api>/<path>?<query> for `signer`: resolve, check canCall, match the route, read the target as the signer. */
+/**
+ * GET <api>/<path>?<query> for `signer`: resolve, check canCall, match the route, read the target as the signer. Anything
+ * but an ApiError (an undecodable result, a node fault) is `500 can't read <api>: <its first line>`.
+ */
 export async function serveApi(r: ApiReader, signer: Address, api: string, path: string, query: URLSearchParams): Promise<{ status: number; body: unknown }> {
   try {
     const addr = await r.alias(api)
@@ -150,6 +153,7 @@ export async function serveApi(r: ApiReader, signer: Address, api: string, path:
     return { status: 200, body: { result: toJson(hit.fn, decodeFunctionResult({ abi: [hit.fn], functionName: hit.fn.name, data })) } }
   } catch (e) {
     if (e instanceof ApiError) return { status: e.status, body: { error: e.message } }
-    throw e
+    const why = (e as { shortMessage?: string }).shortMessage ?? String((e as Error)?.message ?? e).split('\n')[0]
+    return { status: 500, body: { error: `can't read ${api}: ${why}` } }
   }
 }
