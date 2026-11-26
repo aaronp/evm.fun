@@ -38,14 +38,21 @@ export class IndexedDbWorkspaceStorage implements WorkspaceStorage {
   private db: Promise<IDBDatabase> | undefined
 
   private open(): Promise<IDBDatabase> {
-    return (this.db ??= new Promise((resolve, reject) => {
+    const p = (this.db ??= new Promise((resolve, reject) => {
       const req = indexedDB.open('evmb-workspace', 2)
       req.onupgradeneeded = () => {
         for (const s of ['chains', 'drafts']) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' })
       }
-      req.onsuccess = () => resolve(req.result)
+      // a tab still open on an older version holds the upgrade until it closes
+      req.onblocked = () => reject(new Error('Close other tabs of this app, then reload.'))
+      req.onsuccess = () => {
+        // a newer version opening in another tab: let it upgrade; the next call here reopens
+        req.result.onversionchange = () => { req.result.close(); if (this.db === p) this.db = undefined }
+        resolve(req.result)
+      }
       req.onerror = () => reject(req.error)
     }))
+    return p
   }
 
   private async run<T>(mode: IDBTransactionMode, op: (s: IDBObjectStore) => IDBRequest, store = 'chains'): Promise<T> {

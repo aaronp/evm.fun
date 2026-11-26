@@ -417,9 +417,15 @@ export class Workspace {
     return code
   }
 
-  /** `fn` after every tx on chain `id` (root by default) queued before it has settled. */
+  /**
+   * `fn` after every tx on chain `id` (root by default) queued before it has settled. A chain's `fn` also holds its Web Lock
+   * (`evmb-chain-<id>`), so another tab or Workspace on this storage doesn't save a dump read before this one's; `fn` re-reads
+   * the stored record. Without Web Locks, this Workspace's queue only. Never nest serial(…, id) in one for the same id.
+   */
   private serial<A>(fn: () => Promise<A>, id = 'root'): Promise<A> {
-    const p = (this.queues.get(id) ?? Promise.resolve()).then(fn, fn)
+    const locks = id === 'root' ? undefined : globalThis.navigator?.locks
+    const run = locks ? () => locks.request(`evmb-chain-${id}`, fn) as Promise<A> : fn
+    const p = (this.queues.get(id) ?? Promise.resolve()).then(run, run)
     this.queues.set(id, p.catch(() => {}))
     return p
   }
@@ -566,6 +572,8 @@ export class Workspace {
   private send(id: string, redeem?: { code: string; onboarding: Address }): Promise<ChainRecord> {
     return this.serial(async () => {
       const c = await this.stored(id)
+      // another tab may have deployed it while this one waited for the lock
+      if (c.status !== 'local' && c.status !== 'unfinished') throw new Error(`chain ${id} is ${c.status}, not local`)
       // a redeem is a root tx: its nonce read and its mining (in the create) wait for the root txs before it
       return redeem ? this.serial(() => this.create(c, redeem)) : this.create(c)
     }, id)

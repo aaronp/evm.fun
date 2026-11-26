@@ -9,7 +9,7 @@ Try it: `bunx serve --cors examples/market`, then paste `http://localhost:3000/i
   "roles": ["Writer"], "desc": "…", "source": "KeyValueStore.sol", "contract": "KeyValueStore" } ] }
 ```
 
-- `id`, `name`, `source` are required; a missing one gives `bad marketplace index` shown in the Marketplace tab.
+- `id`, `name`, `source` are required; a missing one, or an `id` or `version` containing `#`, `;` or `@`, gives `bad marketplace index` shown in the Marketplace tab.
 - `type` (default `Custom`) makes the filter chips; `version` and `desc` show on the card; `roles` lists the contract's own roles.
 - `source` is a `.sol` file relative to the index URL. `contract` picks the contract in the file (default: the last one).
 - Hosted ABIs are ignored: the app compiles the source. The index and source are untrusted; they only ever run in the chain's EVM.

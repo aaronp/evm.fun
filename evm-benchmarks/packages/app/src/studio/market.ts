@@ -1,13 +1,15 @@
 export type MarketEntry = { id: string; name: string; type: string; version: string; roles: string[]; desc: string; source: string; contract?: string }
 
 const str = (v: unknown): v is string => typeof v === 'string'
+/** No recipe separator (`#`, `;`, `@`), so the entry's recipe parses back. */
+const part = (v: string) => !/[#;@]/.test(v)
 
 /** `{ contracts: [...] }` → entries; anything else throws. Hosted ABIs are ignored. */
 export function parseIndex(json: unknown): MarketEntry[] {
   const list = (json as { contracts?: unknown } | null)?.contracts
   if (!Array.isArray(list)) throw new Error('bad marketplace index')
   return list.map((e) => {
-    if (!e || !str(e.id) || !str(e.name) || !str(e.source)) throw new Error('bad marketplace index')
+    if (!e || !str(e.id) || !str(e.name) || !str(e.source) || !part(e.id) || (str(e.version) && !part(e.version))) throw new Error('bad marketplace index')
     return {
       id: e.id, name: e.name, type: str(e.type) ? e.type : 'Custom', version: str(e.version) ? e.version : '',
       roles: Array.isArray(e.roles) ? e.roles.filter(str) : [], desc: str(e.desc) ? e.desc : '',

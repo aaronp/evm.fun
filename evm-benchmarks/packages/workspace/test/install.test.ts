@@ -33,6 +33,8 @@ describe('recipes', () => {
       { kind: 'builtin', id: 'token', sha256: 'ab'.repeat(32) },
       { kind: 'market', index: 'https://x.dev/u@v/index.json', id: 'kv', version: 'v0.1', contract: 'KeyValueStore', sha256: 'cd'.repeat(32) },
       { kind: 'draft', id: 'd1', contract: 'Mine', sha256: 'ef'.repeat(32) },
+      // a marketplace entry without a version
+      { kind: 'market', index: 'https://x.dev/index.json', id: 'kv', version: '', contract: 'KeyValueStore', sha256: 'cd'.repeat(32) },
     ]
     for (const r of all) expect(parseRecipe(formatRecipe(r))).toEqual(r)
     expect(formatRecipe(all[1]!)).toBe(`market:https://x.dev/u@v/index.json#kv@v0.1;contract=KeyValueStore;sha256=${'cd'.repeat(32)}`)

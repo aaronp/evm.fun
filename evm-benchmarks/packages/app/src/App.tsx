@@ -21,7 +21,7 @@ import { DeployPage, useMarket } from './studio/DeployPage'
 import { EditorPage } from './studio/EditorPage'
 import type { NewDraft } from './studio/CreateTab'
 import type { Plain } from './onboarding/view'
-import { STATUS, afterCreate, chainFromSearch, checkChainName, codeFromSearch, linkDialog, openRefusalCopy, refusalCopy } from './chains/view'
+import { STATUS, afterCreate, afterDeployError, chainFromSearch, checkChainName, codeFromSearch, linkDialog, openRefusalCopy, refusalCopy } from './chains/view'
 import { cancelled, text, useApp, type Notice } from './state'
 import { C, FONT } from './theme'
 
@@ -176,9 +176,10 @@ export function App() {
       closeDeploy(id)
       s.setNotice({ text: `${c.name} is deployed. Only you have access so far.`, kind: 'ok' })
     } catch (e) {
-      // accepted but not created: Deployment shows it with Retry
-      if (ws!.chains().find((c) => c.id === id)?.status === 'unfinished') return closeDeploy(id)
-      throw e
+      const after = afterDeployError(ws!.chains().find((c) => c.id === id)?.status, text(e))
+      if (!after.close) throw e
+      closeDeploy(id)
+      if (after.notice) s.setNotice({ text: refusalCopy(after.notice), kind: 'warn' })
     }
   }
   const save = async (id: string, name: string, desc: string) => {

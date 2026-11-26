@@ -1243,7 +1243,7 @@ Read access is all or nothing: a reader sees every block, tx and the full state 
 - driver: Claude
 - approver: Aaron
 
-Compiling a marketplace entry or a draft loads soljson (~10 MB) into a worker on first use, so the first Compile or marketplace page in a browser is slow on a cold cache. Built-ins don't compile. A contract page keeps its compile result by source sha256 in memory for that page load only; nothing is cached across reloads, and the editor's Compile isn't cached.
+Compiling a marketplace entry or a draft loads soljson (~10 MB) into a worker on first use, so the first Compile or marketplace page in a browser is slow on a cold cache. Built-ins don't compile. A contract page keeps its compile result by source sha256 in memory for that page load only (a failed compile isn't kept, and the page shows its error); nothing is cached across reloads, and the editor's Compile isn't cached.
 
 ### Controls
 | Control | Type | Effectiveness |

@@ -21,7 +21,7 @@ export function parseRecipe(s: string): Recipe | undefined {
   const [, kind, head, contract, sha256] = m as unknown as [string, string, string, string, string]
   if (kind === 'draft') return { kind, id: head, contract, sha256 }
   const hash = head.lastIndexOf('#'), at = head.lastIndexOf('@')
-  if (hash < 1 || at <= hash + 1 || at === head.length - 1) return
+  if (hash < 1 || at <= hash + 1) return
   return { kind, index: head.slice(0, hash), id: head.slice(hash + 1, at), version: head.slice(at + 1), contract, sha256 }
 }
 

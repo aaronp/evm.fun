@@ -28,6 +28,10 @@ describe('market', () => {
     expect(() => parseIndex([])).toThrow('bad marketplace index')
     expect(() => parseIndex({ contracts: {} })).toThrow('bad marketplace index')
     expect(() => parseIndex({ contracts: [{ id: 'x', name: 'X' }] })).toThrow('bad marketplace index')
+    // the recipe's separators can't appear in an id or version
+    for (const bad of [{ id: 'a#b' }, { id: 'a;b' }, { id: 'a@b' }, { version: '1#2' }, { version: '1;2' }, { version: '1@2' }])
+      expect(() => parseIndex({ contracts: [{ id: 'x', name: 'X', source: 'x.sol', ...bad }] })).toThrow('bad marketplace index')
+    expect(parseIndex({ contracts: [{ id: 'x', name: 'X', source: 'x.sol' }] })[0]!.version).toBe('')
   })
   test('loadIndex rejects on 404 and non-JSON; loadSource resolves against the index url', async () => {
     expect((await loadIndex(URL_, fetcher(site))).length).toBe(1)
@@ -84,6 +88,13 @@ describe('resolveAbi', () => {
     const local = { id: 'd1', name: 'x', source: 'contract A {}', updatedAt: 0 }
     expect(await resolveAbi(view(recipe), d({ drafts: [{ ...local, source: kvSource }], f: fetcher({}) }))).toEqual({ abi })
     expect(await resolveAbi(view(recipe), d({ drafts: [local], f: fetcher({}) }))).toEqual({ changed: true })
+  })
+  test('a compile that rejects throws, and is not kept: the next open compiles again', async () => {
+    const source = 'contract KeyValueStore { /* once failing */ }'
+    const recipe = formatRecipe({ kind: 'draft', id: 'd9', contract: 'KeyValueStore', sha256: await sha256Hex(source) })
+    const drafts = [{ id: 'd9', name: 'x', source, updatedAt: 0 }]
+    await expect(resolveAbi(view(recipe), d({ drafts, compile: async () => { throw new Error('worker failed') } }))).rejects.toThrow('worker failed')
+    expect(await resolveAbi(view(recipe), d({ drafts }))).toEqual({ abi })
   })
   test('builtin compares the bytecode hash; empty recipe is none', async () => {
     const sha = await sha256Hex(hexToBytes(MintableToken.bytecode))

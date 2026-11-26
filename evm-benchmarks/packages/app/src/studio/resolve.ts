@@ -4,7 +4,8 @@ import { parseRecipe, sha256Hex, type ContractView, type Draft } from '@evmb/wor
 import { builtinContract } from './catalogue'
 import { loadIndex, loadSource } from './market'
 
-export type Resolved = { abi: Abi } | { missing: true } | { changed: true } | { none: true }
+/** `error`: resolving threw (e.g. the compile failed); set by the caller, never returned here. */
+export type Resolved = { abi: Abi } | { missing: true } | { changed: true } | { none: true } | { error: string }
 type Deps = { drafts: Draft[]; compile: (src: string) => Promise<CompileResult>; marketUrl: string; f?: typeof fetch }
 
 // ponytail: in-memory, per page load; add eviction if sources get large.
@@ -37,7 +38,8 @@ export async function resolveAbi(c: ContractView, d: Deps): Promise<Resolved> {
   }
   if (source === undefined) return own !== undefined ? { changed: true } : { missing: true }
   let p = compiled.get(r.sha256)
-  if (!p) compiled.set(r.sha256, p = d.compile(source))
+  // a failed compile isn't kept: the next open tries again
+  if (!p) compiled.set(r.sha256, p = d.compile(source).catch((e) => { compiled.delete(r.sha256); throw e }))
   const abi = (await p).contracts.find((x) => x.name === r.contract)?.abi
   return abi ? { abi: abi as Abi } : { changed: true }
 }

@@ -72,6 +72,11 @@ describe('contract page', () => {
     const missing = page({ resolved: { missing: true } })
     expect(missing).toContain('This contract’s source isn’t available in this browser.')
     expect(missing).not.toContain('aria-label="Write"')
+    // resolution threw (a compile failure): its reason, not the missing copy
+    const failed = page({ resolved: { error: 'worker failed' } })
+    expect(failed).toContain('worker failed')
+    expect(failed).not.toContain('This contract’s source isn’t available in this browser.')
+    expect(failed).not.toContain('aria-label="Write"')
     const none = page({ resolved: { none: true } })
     expect(none).not.toContain('aria-label="Read"')
     expect(none).toContain(kv.recipe)

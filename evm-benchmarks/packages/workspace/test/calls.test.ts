@@ -60,6 +60,22 @@ describe('deploying a local chain copies its names', () => {
     expect((await a.contracts(id)).map((c) => c.name)).toEqual(['token'])
   })
 
+  test('two Workspaces (two tabs) installing on one local chain together: both land, under the chain\'s Web Lock', async () => {
+    const names: string[] = []
+    let tail = Promise.resolve()
+    // one lock for every name: enough for one chain
+    const locks = { request: (name: string, fn: () => Promise<unknown>) => { names.push(name); const p = tail.then(fn); tail = p.then(() => {}, () => {}); return p } }
+    Object.defineProperty(navigator, 'locks', { value: locks, configurable: true })
+    try {
+      const a = await open(A.a.address)
+      const { id } = await a.createChain('tabs', '')
+      const b = await open(A.a.address)
+      await Promise.all([a.install(id, token('one')), b.install(id, token('two'))])
+      expect((await a.contracts(id)).map((c) => c.name).sort()).toEqual(['one', 'two'])
+      expect(names).toEqual([`evmb-chain-${id}`, `evmb-chain-${id}`])
+    } finally { delete (navigator as { locks?: unknown }).locks }
+  })
+
   test('another key\'s installed local chain: deploy refused with admin only, before any prompt', async () => {
     const a = await open(A.a.address)
     const { id } = await a.createChain('as-a', '')

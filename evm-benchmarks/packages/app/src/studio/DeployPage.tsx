@@ -118,9 +118,11 @@ export function DeployPage(p: {
   }
   const pick = (i: Item) => { setPicked(i.key); setErr(undefined) }
   const fork = async (i: Item) => p.onNewDraft(await forkDraft(i, p.market.url))
-  const editSource = () => {
+  // busy: a second click doesn't fork a second draft
+  const editSource = async () => {
     setErr(undefined)
-    fork(sel).catch((e) => { if (!cancelled(e)) setErr({ key: sel.key, text: text(e) }) })
+    setBusy(true)
+    try { await fork(sel) } catch (e) { if (!cancelled(e)) setErr({ key: sel.key, text: text(e) }) } finally { setBusy(false) }
   }
 
   return (
@@ -197,7 +199,7 @@ export function DeployPage(p: {
             <label style={S.label}>Name on this chain
               <input type="text" value={name} disabled={busy} spellCheck={false} onChange={(e) => setForm({ ...typed, name: e.target.value })} style={S.input} />
             </label>
-            {sel.source === 'market' && <button type="button" onClick={editSource} style={{ ...S.secondary(), alignSelf: 'flex-start' }}>Edit source</button>}
+            {sel.source === 'market' && <button type="button" onClick={editSource} disabled={busy} style={{ ...S.secondary(!busy), alignSelf: 'flex-start' }}>Edit source</button>}
             {shownErr && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, whiteSpace: 'pre-wrap' }}>{shownErr}</p>}
             {reason && <p style={{ margin: 0, fontSize: 13, color: C.warn }}>{reason}</p>}
             <button type="button" onClick={deploy} disabled={!canDeploy} aria-busy={busy ? 'true' : undefined} style={S.primary(canDeploy)}>Deploy to {p.chain.name}</button>

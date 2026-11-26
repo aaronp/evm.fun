@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import type { ChainRecord } from '@evmb/workspace'
-import { afterCreate, checkChainName, codeFromSearch, linkDialog, refusalCopy } from '../src/chains/view'
+import { afterCreate, afterDeployError, checkChainName, codeFromSearch, linkDialog, refusalCopy } from '../src/chains/view'
 import { App } from '../src/App'
 import { Modal } from '../src/shell/Modal'
 import { Ctx, type AppState } from '../src/state'
@@ -75,6 +75,13 @@ describe('chains', () => {
     expect(afterCreate(undefined, 'c1')).toBeUndefined()
     const d = html(<DeployModal chain={chain({ id: 'c1' })} issuer={false} initialCode={next?.kind === 'deploy' ? next.code : undefined} onDeploy={async () => {}} onClose={noop} />)
     expect(d).toContain('value="205 117"')
+  })
+
+  test('a failed deploy: unfinished closes; deployed (names not copied) closes with the reason; else the modal shows it', () => {
+    expect(afterDeployError('unfinished', 'create failed')).toEqual({ close: true })
+    expect(afterDeployError('deployed', 'names not copied: x')).toEqual({ close: true, notice: 'names not copied: x' })
+    expect(afterDeployError('local', 'code expired')).toEqual({ close: false })
+    expect(afterDeployError(undefined, 'x')).toEqual({ close: false })
   })
 
   test('a modal that can\'t close (deploy in flight) disables Close and Cancel', () => {

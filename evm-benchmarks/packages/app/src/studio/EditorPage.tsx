@@ -62,6 +62,8 @@ export function EditorPage(p: {
     if (!contract || !compiled) return
     const parsed = parseArgs(inputs, values)
     if ('error' in parsed) throw new Error(parsed.error)
+    // the stored draft is what the recipe's sha256 names (deploy needs source === compiled.source)
+    await save()
     const recipe = formatRecipe({ kind: 'draft', id: p.draft.id, contract: contract.name, sha256: await sha256Hex(compiled.source) })
     await p.onInstall({ name, abi: contract.abi as Abi, bytecode: contract.bytecode, args: parsed.args, recipe })
   })

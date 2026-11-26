@@ -104,6 +104,7 @@ export function ContractDetail(p: {
       </dl>
       {p.resolved && 'changed' in p.resolved && note('The source has changed since this contract was deployed, so its functions can’t be shown.')}
       {p.resolved && 'missing' in p.resolved && note('This contract’s source isn’t available in this browser.')}
+      {p.resolved && 'error' in p.resolved && alert(p.resolved.error)}
       {abi && <>
         {list('Read', 'Call', fns.filter((f) => f.stateMutability === 'view' || f.stateMutability === 'pure'), p.onRead)}
         {list('Write', 'Send', fns.filter((f) => f.stateMutability === 'nonpayable'), p.onWrite)}
@@ -137,7 +138,7 @@ export function ContractPage(p: { ws: Workspace; chain: ChainRecord; contract: C
   useEffect(() => {
     let live = true
     ws.drafts().then((drafts) => resolveAbi(k, { drafts, compile: compileInWorker, marketUrl: p.market.url }))
-      .then((r) => { if (!live) return; setResolved(r); if ('abi' in r) void loadEvents(r.abi) }, () => { if (live) setResolved({ missing: true }) })
+      .then((r) => { if (!live) return; setResolved(r); if ('abi' in r) void loadEvents(r.abi) }, (e) => { if (live) setResolved({ error: text(e) }) })
     return () => { live = false }
   }, [ws, chain.id, k.address, k.recipe])
   const abi = resolved && 'abi' in resolved ? resolved.abi : undefined
