@@ -2,15 +2,17 @@ import type { ChainRecord, ContractView } from '@evmb/workspace'
 import { Empty } from '../shell/Empty'
 import { C, R } from '../theme'
 import { ContractCard } from './ContractCard'
+import type { MarketEntry } from '../studio/market'
 import { TYPES, contractCard, tile, type ContractType } from './view'
 
 const ALL = 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z'
-const cards = (chain: ChainRecord, list: ContractView[]) => list.map((c) => ({ alias: c.name, ...contractCard(c, chain.name) }))
+type Market = { url: string; entries: MarketEntry[] }
+const cards = (chain: ChainRecord, list: ContractView[], market?: Market) => list.map((c) => ({ alias: c.name, ...contractCard(c, chain.name, market) }))
 
-/** The prototype's "contracts: browse" pane for the selected chain (`list` once read, or `error`). */
-export function ContractsPage(p: { chain?: ChainRecord; list?: ContractView[]; error?: string; onOpen(alias: string): void }) {
+/** The prototype's "contracts: browse" pane for the selected chain (`list` once read, or `error`); `market` (the current index) types its entries. */
+export function ContractsPage(p: { chain?: ChainRecord; list?: ContractView[]; error?: string; market?: Market; onOpen(alias: string): void }) {
   if (!p.chain) return <Empty title="No chain selected" text="Choose a chain to see its contracts." />
-  const shown = p.list && cards(p.chain, p.list)
+  const shown = p.list && cards(p.chain, p.list, p.market)
   return (
     <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -40,13 +42,13 @@ const PLUS = 'M12 5v14M5 12h14'
  * All contracts N (browse; current when `open` and `deploying` aren't set), then the contracts grouped by type.
  */
 export function ContractList(p: {
-  chain?: ChainRecord; list?: ContractView[]; open?: string; deploying?: boolean; canDeploy?: boolean
+  chain?: ChainRecord; list?: ContractView[]; open?: string; deploying?: boolean; canDeploy?: boolean; market?: Market
   onDeploy(): void; onBrowse(): void; onOpen(alias: string): void
 }) {
   const can = !!p.chain && !!p.canDeploy
   // undefined canDeploy: still checking, no note yet
   const note = !p.chain ? 'Select a chain to deploy contracts to it.' : p.canDeploy === false ? `You don’t have Deploy permission on ${p.chain.name}.` : ''
-  const shown = p.chain && p.list ? cards(p.chain, p.list) : []
+  const shown = p.chain && p.list ? cards(p.chain, p.list, p.market) : []
   const row = (key: string, on: boolean, onClick: () => void, icon: React.ReactNode, name: string, sub?: string, count?: number) => (
     <li key={key}>
       <button type="button" onClick={onClick} aria-current={on ? 'true' : 'false'} style={rowStyle(on)}>

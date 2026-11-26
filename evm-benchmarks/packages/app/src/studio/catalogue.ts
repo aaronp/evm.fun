@@ -1,7 +1,10 @@
 import { MintableToken, Onboarding, type Contract } from '@evmb/contracts'
 import { parseRecipe, type ChainRecord, type ContractView } from '@evmb/workspace'
-import { ONBOARDING_DESC, TYPES, type ContractType } from '../contracts/view'
+import { typeOf, type ContractType } from '../contracts/view'
 import type { MarketEntry } from './market'
+
+/** The prototype's Onboarding template description. */
+export const ONBOARDING_DESC = 'Issues access codes that let someone deploy a chain of their own. Set how long each code lasts and how many deployments it allows.'
 
 export type Item = {
   key: string; id: string; name: string; type: ContractType; version: string; publisher: string; roles: string[]; desc: string
@@ -21,7 +24,7 @@ export const builtinContract = (id: string): Contract | undefined => ({ token: M
 /** Built-ins first, then the marketplace's entries as `Community`; an unknown type is Custom. */
 export function items(market: MarketEntry[], marketUrl: string): Item[] {
   return [...builtins, ...market.map((e): Item => ({
-    key: `market:${marketUrl}#${e.id}`, id: e.id, name: e.name, type: e.type in TYPES ? (e.type as ContractType) : 'Custom',
+    key: `market:${marketUrl}#${e.id}`, id: e.id, name: e.name, type: typeOf(e.type),
     version: e.version, publisher: 'Community', roles: e.roles, desc: e.desc, source: 'market', entry: e,
   }))]
 }

@@ -101,6 +101,12 @@ export function ChainDetail(p: {
           title: 'Deployed and syncing', text: `Deployed ${c.deployedAt === undefined ? '' : ago(Date.now(), c.deployedAt)}`,
           tone: { bg: '#F6FEF9', border: '#ABEFC6', title: '#054F31' },
         })}
+        {/* the deploy's copy of the local chain's names failed: retry copies only the missing ones */}
+        {deployed && c.error?.startsWith('names not copied') && state({
+          title: c.error, tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' },
+          text: other ? `Deployed by another key (${short(c.by!)}); switch to that key to retry.` : undefined,
+          action: other ? undefined : <button type="button" onClick={p.onRetry} disabled={p.busy} style={S.primary(!p.busy)}>Retry copying names</button>,
+        })}
       </section>}
 
       {(deployed || shared) && c.id !== 'root' && p.access?.me === 'admin' && p.onAccess

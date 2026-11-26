@@ -13,7 +13,7 @@ import { ChainList, ChainPicker } from './chains/ChainList'
 import { DeployModal } from './chains/DeployModal'
 import { NewChainModal } from './chains/NewChainModal'
 import { OpenChainModal } from './chains/OpenChainModal'
-import { ContractDetail } from './contracts/ContractDetail'
+import { ContractPage } from './contracts/ContractDetail'
 import { ContractList, ContractsPage } from './contracts/ContractsPage'
 import { contractCard } from './contracts/view'
 import { OnboardingPage } from './onboarding/OnboardingPage'
@@ -126,7 +126,8 @@ export function App() {
   const openContract = shown?.kind === 'detail' ? listed?.list?.find((c) => c.name === shown.alias) : undefined
   const setOpened = (o?: { id: string; alias: string }) => setPane(o && { ...o, kind: 'detail' })
   const onSection = (x: Section) => { setSection(x); setPane(undefined) }
-  const market = useMarket(shown?.kind === 'deploy')
+  // the current marketplace index: Deploy a contract lists it, and installed market contracts take their type from it
+  const market = useMarket(section === 'contracts')
   // this browser's drafts, read each time Deploy a contract opens
   const [drafts, setDrafts] = useState<Draft[]>([])
   useEffect(() => { if (ws && shown?.kind === 'deploy') ws.drafts().then(setDrafts, () => setDrafts([])) }, [ws, shown?.kind])
@@ -188,8 +189,9 @@ export function App() {
   }
   const retry = (id: string) => {
     setRetrying(true)
+    const copy = chains.find((c) => c.id === id)?.status === 'deployed'
     ws!.retryDeploy(id).then(
-      (c) => s.setNotice({ text: `${c.name} is deployed. Only you have access so far.`, kind: 'ok' }),
+      (c) => s.setNotice({ text: copy ? `Copied names to ${c.name}.` : `${c.name} is deployed. Only you have access so far.`, kind: 'ok' }),
       (e) => { if (text(e) !== 'cancelled') s.setNotice({ text: refusalCopy(text(e)), kind: 'warn' }) },
     ).finally(() => setRetrying(false))
   }
@@ -203,7 +205,7 @@ export function App() {
         heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setOpened(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
         aside={section === 'chains'
           ? <ChainList chains={chains} me={s.me} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
-          : <ContractList chain={chain} list={listed?.list} open={openContract?.name} deploying={shown?.kind === 'deploy' || shown?.kind === 'editor'} canDeploy={canInstall}
+          : <ContractList chain={chain} list={listed?.list} open={openContract?.name} deploying={shown?.kind === 'deploy' || shown?.kind === 'editor'} canDeploy={canInstall} market={market}
               onDeploy={() => setPane({ id: chain!.id, kind: 'deploy' })} onBrowse={() => setOpened(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
@@ -224,11 +226,11 @@ export function App() {
           ? <EditorPage key={shown.draft.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} draft={shown.draft}
               onSave={(d) => ws!.saveDraft(d)} onInstall={installOn(chain!)} onBack={() => setPane({ id: chain!.id, kind: 'deploy', tab: 'create' })} />
           : !openContract
-          ? <ContractsPage chain={chain} list={listed?.list} error={listed?.error} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />
+          ? <ContractsPage chain={chain} list={listed?.list} error={listed?.error} market={market} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />
           // Onboarding's page works on root's: only root's opens it
-          : chain!.id === 'root' && contractCard(openContract, chain!.name).opensOnboarding
+          : chain!.id === 'root' && contractCard(openContract, chain!.name, market).opensOnboarding
             ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} chainName={chain!.name} />
-            : <ContractDetail key={openContract.name} contract={openContract} chainName={chain!.name} />)}
+            : <ContractPage key={openContract.name} ws={ws!} chain={chain!} contract={openContract} market={market} />)}
       </Shell>
       {dialog?.kind === 'new' && <NewChainModal chains={chains} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
       {dialog?.kind === 'open' && <OpenChainModal initialId={dialog.id} onOpen={ws && open} onClose={() => setDialog(undefined)} />}

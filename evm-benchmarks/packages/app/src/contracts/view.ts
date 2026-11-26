@@ -1,4 +1,6 @@
-import type { ContractView } from '@evmb/workspace'
+import { parseRecipe, type ContractView } from '@evmb/workspace'
+import { ONBOARDING_DESC, builtins } from '../studio/catalogue'
+import type { MarketEntry } from '../studio/market'
 import { ICONS, short } from '../theme'
 
 /** The prototype's TYPES, in its order (the second tier groups by it). */
@@ -14,13 +16,21 @@ export const TYPES = {
 } as const
 export type ContractType = keyof typeof TYPES
 
-/** The prototype's Onboarding template description. */
-export const ONBOARDING_DESC = 'Issues access codes that let someone deploy a chain of their own. Set how long each code lasts and how many deployments it allows.'
+// defined beside the built-ins: catalogue.ts needs it as it loads, and this module reads catalogue.ts only when called
+export { ONBOARDING_DESC }
 
-/** An alias as the prototype's card: `onboarding` is the Onboarding template; any other alias is Custom. */
-export function contractCard(c: ContractView, chainName: string) {
+export const typeOf = (t: string | undefined): ContractType => (t !== undefined && Object.hasOwn(TYPES, t) ? (t as ContractType) : 'Custom')
+
+/**
+ * An alias as the prototype's card: `onboarding` is the Onboarding template. Its type from its recipe: a built-in's,
+ * or the marketplace entry's when `market` (the current index) has it; otherwise `onboarding` is Access, the rest Custom.
+ */
+export function contractCard(c: ContractView, chainName: string, market?: { url: string; entries: MarketEntry[] }) {
   const onboarding = c.name === 'onboarding'
-  const type: ContractType = onboarding ? 'Access' : 'Custom'
+  const r = parseRecipe(c.recipe)
+  const type: ContractType = r?.kind === 'builtin' ? typeOf(builtins.find((b) => b.id === r.id)?.type)
+    : r?.kind === 'market' && r.index === market?.url ? typeOf(market.entries.find((e) => e.id === r.id)?.type)
+    : onboarding ? 'Access' : 'Custom'
   return {
     name: onboarding ? 'Onboarding' : c.name, type, sub: `${type} · ${chainName}`,
     desc: onboarding ? ONBOARDING_DESC : '', perm: onboarding ? 'Own rules · 1 role' : 'Chain access',
