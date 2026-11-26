@@ -63,7 +63,7 @@ test('resolve: manual, url with error, empty, group', () => {
   ]
   const g = r('g', 'group', gs)
   expect(g.addresses).toEqual([A.address, B.address, C.address])
-  expect(g.problems).toEqual(['None: no public keys yet', 'UE: no keys fetched from the url yet'])
+  expect(g.problems).toEqual(['Url: key url unreachable, using last known keys', 'None: no public keys yet', 'UE: no keys fetched from the url yet'])
   expect(r('e', 'group', gs).problems).toEqual(['Group has no members'])
 })
 
