@@ -1434,12 +1434,12 @@ An API's callers read the target through whatever routes its editors map, as the
 - driver: Claude
 - approver: Aaron
 
-Any contract with `target`, `routes` and `canCall` answers the API route. Its `canCall` may allow everyone or be wrong, and the worker trusts it; the built-in HttpApi is the only one the app creates.
+Any contract with `target`, `routes` and `canCall` answers the API route. Its `canCall` may allow everyone or be wrong, and the worker trusts it; Add API and Deploy › HTTP API create only the built-in HttpApi; a drafted contract can implement IHttpApi too, and the app doesn't list it as an API.
 
 ### Controls
 | Control | Type | Effectiveness |
 |---|---|---|
-| The app creates and edits only the built-in HttpApi | Preventive | Partial |
+| Add API and Deploy › HTTP API create only the built-in HttpApi; a drafted IHttpApi isn't listed as an API | Preventive | Partial |
 | The worker still runs the read as the signer, view only | Preventive | Strong |
 
 ## R79 · Heavy views run on every request
@@ -1451,7 +1451,7 @@ Any contract with `target`, `routes` and `canCall` answers the API route. Its `c
 - driver: Claude
 - approver: Aaron
 
-Each API request runs its view on the head state with no cache, so an expensive view (long loops, large arrays) costs the chain node's CPU every time, and a caller can repeat it. Only the worker's body limits and signed-request rules apply.
+Each API request runs its view on the head state with no cache, so an expensive view (long loops, large arrays) costs the chain node's CPU every time, and a caller can repeat it. Each read is bounded by webevm's 30M-gas read budget and runs on the chain's node queue, so it delays writes while it runs; only the signed-request rules limit how often.
 
 ### Controls
 | Control | Type | Effectiveness |

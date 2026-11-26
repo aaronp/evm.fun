@@ -162,13 +162,14 @@ Design: [onboarding codes](../../docs/superpowers/specs/2026-11-25-onboarding-co
 | Status | Body |
 |---|---|
 | `200` | `{"result": …}` |
+| `401` | `bad, missing, expired or replayed signature` (before the handler, as for every signed route) |
 | `403` | `{"error": "not a caller of <api>"}` |
-| `404` | `no such API`, `<api> isn't an API` (the name is an ordinary contract) or `no such route` |
+| `404` | `no such chain`, `no such API`, `<api> isn't an API` (the name is an ordinary contract) or `no such route` |
 | `400` | `bad <param>: <reason>` (missing or unparsable argument) |
 | `422` | `{"error": "<revert reason>"}` |
 | `500` | `bad routes` (the stored mapping doesn't validate), or `can't read <api>: <reason>` |
 
-Mapping (the `routes()` text, at most 8 KiB, validated by `parseMapping` in `src/api.ts`, the same code the app uses): `{ "version": 1, "functions": [ABI view/pure entries], "routes": [{ "path", "fn" }] }`. At most 64 routes, unique paths, segments `[A-Za-z0-9_-]+` or `:param`, every `fn` in `functions`, every `:param` an input of it. Path segments are `%XX`-decoded before matching. Arguments: a `:param` by input name, the others from the query by name, parsed by ABI type as the app's `AbiForm` does (integers exact, `bool` `true`/`false`, arrays and tuples as JSON).
+Mapping (the `routes()` text, at most 8 KiB, validated by `parseMapping` in `src/api.ts`, the same code the app uses): `{ "version": 1, "functions": [ABI view/pure entries], "routes": [{ "path", "fn" }] }`. At most 64 routes, unique paths, segments `[A-Za-z0-9_-]+` or `:param`, every `fn` in `functions`, every `:param` an input of it. Path segments are `%XX`-decoded before matching. Arguments: a `:param` by input name, the others from the query by name (an unnamed input, such as a public mapping getter's key, is `argument 1`, `argument 2` …), parsed by ABI type as the app's `AbiForm` does (integers exact, `bool` `true`/`false`, arrays and tuples as JSON).
 
 JSON out: bigints as decimal strings, bytes as `0x` hex, structs as objects keyed by output names (an array when unnamed); one output is that value, several are an object by names (an array when unnamed).
 

@@ -95,10 +95,13 @@ export function matchRoute(m: Mapping, path: string): { fn: ApiFunction; params:
   }
 }
 
+/** The name an input goes by in a request: its ABI name, else `argument <n>` (1-based). */
+export const inputName = (p: AbiParameter, i: number) => p.name || `argument ${i + 1}`
+
 /** Args by input name: `:param` values first, then the query; throws ApiError(400, `bad <param>: <reason>`). */
 export function encodeArgs(fn: ApiFunction, params: Record<string, string>, query: URLSearchParams): unknown[] {
   return fn.inputs.map((p, i) => {
-    const name = p.name || `argument ${i + 1}`
+    const name = inputName(p, i)
     const v = params[name] ?? query.get(name)
     if (v === null || v === undefined) throw new ApiError(400, `bad ${name}: missing`)
     try { return parseAbiValue(p, v) } catch (e) { throw new ApiError(400, `bad ${name}: ${(e as Error).message}`) }

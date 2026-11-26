@@ -1,5 +1,5 @@
 import type { AbiParameter, Address } from 'viem'
-import { defaultMapping, mappingText, parseRecipe, type ApiView, type ContractView, type Draft } from '@evmb/workspace'
+import { defaultMapping, inputName, mappingText, parseRecipe, type ApiView, type ContractView, type Draft } from '@evmb/workspace'
 import { defaultName } from '../studio/catalogue'
 import { loadIndex, loadRoutes } from '../studio/market'
 import type { Resolved } from '../studio/resolve'
@@ -15,7 +15,7 @@ export const routeUrl = (origin: string, chainId: string, api: string, path: str
 
 /** A route's request path: its `:param`s filled (encoded) from `values` by input name, the other inputs as the query. */
 export function requestPath(path: string, inputs: readonly AbiParameter[], values: string[]): string {
-  const by = new Map(inputs.map((p, i) => [p.name ?? '', values[i] ?? '']))
+  const by = new Map(inputs.map((p, i) => [inputName(p, i), values[i] ?? '']))
   const params = new Set<string>()
   const filled = path.split('/').map((s) => (s.startsWith(':') ? (params.add(s.slice(1)), encodeURIComponent(by.get(s.slice(1)) ?? '')) : s)).join('/')
   const q = new URLSearchParams([...by].filter(([n]) => !params.has(n))).toString()

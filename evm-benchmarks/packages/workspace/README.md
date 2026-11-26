@@ -38,4 +38,4 @@ An API is the built-in `HttpApi` contract installed under a name; its Aliases pa
 - `api(id, name)`: `{ target, routes, admin, editors, callers }` (a read as me). `no such API` when the name isn't in Aliases.
 - `setApiRoutes(id, name, routes)`: `setRoutes` as a tx; refused before signing with the parse error (over 8 KiB, a `:param` its fn lacks) or `editors only`. The signer needs chain Write to send it (risk R80).
 - `setApiRole(id, name, who, 'editor' | 'caller', on)`: `setEditor` / `setCaller`; `admin only`.
-- `callApi(id, name, path, query = '')`: `{ status, body }` as the worker would answer, as me. A local chain is served by `serveApi` on its dump; a cloud chain by the worker (signed `GET`).
+- `callApi(id, name, path, query = '')` (`path` must already be URL-encoded, its segments percent-encoded as the app's `requestPath` builds it; `query` without `?`): `{ status, body }` as the worker would answer, as me. A local chain is served by `serveApi` on its dump; a cloud chain by the worker (signed `GET`).

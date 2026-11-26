@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { renderToString } from 'react-dom/server'
 import { parseAbi, type AbiFunction } from 'viem'
-import { defaultMapping, mappingText, type ApiView, type ChainRecord, type ContractView } from '@evmb/workspace'
+import { defaultMapping, encodeArgs, mappingText, matchRoute, parseMapping, type ApiView, type ChainRecord, type ContractView } from '@evmb/workspace'
 import { ApiDetail, TryResult } from '../src/apis/ApiPage'
 import { ApisCard } from '../src/apis/ApisCard'
 import { apiName, apisFor, isApi, ownRoutes, requestPath, routeUrl, routesOr } from '../src/apis/view'
@@ -36,6 +36,17 @@ describe('HTTP APIs', () => {
     const get2 = parseAbi(['function get(string key, uint256 n) view returns (string)'])[0]!
     expect(requestPath('values/:key', get2.inputs, ['hello world', '123456789012345678901234567890'])).toBe('values/hello%20world?n=123456789012345678901234567890')
     expect(requestPath('keys', [], [])).toBe('keys')
+  })
+
+  test('unnamed inputs (a public mapping getter) round-trip from the app URL to the server match', () => {
+    const abi = parseAbi(['function balances(address) view returns (uint256)', 'function pair(uint256, uint256) view returns (uint256)'])
+    const m = parseMapping(mappingText(defaultMapping(abi)))
+    const who = '0x0000000000000000000000000000000000000001'
+    for (const [path, vals] of [['balances', [who]], ['pair', ['2', '3']]] as const) {
+      const [p, q = ''] = requestPath(path, (m.functions.find((f) => f.name === path)!).inputs, [...vals]).split('?')
+      const hit = matchRoute(m, p!)!
+      expect(encodeArgs(hit.fn, hit.params, new URLSearchParams(q))).toEqual(path === 'pair' ? [2n, 3n] : [who])
+    }
   })
 
   test('an HTTP API contract is type API from its recipe', () => {
