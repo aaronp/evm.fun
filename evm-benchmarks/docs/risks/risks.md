@@ -1226,7 +1226,7 @@ Read access is all or nothing: a reader sees every block, tx and the full state 
 - driver: Claude
 - approver: Aaron
 
-`contracts()` boots a short-lived follower per call (ponytail; cache later). Each call downloads the chain's state, so opening Contracts on a large chain, or on All contracts across many chains, is slow and costs worker reads (see R57).
+`contracts()` boots a short-lived follower per call (ponytail; cache later). Each call downloads the chain's state, so opening Contracts on a large chain is slow and costs worker reads (see R57).
 
 ### Controls
 | Control | Type | Effectiveness |

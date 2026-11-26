@@ -1104,7 +1104,7 @@ Admins issue access codes on root (an `Onboarding` contract with an `AllowList` 
 - parent: t-151
 - tags: chains, access, web, size-L
 - history:
-  - Doing @ 2026-11-26T09:00:00Z
+  - Doing @ 2026-11-26T06:31:36Z by Claude
 
 ```md
 Second step of the Chain workspace app: open a chain shared with you by its id or a `?chain=` link (per browser and per key), a "Who has access" section where an admin grants and removes Read and Write, and a Contracts view. Onboarding becomes the `onboarding` contract on root (Chains › Root › Contracts › Onboarding); the standalone nav item is gone. Workspace: `openShared`, `forget`, `canRead`, `access`, `grant`, `revoke`, `contracts`. Risks R64, R65, R66.
