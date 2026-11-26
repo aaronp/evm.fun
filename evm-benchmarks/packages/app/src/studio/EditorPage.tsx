@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Abi, AbiParameter } from 'viem'
 import type { EditorView } from 'codemirror'
 import { compileInWorker, type CompileResult } from '@evmb/solc'
-import { formatRecipe, sha256Hex, type ChainRecord, type ContractView, type Draft, type Install } from '@evmb/workspace'
+import { defaultMapping, formatRecipe, mappingText, parseMapping, sha256Hex, type ChainRecord, type ContractView, type Draft, type Install } from '@evmb/workspace'
 import { cancelled, text } from '../state'
 import { C, FONT, R, S } from '../theme'
 import { AbiForm, parseArgs } from './AbiForm'
@@ -14,14 +14,17 @@ type Compiled = { source: string; result: CompileResult }
 /**
  * A draft in the Solidity editor: Compile (saves the draft first), errors by line, the contract to deploy, its
  * constructor inputs and `Name on this chain`, then `Deploy to <chain>` with a `draft:` recipe of the compiled source.
+ * A Routes tab beside the source: the draft's routes, or until edited the default mapping of the last compile.
  * `initialResult`: a compile result for the draft's source as given (tests render without a worker).
  */
 export function EditorPage(p: {
   chain: ChainRecord; installed: ContractView[]; canInstall?: boolean; draft: Draft; initialResult?: CompileResult
   compile?: (source: string, file: string) => Promise<CompileResult>
-  onSave(d: { id: string; name: string; source: string; from?: string }): Promise<Draft>; onInstall(c: Install): Promise<void>; onBack(): void
+  onSave(d: { id: string; name: string; source: string; from?: string; routes?: string }): Promise<Draft>; onInstall(c: Install): Promise<void>; onBack(): void
 }) {
   const [source, setSource] = useState(p.draft.source)
+  const [routes, setRoutes] = useState(p.draft.routes)
+  const [tab, setTab] = useState<'source' | 'routes'>('source')
   const [compiled, setCompiled] = useState<Compiled | undefined>(p.initialResult && { source: p.draft.source, result: p.initialResult })
   const [pick, setPick] = useState<string>()
   const [values, setValues] = useState<string[]>([])
@@ -44,7 +47,11 @@ export function EditorPage(p: {
   const current = compiled?.source === source
   const reason = p.canInstall === false ? `You don’t have Deploy permission on ${p.chain.name}.` : undefined
   const canDeploy = p.canInstall === true && !!contract && current && !busy
-  const save = () => p.onSave({ id: p.draft.id, name: p.draft.name, source, ...(p.draft.from && { from: p.draft.from }) })
+  const save = () => p.onSave({ id: p.draft.id, name: p.draft.name, source, ...(p.draft.from && { from: p.draft.from }), ...(routes !== undefined && { routes }) })
+  const routesText = routes ?? (contract ? mappingText(defaultMapping(contract.abi as Abi)) : '')
+  let badRoutes = ''
+  if (routesText.trim()) try { parseMapping(routesText) } catch (e) { badRoutes = (e as Error).message }
+  const tabStyle = (on: boolean) => ({ padding: '6px 2px', border: 0, borderBottom: `2px solid ${on ? C.accent : 'transparent'}`, background: 'none', font: 'inherit', fontFamily: FONT.mono, fontSize: 13, fontWeight: on ? 600 : 400, color: on ? C.ink : C.muted, cursor: 'pointer' })
 
   const act = (kind: 'compile' | 'save' | 'deploy', go: () => Promise<void>) => async () => {
     setErr(undefined)
@@ -81,12 +88,20 @@ export function EditorPage(p: {
         <section aria-label="Source" style={{ flex: '999 1 420px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ overflow: 'hidden', background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: 12 }}>
-              <span style={{ marginRight: 'auto', fontFamily: FONT.mono, fontSize: 13, color: C.text }}>Contract.sol</span>
+              <div role="tablist" style={{ marginRight: 'auto', display: 'flex', gap: 16 }}>
+                <button type="button" role="tab" aria-selected={tab === 'source'} onClick={() => setTab('source')} style={tabStyle(tab === 'source')}>Contract.sol</button>
+                <button type="button" role="tab" aria-selected={tab === 'routes'} onClick={() => setTab('routes')} style={tabStyle(tab === 'routes')}>Routes</button>
+              </div>
               <button type="button" onClick={act('save', async () => { await save() })} disabled={!!busy} style={S.secondary(!busy)}>Save draft</button>
               <button type="button" onClick={compile} disabled={!!busy} aria-busy={busy === 'compile' ? 'true' : undefined} style={S.primary(!busy)}>Compile</button>
             </div>
             {busy === 'compile' && <p style={{ margin: 0, padding: '0 12px 12px', fontSize: 12, color: C.muted }}>The first compile loads the compiler (~10 MB).</p>}
-            <div ref={host} style={{ height: 420, overflow: 'auto', borderTop: `1px solid ${C.border}` }} />
+            <div ref={host} hidden={tab !== 'source'} style={{ height: 420, overflow: 'auto', borderTop: `1px solid ${C.border}` }} />
+            <div hidden={tab !== 'routes'} style={{ borderTop: `1px solid ${C.border}` }}>
+              <textarea aria-label="Routes" value={routesText} disabled={!!busy} spellCheck={false} onChange={(e) => setRoutes(e.target.value)} placeholder="Compile to start from the contract’s view functions."
+                style={{ display: 'block', boxSizing: 'border-box', width: '100%', height: 420, padding: 12, border: 0, outline: 'none', resize: 'none', fontFamily: FONT.mono, fontSize: 13, color: C.ink }} />
+              {badRoutes && <p role="alert" style={{ margin: 0, padding: '0 12px 12px', fontSize: 13, color: C.error, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{badRoutes}</p>}
+            </div>
           </div>
           {!!result?.errors.length && (
             <ul aria-label="Compiler messages" style={{ margin: 0, padding: 14, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 8, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: R.lg, fontSize: 13 }}>

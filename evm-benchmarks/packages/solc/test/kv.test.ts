@@ -6,6 +6,8 @@ import { createNode } from 'webevm'
 import { createPublicClient, createWalletClient, custom, decodeEventLog, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { compileFile } from '../src/compile'
+// @evmb/node isn't a dependency of this package; its source is plain TS
+import { parseMapping } from '../../node/src/api'
 
 const market = join(import.meta.dir, '../../../examples/market')
 const a = privateKeyToAccount(`0x${'11'.repeat(32)}`)
@@ -55,4 +57,13 @@ describe('KeyValueStore', () => {
     await expect(pub.simulateContract({ address: addr, abi, functionName: 'remove', args: ['nope'], account: a })).rejects.toThrow('no such key')
     await expect(pub.simulateContract({ address: addr, abi, functionName: 'removeWriter', args: [a.address], account: a })).rejects.toThrow('last writer')
   }), 60_000)
+
+  test('KeyValueStore.routes.json parses and lists get, keys, writers exactly as compiled', async () => {
+    const entry = JSON.parse(readFileSync(join(market, 'index.json'), 'utf8')).contracts.find((c: any) => c.id === 'kv')
+    const r = await compileFile(solc, entry.source, readFileSync(join(market, entry.source), 'utf8'), async () => null)
+    const abi = r.contracts.find(c => c.name === entry.contract)!.abi as any[]
+    const m = parseMapping(readFileSync(join(market, entry.routes), 'utf8'))
+    expect(m.routes).toEqual([{ path: 'values/:key', fn: 'get' }, { path: 'keys', fn: 'keys' }, { path: 'writers', fn: 'writers' }])
+    expect(m.functions).toEqual(['get', 'keys', 'writers'].map((n) => abi.find((x) => x.name === n)))
+  })
 })

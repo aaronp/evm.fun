@@ -1,6 +1,7 @@
 import type { AbiParameter, Address } from 'viem'
-import { defaultMapping, mappingText, parseRecipe, type ApiView, type ContractView } from '@evmb/workspace'
+import { defaultMapping, mappingText, parseRecipe, type ApiView, type ContractView, type Draft } from '@evmb/workspace'
 import { defaultName } from '../studio/catalogue'
+import { loadIndex, loadRoutes } from '../studio/market'
 import type { Resolved } from '../studio/resolve'
 
 /** Is `c` the built-in HTTP API (recipe `builtin:http-api`)? */
@@ -39,4 +40,16 @@ export async function routesOr(routes: string, abi: () => Promise<Resolved>): Pr
   const r = await abi()
   if (!('abi' in r)) throw new Error('This contract’s functions can’t be read in this browser, so write its routes.')
   return mappingText(defaultMapping(r.abi))
+}
+
+/**
+ * The Routes file `c`'s recipe points at: its draft's routes, or its marketplace entry's file when `marketUrl` is
+ * that index; none (use the default) otherwise or when it can't be loaded.
+ */
+export async function ownRoutes(c: ContractView, d: { drafts: Draft[]; marketUrl: string; f?: typeof fetch }): Promise<string | undefined> {
+  const r = parseRecipe(c.recipe)
+  if (r?.kind === 'draft') return d.drafts.find((x) => x.id === r.id)?.routes || undefined
+  if (r?.kind !== 'market' || r.index !== d.marketUrl) return undefined
+  const e = (await loadIndex(r.index, d.f).catch(() => [])).find((x) => x.id === r.id)
+  return e?.routes ? loadRoutes(r.index, e, d.f).catch(() => undefined) : undefined
 }

@@ -5,7 +5,7 @@ import { formatRecipe, sha256Hex } from '@evmb/workspace'
 import { MintableToken } from '@evmb/contracts'
 import { hexToBytes } from 'viem'
 import { builtins, defaultName, installable, items, onChain } from '../src/studio/catalogue'
-import { loadIndex, loadSource, parseIndex } from '../src/studio/market'
+import { loadIndex, loadRoutes, loadSource, parseIndex } from '../src/studio/market'
 import { resolveAbi } from '../src/studio/resolve'
 
 const root = new URL('../../../examples/market/', import.meta.url)
@@ -39,6 +39,13 @@ describe('market', () => {
     await expect(loadIndex(URL_, fetcher({ [URL_]: '<html>' }))).rejects.toThrow('bad marketplace index')
     const [e] = parseIndex(JSON.parse(indexText))
     expect(await loadSource(URL_, e!, fetcher(site))).toBe(kvSource)
+  })
+  test('parseIndex keeps an entry\'s routes file; loadRoutes resolves it against the index url', async () => {
+    const [e] = parseIndex(JSON.parse(indexText))
+    expect(e!.routes).toBe('KeyValueStore.routes.json')
+    expect(parseIndex({ contracts: [{ id: 'x', name: 'X', source: 'x.sol', routes: 3 }] })[0]).not.toHaveProperty('routes')
+    const routes = readFileSync(new URL('KeyValueStore.routes.json', root), 'utf8')
+    expect(await loadRoutes(URL_, e!, fetcher({ 'https://m.test/market/KeyValueStore.routes.json': routes }))).toBe(routes)
   })
 })
 

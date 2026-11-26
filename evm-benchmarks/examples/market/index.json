@@ -8,7 +8,8 @@
       "roles": ["Writer"],
       "desc": "Shared string keys and values, with its own writer list.",
       "source": "KeyValueStore.sol",
-      "contract": "KeyValueStore"
+      "contract": "KeyValueStore",
+      "routes": "KeyValueStore.routes.json"
     }
   ]
 }

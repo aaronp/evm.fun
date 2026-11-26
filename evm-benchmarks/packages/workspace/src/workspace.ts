@@ -395,7 +395,7 @@ export class Workspace {
   }
 
   /** Save a new draft (no `id`) or replace one; its `updatedAt` is after every other draft's. */
-  async saveDraft(d: { id?: string; name: string; source: string; from?: string }): Promise<Draft> {
+  async saveDraft(d: { id?: string; name: string; source: string; from?: string; routes?: string }): Promise<Draft> {
     const all = await this.o.storage.loadDrafts()
     const draft = { ...d, id: d.id ?? crypto.randomUUID(), updatedAt: Math.max(Date.now(), ...all.map((x) => x.updatedAt + 1)) }
     await this.o.storage.saveDraft(draft)

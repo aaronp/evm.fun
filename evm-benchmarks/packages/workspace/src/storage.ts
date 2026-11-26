@@ -17,7 +17,8 @@ export type ChainRecord = {
   sharedBy?: Address[]
 }
 /** A contract source being edited in this browser (any key's); `from`: the recipe it was forked from. */
-export type Draft = { id: string; name: string; source: string; from?: string; updatedAt: number }
+/** `routes`: the Routes tab's mapping text, when edited. */
+export type Draft = { id: string; name: string; source: string; from?: string; routes?: string; updatedAt: number }
 export type WorkspaceStorage = {
   load(): Promise<ChainRecord[]>; save(c: ChainRecord): Promise<void>; remove(id: string): Promise<void>
   loadDrafts(): Promise<Draft[]>; saveDraft(d: Draft): Promise<void>; removeDraft(id: string): Promise<void>

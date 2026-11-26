@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { renderToString } from 'react-dom/server'
 import { parseAbi, type AbiFunction } from 'viem'
 import { defaultMapping, mappingText, type ApiView, type ChainRecord, type ContractView } from '@evmb/workspace'
 import { ApiDetail, TryResult } from '../src/apis/ApiPage'
 import { ApisCard } from '../src/apis/ApisCard'
-import { apiName, apisFor, isApi, requestPath, routeUrl, routesOr } from '../src/apis/view'
+import { apiName, apisFor, isApi, ownRoutes, requestPath, routeUrl, routesOr } from '../src/apis/view'
 import { contractCard } from '../src/contracts/view'
 import { DeployPage } from '../src/studio/DeployPage'
 
@@ -56,6 +57,24 @@ describe('HTTP APIs', () => {
     expect(await routesOr(routes, async () => { throw new Error('not read') })).toBe(routes)
     expect(await routesOr('  ', async () => ({ abi }))).toBe(mappingText(defaultMapping(abi)))
     expect(routesOr('', async () => ({ missing: true }))).rejects.toThrow('write its routes')
+  })
+
+  test('ownRoutes: Add API starts from the market entry\'s routes file or the draft\'s routes; otherwise none (the default)', async () => {
+    const dir = new URL('../../../examples/market/', import.meta.url)
+    const file = (n: string) => readFileSync(new URL(n, dir), 'utf8')
+    const IDX = 'https://m.test/index.json'
+    const site: Record<string, string> = { [IDX]: file('index.json'), 'https://m.test/KeyValueStore.routes.json': file('KeyValueStore.routes.json') }
+    const f = (async (u: string) => u in site ? new Response(site[u]) : new Response('', { status: 404 })) as unknown as typeof fetch
+    expect(await ownRoutes(kv, { drafts: [], marketUrl: IDX, f })).toBe(file('KeyValueStore.routes.json'))
+    // another marketplace than the current one, or an entry without a routes file
+    expect(await ownRoutes(kv, { drafts: [], marketUrl: 'https://other/index.json', f })).toBeUndefined()
+    const bare = JSON.stringify({ contracts: [{ id: 'kv', name: 'KV', source: 'KeyValueStore.sol' }] })
+    expect(await ownRoutes(kv, { drafts: [], marketUrl: IDX, f: (async () => new Response(bare)) as unknown as typeof fetch })).toBeUndefined()
+    const d = contract('mine', `draft:d1;contract=KV;sha256=${SHA}`)
+    const draft = { id: 'd1', name: 'Mine', source: '', updatedAt: 0 }
+    expect(await ownRoutes(d, { drafts: [{ ...draft, routes }], marketUrl: IDX, f })).toBe(routes)
+    expect(await ownRoutes(d, { drafts: [draft], marketUrl: IDX, f })).toBeUndefined()
+    expect(await ownRoutes(api('kv-public'), { drafts: [], marketUrl: IDX, f })).toBeUndefined()
   })
 
   test('the API page lists each route with Try it and Copy, its full URL', () => {

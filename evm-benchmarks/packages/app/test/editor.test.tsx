@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import type { CompileResult } from '@evmb/solc'
-import type { ChainRecord, Draft } from '@evmb/workspace'
+import { defaultMapping, mappingText, type ChainRecord, type Draft } from '@evmb/workspace'
 import { CreateTab, forkDraft, starterSource } from '../src/studio/CreateTab'
 import { EditorPage } from '../src/studio/EditorPage'
 import { items } from '../src/studio/catalogue'
@@ -15,8 +15,8 @@ const kv: MarketEntry = { id: 'kv', name: 'Key–value store', type: 'Storage', 
 const draft: Draft = { id: 'd1', name: 'Revenue share', source: starterSource('Revenue share'), updatedAt: Date.now() }
 const market = items([kv], URL_).filter((i) => i.source === 'market')
 const deployButton = (h: string) => /<button[^>]*>Deploy to Root<\/button>/.exec(h)![0]
-const editor = (result?: CompileResult) => html(
-  <EditorPage chain={root} installed={[]} canInstall draft={draft} initialResult={result} onSave={async (d) => ({ ...draft, ...d })} onInstall={async () => {}} onBack={noop} />,
+const editor = (result?: CompileResult, d: Draft = draft) => html(
+  <EditorPage chain={root} installed={[]} canInstall draft={d} initialResult={result} onSave={async (d) => ({ ...draft, ...d })} onInstall={async () => {}} onBack={noop} />,
 )
 
 describe('create your own', () => {
@@ -71,5 +71,18 @@ describe('the editor', () => {
     expect([...picker.matchAll(/<option[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(['A', 'B'])
     expect(h).toMatch(/<button[^>]*>line 3<\/button>/)
     expect(deployButton(h)).not.toContain('disabled=""')
+  })
+  test('a Routes tab beside the source: the default mapping of the last compile; a draft\'s own routes; bad JSON says why', () => {
+    const abi = [{ type: 'function', name: 'get', stateMutability: 'view', inputs: [{ name: 'key', type: 'string' }], outputs: [{ name: '', type: 'string' }] }] as const
+    const h = editor({ contracts: [{ file: 'f', name: 'A', abi, bytecode: '0x01' }], errors: [] })
+    expect(h).toMatch(/<button[^>]*role="tab"[^>]*>Contract.sol<\/button>/)
+    expect(h).toMatch(/<button[^>]*role="tab"[^>]*>Routes<\/button>/)
+    const routes = (x: string) => /<textarea[^>]*aria-label="Routes"[^>]*>([\s\S]*?)<\/textarea>/.exec(x)![1]!.replaceAll('&quot;', '"')
+    expect(routes(h)).toBe(mappingText(defaultMapping(abi)))
+    expect(h).not.toContain('role="alert"')
+    const own = editor(undefined, { ...draft, routes: '{"version": 1, "functions": [], "routes": []}' })
+    expect(routes(own)).toBe('{"version": 1, "functions": [], "routes": []}')
+    const bad = editor(undefined, { ...draft, routes: '{' })
+    expect(bad).toMatch(/role="alert"[^>]*>not JSON/)
   })
 })

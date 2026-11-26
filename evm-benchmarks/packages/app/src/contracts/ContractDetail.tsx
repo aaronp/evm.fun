@@ -5,7 +5,7 @@ import { defaultMapping, mappingText, parseRecipe, type ChainRecord, type Contac
 import type { Address } from 'viem'
 import { ApiPage } from '../apis/ApiPage'
 import { ApisCard } from '../apis/ApisCard'
-import { apiName, apisFor, isApi } from '../apis/view'
+import { apiName, apisFor, isApi, ownRoutes } from '../apis/view'
 import { cancelled, text } from '../state'
 import { AbiForm, parseArgs } from '../studio/AbiForm'
 import type { MarketEntry } from '../studio/market'
@@ -147,12 +147,17 @@ export function ContractPage(p: {
   const { ws, chain, contract: k } = p
   const api = isApi(k)
   const [resolved, setResolved] = useState<Resolved>()
+  const [own, setOwn] = useState<string>()
   const [ev, setEv] = useState<{ list?: EventView[]; error?: string }>({})
   const loadEvents = (abi: Abi) => ws.events(chain.id, k.address, abi).then((list) => setEv({ list }), (e) => setEv({ error: text(e) }))
   useEffect(() => {
     if (api) return
     let live = true
-    ws.drafts().then((drafts) => resolveAbi(k, { drafts, compile: compileInWorker, marketUrl: p.market.url }))
+    setOwn(undefined)
+    ws.drafts().then((drafts) => {
+      void ownRoutes(k, { drafts, marketUrl: p.market.url }).then((t) => { if (live) setOwn(t) })
+      return resolveAbi(k, { drafts, compile: compileInWorker, marketUrl: p.market.url })
+    })
       .then((r) => { if (!live) return; setResolved(r); if ('abi' in r) void loadEvents(r.abi) }, (e) => { if (live) setResolved({ error: text(e) }) })
     return () => { live = false }
   }, [ws, chain.id, k.address, k.recipe])
@@ -165,7 +170,7 @@ export function ContractPage(p: {
       {api
         ? <ApiPage ws={ws} chain={chain} contract={k} origin={p.origin} me={p.me} {...people} />
         : <ApisCard apis={p.contracts && apisFor(k.address, p.contracts)} canAdd={p.canAddApi} name={apiName(k.name, (p.contracts ?? []).map((c) => c.name))}
-            routes={abi ? mappingText(defaultMapping(abi)) : ''} onOpen={p.onOpen} onAdd={p.onAddApi} />}
+            routes={own ?? (abi ? mappingText(defaultMapping(abi)) : '')} onOpen={p.onOpen} onAdd={p.onAddApi} />}
     </ContractDetail>
   )
 }
