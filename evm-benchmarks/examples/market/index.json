@@ -1,0 +1,14 @@
+{
+  "contracts": [
+    {
+      "id": "kv",
+      "name": "Key–value store",
+      "type": "Storage",
+      "version": "v0.1",
+      "roles": ["Writer"],
+      "desc": "Shared string keys and values, with its own writer list.",
+      "source": "KeyValueStore.sol",
+      "contract": "KeyValueStore"
+    }
+  ]
+}
