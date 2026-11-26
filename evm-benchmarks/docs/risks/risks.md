@@ -1406,3 +1406,90 @@ Granting a group sends one tx per address. If one send fails (a revert, a droppe
 |---|---|---|
 | The notice reads `Gave n keys ... n failed: reason` | Detective | Partial |
 | Grant again: keys that already have it are skipped | Corrective | Strong |
+
+## R77 · An API exposes what its editors map to its callers
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+An API's callers read the target through whatever routes its editors map, as themselves, without chain read access. An editor can widen what is exposed (any view function of the target) beyond what chain readers were meant to see, and the admin chooses callers by address.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Only the admin changes callers; editors only change routes | Preventive | Partial |
+| Who can edit and Who can call list every role by name | Detective | Partial |
+| Routes show the exact URLs and functions exposed | Detective | Partial |
+
+## R78 · A custom IHttpApi decides its own canCall
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Any contract with `target`, `routes` and `canCall` answers the API route. Its `canCall` may allow everyone or be wrong, and the worker trusts it; the built-in HttpApi is the only one the app creates.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The app creates and edits only the built-in HttpApi | Preventive | Partial |
+| The worker still runs the read as the signer, view only | Preventive | Strong |
+
+## R79 · Heavy views run on every request
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Performance
+- driver: Claude
+- approver: Aaron
+
+Each API request runs its view on the head state with no cache, so an expensive view (long loops, large arrays) costs the chain node's CPU every time, and a caller can repeat it. Only the worker's body limits and signed-request rules apply.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Reads are eth_call only, never mined | Preventive | Partial |
+| Signed requests with single-use nonces | Preventive | Weak |
+| Cache or rate-limit per API when asked for | Corrective | None yet |
+
+## R80 · Editors need chain Write to save routes
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+setRoutes is a transaction, so an editor without Write access on the chain can't save routes even though HttpApi lists them as an editor. The app refuses nothing up front; the send fails with the chain's refusal.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Grant the editor Write in Who has access | Corrective | Strong |
+| Routes are validated before signing | Preventive | Partial |
+
+## R81 · API names can be probed
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+The API route answers `no such API`, `<name> isn't an API` and `not a caller of <name>` differently, so any signed caller (even one with no chain access) can learn which API names exist on a chain by trying names.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| A signed request is needed (a key) | Preventive | Weak |
+| Names are not secrets; use hard-to-guess names when it matters | Preventive | Weak |

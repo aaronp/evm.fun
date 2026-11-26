@@ -3,11 +3,11 @@
   "title": "evm.fun",
   "subtitle": "Kanban board",
   "status": {
-    "label": "85 open",
+    "label": "86 open",
     "tone": "neutral"
   },
   "heading": {
-    "primary": "3/88",
+    "primary": "3/89",
     "label": "tasks done"
   },
   "legend": [
@@ -35,7 +35,7 @@
   "report": {
     "Backlog": 64,
     "Next": 12,
-    "Doing": 9,
+    "Doing": 10,
     "Done": 3
   },
   "source": {

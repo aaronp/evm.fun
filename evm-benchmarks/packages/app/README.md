@@ -29,6 +29,16 @@ The loop: make a local chain (Chains › New), open Contracts › Deploy to <cha
 
 Try the KeyValueStore: install it from the example marketplace, Write `set("a", "1")`, Read `get("a")`, see the `Set` event.
 
+## HTTP APIs
+
+An API serves a contract's data over HTTP routes, to the people you choose. Open an installed contract's page: the APIs card lists those serving it (No APIs yet), and the chain admin gets **Add API** with a name (default `<contract>-api`, then `-2`, `-3`… when taken) and its routes (blank: every view function at `path = <name>`; for a marketplace contract with a `routes` file, that mapping). The routes are validated as you type. Deploy a contract also lists **HTTP API** (type API) with a target picked from the chain's contracts.
+
+The API page (APIs in a chain's Contracts, or from the card): **Routes**, each with inputs for its function, the full URL, **Copy** and **Try it** (answered locally on a local chain, by the worker on a cloud chain); **Edit routes** (editors) shows the mapping JSON and **Save routes** sends it; **Who can edit** and **Who can call** list roles by name, and the admin adds (address, contact or group) and removes them. Callers need no chain access. Saving routes is a tx, so editors need chain Write (R80).
+
+Routes files: in the editor, the **Routes** tab beside the source holds the draft's mapping, or until edited the default one from the last compile; it is saved with the draft. A marketplace entry's `routes` field (see `examples/market/README.md`) seeds Add API.
+
+Try it: install KeyValueStore locally, Add API, Write `set("a", "1")` twice with different values, Try it on `values/:key`.
+
 Test: `bun test packages/app/test/<file>` one file at a time (Bun can segfault on several, R11). Build: `bun run --cwd packages/app build`.
 
 Known limits (risk R63):

@@ -20,3 +20,5 @@ Try it: `bunx serve --cors examples/market`, then paste `http://localhost:3000/i
 `KeyValueStore.sol`: string keys and values; `set`, `get`, `remove`, `keys`; events `Set(key, value, by)` and `Removed(key, by)`; its own writer list (starts as the deployer; `addWriter`, `removeWriter`, `writers`), separate from chain access.
 
 `KeyValueStore.routes.json`: `values/:key` → `get`, `keys` → `keys`, `writers` → `writers`.
+
+To serve it over HTTP: Add API on the installed KeyValueStore's page starts from this file, then `GET /chains/<chain>/api/<api>/values/<key>` answers `{"result": "…"}` for the API's callers.

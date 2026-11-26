@@ -1150,6 +1150,23 @@ Fourth step of the Chain workspace app: a Contacts section (You, People, Devices
 - [ ] Checked in a browser (`make dev-services`, `make app`): add a person by pasted key, a device from a served key URL, a group of both, grant the group on a deployed chain, names in Who has access; open the app with existing chains after this upgrade (IndexedDB v3) and confirm the chains are still there and Contacts opens; rename a held key then remove another key (the label is kept); Copy my keys; cancel the passphrase during a group grant
 ```
 
+### HTTP APIs over deployed contracts (t-151 step 5)
+- id: t-160
+- parent: t-151
+- tags: contracts, api, web, size-L
+- history:
+  - Doing @ 2026-11-27T12:00:00Z by Claude
+
+```md
+Fifth step of the Chain workspace app: an API is a built-in `HttpApi` contract that serves a contract's view functions as `GET /chains/<chain>/api/<api>/<path…>`, to the callers its admin chooses (no chain read access needed). Routes are a JSON mapping, edited in the app (Routes tab, API page) or seeded by a marketplace `routes` file. Workspace: `addApi`, `api`, `setApiRoutes`, `setApiRole`, `callApi`. Risks R77–R81. Design: `docs/superpowers/specs/2026-11-27-http-api-design.md`.
+```
+
+```dod
+- [x] `IHttpApi`/`HttpApi`, worker route, workspace methods, app APIs and Routes tab built and tested
+- [x] READMEs and risks R77–R81 written
+- [ ] Checked in a browser (`make dev-services`, `make app`, `bunx serve --cors examples/market`): install KeyValueStore locally, Add API, set a key twice, Try it on `values/:key` shows the second value, add a contact as caller, deploy, the same route answers from the cloud for that contact (curl with a signed request is out of scope)
+```
+
 ### Followers: streaming instead of polling
 - id: t-144
 - parent: t-112

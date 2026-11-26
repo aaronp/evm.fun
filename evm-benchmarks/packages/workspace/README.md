@@ -29,3 +29,13 @@ Test: `bun test packages/workspace`. End to end against the local worker: `make 
 - Pure helpers: `resolve(ref, contacts, groups, held)` gives `{ name, addresses, problems }` (deduplicated; You also includes the held addresses once; a contact's problems are `No public keys yet` or `No keys fetched from the URL yet` (none resolved) and `Key URL unreachable, using last known keys` (last fetch failed); a group's are each member's first problem as `<name>: <problem lowercased>`, and `Group has no members`), `nameFor(address, ...)`, `groupsOf`, `checkContactName`, `checkGroupName`, `checkKey`, `keyListJson`.
 - `grantMany(id, addresses, role)` returns `{ granted, skipped, failed: { address, reason }[] }`. Admin only (`admin only`, before signing). Access is read once; duplicates count once; addresses that already have the role (or are the admin) are skipped; each send is one tx on the chain's queue, and a failed send is recorded while the rest still go. It does not throw for a failed send.
 - Storage: IndexedDB `evmb-workspace` version 3 adds the stores `contacts` and `groups` (keyPath `id`) to `chains` and `drafts`; the `onblocked` / `onversionchange` handling from version 2 is kept. Contacts are per browser, for every key, and are not part of chain state.
+
+## HTTP APIs
+
+An API is the built-in `HttpApi` contract installed under a name; its Aliases params are `[target]`. Mapping format and the route: `packages/node/README.md`.
+
+- `addApi(id, { name, target, routes })`: installs `http-api` (recipe `builtin:http-api;sha256=<hex>`) serving `target`. Refused before signing with the mapping's parse error. Creation uses a 10M gas limit.
+- `api(id, name)`: `{ target, routes, admin, editors, callers }` (a read as me). `no such API` when the name isn't in Aliases.
+- `setApiRoutes(id, name, routes)`: `setRoutes` as a tx; refused before signing with the parse error (over 8 KiB, a `:param` its fn lacks) or `editors only`. The signer needs chain Write to send it (risk R80).
+- `setApiRole(id, name, who, 'editor' | 'caller', on)`: `setEditor` / `setCaller`; `admin only`.
+- `callApi(id, name, path, query = '')`: `{ status, body }` as the worker would answer, as me. A local chain is served by `serveApi` on its dump; a cloud chain by the worker (signed `GET`).
