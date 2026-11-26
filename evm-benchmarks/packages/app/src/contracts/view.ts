@@ -1,9 +1,11 @@
 import type { ContractView } from '@evmb/workspace'
 import { ICONS, short } from '../theme'
 
-/** The prototype's TYPES, for the two kinds a chain's aliases map to. */
+/** The prototype's TYPES (the ones built-ins and marketplace entries use, plus Custom for the rest). */
 export const TYPES = {
   Access: { tint: '#FDF2FA', ink: '#C11574', icon: ICONS.access },
+  Token: { tint: '#EEF4FF', ink: '#3538CD', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v10M9 10h6M9 14h6' },
+  Storage: { tint: '#F0F9FF', ink: '#026AA2', icon: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3' },
   Custom: { tint: '#F2F4F7', ink: '#344054', icon: 'M16 18l6-6-6-6M8 6l-6 6 6 6' },
 } as const
 export type ContractType = keyof typeof TYPES
