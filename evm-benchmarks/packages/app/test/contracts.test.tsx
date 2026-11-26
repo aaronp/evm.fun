@@ -34,7 +34,7 @@ describe('contracts', () => {
   test('nav shows Contracts under Chains with the selected chain\'s count, and no Onboarding item', () => {
     const h = shell({ section: 'contracts', contractCount: 3 })
     const labels = [...h.matchAll(/<nav[\s\S]*?<\/nav>/g)][0]![0]
-    expect([...labels.matchAll(/aria-label="([^"]*)" title/g)].map((m) => m[1])).toEqual(['Chains', 'Contracts'])
+    expect([...labels.matchAll(/aria-label="([^"]*)" title/g)].map((m) => m[1])).toEqual(['Contacts', 'Chains', 'Contracts'])
     expect(labels).toMatch(/aria-current="page"[^>]*aria-label="Contracts"[\s\S]*>3<\/span><\/button>/)
     expect(h).not.toContain('Onboarding')
     // not loaded yet: no number

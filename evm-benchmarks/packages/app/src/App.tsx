@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { AccessView, ChainRecord, CodeSource, ContractView, Draft, Install, Workspace } from '@evmb/workspace'
+import type { AccessView, ChainRecord, CodeSource, Contact, ContractView, Draft, Group, Install, Ref, Workspace } from '@evmb/workspace'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
 import { Empty } from './shell/Empty'
@@ -13,6 +13,10 @@ import { ChainList, ChainPicker } from './chains/ChainList'
 import { DeployModal } from './chains/DeployModal'
 import { NewChainModal } from './chains/NewChainModal'
 import { OpenChainModal } from './chains/OpenChainModal'
+import { ContactsList } from './contacts/ContactsList'
+import { NewContactModal } from './contacts/NewContactModal'
+import { NewGroupModal } from './contacts/NewGroupModal'
+import { contactRows } from './contacts/view'
 import { ContractPage } from './contracts/ContractDetail'
 import { ContractList, ContractsPage } from './contracts/ContractsPage'
 import { contractCard } from './contracts/view'
@@ -28,13 +32,14 @@ import { C, FONT } from './theme'
 /** The layout, all state injected: app bar (with `heading`), notice, nav + `aside` + main, footer (with `chain`). */
 export function Shell(p: {
   navOpen: boolean; onToggleNav(): void; section: Section; onSection(s: Section): void
-  chainCount: number; contractCount?: number; profile: ProfileProps; workerUrl: string
+  contactCount?: number; chainCount: number; contractCount?: number; profile: ProfileProps; workerUrl: string
+  query?: string; onQuery?(q: string): void
   notice?: Notice; onDismiss?(): void; children?: ReactNode
   heading?: ReactNode; aside?: ReactNode; chain?: { label: string; dot: string }
 }) {
   return (
     <div style={{ fontFamily: FONT.sans, color: C.ink, background: C.bg, height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <AppBar navOpen={p.navOpen} onToggleNav={p.onToggleNav} section={p.section} profile={p.profile} heading={p.heading} />
+      <AppBar navOpen={p.navOpen} onToggleNav={p.onToggleNav} section={p.section} profile={p.profile} heading={p.heading} query={p.query} onQuery={p.onQuery} />
       {p.notice && (
         <div role="status" style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 12, padding: '6px 8px 6px 20px', fontSize: 14, fontWeight: 500, ...(p.notice.kind === 'warn' ? { background: '#FFFAEB', color: '#93370D', borderBottom: '1px solid #FEDF89' } : { background: '#ECFDF3', color: '#054F31', borderBottom: '1px solid #ABEFC6' }) }}>
           <span style={{ flex: 1 }}>{p.notice.text}</span>
@@ -42,7 +47,7 @@ export function Shell(p: {
         </div>
       )}
       <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', overflow: 'hidden' }}>
-        <Nav open={p.navOpen} section={p.section} chainCount={p.chainCount} contractCount={p.contractCount} onPick={p.onSection} />
+        <Nav open={p.navOpen} section={p.section} contactCount={p.contactCount} chainCount={p.chainCount} contractCount={p.contractCount} onPick={p.onSection} />
         {p.aside}
         <main style={{ flex: '1 1 480px', minWidth: 0, overflowY: 'auto', background: C.bg }}>{p.children}</main>
       </div>
@@ -146,6 +151,19 @@ export function App() {
     const view = await changeAccess(w, id, address, role)
     setAccess((a) => (a?.id === id && a.ws === w ? { ...a, view } : a))
   }
+  // contacts and groups, read when the Workspace opens and after each create
+  const [book, setBook] = useState<{ ws: Workspace; contacts: Contact[]; groups: Group[] }>()
+  const loadContacts = (w: Workspace) => w.contacts().then((b) => setBook({ ws: w, ...b }), (e) => s.setNotice({ text: text(e), kind: 'warn' }))
+  useEffect(() => { if (ws) void loadContacts(ws) }, [ws])
+  const people = book?.ws === ws ? book : undefined
+  const [contactSel, setContactSel] = useState<Ref>()
+  const [contactQuery, setContactQuery] = useState('')
+  const [adding, setAdding] = useState<'contact' | 'group'>()
+  const picked = contactSel && (contactSel.kind === 'contact' ? people?.contacts : people?.groups)?.find((x) => x.id === contactSel.id)
+  const created = async (ref: Ref) => { await loadContacts(ws!); setAdding(undefined); setContactSel(ref) }
+  const createContact = async (name: string, kind: 'person' | 'device') =>
+    created({ kind: 'contact', id: (await ws!.saveContact({ kind, name, source: 'manual', keys: [], url: '', urlKeys: [] })).id })
+  const createGroup = async (name: string) => created({ kind: 'group', id: (await ws!.saveGroup({ name, members: [] })).id })
   const deploying = dialog?.kind === 'deploy' ? chains.find((c) => c.id === dialog.id) : undefined
   const openNew = () => { setSection('chains'); setDialog({ kind: 'new' }) }
   const openShared = () => { setSection('chains'); setDialog({ kind: 'open' }) }
@@ -201,10 +219,15 @@ export function App() {
     <>
       <Shell
         navOpen={navOpen} onToggleNav={() => setNavOpen(!navOpen)} section={section} onSection={onSection}
+        contactCount={people && people.contacts.length + people.groups.length}
         chainCount={s.workspace?.chains().length ?? 0} contractCount={contractCount} workerUrl={s.workerUrl}
+        query={contactQuery} onQuery={setContactQuery}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)}
         heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setOpened(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
-        aside={section === 'chains'
+        aside={section === 'contacts'
+          ? <ContactsList sections={contactRows(people?.contacts ?? [], people?.groups ?? [], s.held, contactQuery)} selected={contactSel}
+              onPick={setContactSel} onNewContact={() => setAdding('contact')} onNewGroup={() => setAdding('group')} />
+          : section === 'chains'
           ? <ChainList chains={chains} me={s.me} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
           : <ContractList chain={chain} list={listed?.list} open={openContract?.name} deploying={shown?.kind === 'deploy' || shown?.kind === 'editor'} canDeploy={canInstall} market={market}
               onDeploy={() => setPane({ id: chain!.id, kind: 'deploy' })} onBrowse={() => setOpened(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />}
@@ -214,6 +237,10 @@ export function App() {
           onChoose: s.choose, onGenerate: () => void s.generate(), onImport: () => setImporting(true), onLock: s.lock,
         }}
       >
+        {/* ponytail: the contact and group detail panes come next (Task 5) */}
+        {section === 'contacts' && (picked
+          ? <Empty title={picked.name} text="" />
+          : <Empty title="Nothing selected" text="Pick a contact or group from the list." />)}
         {section === 'chains' && (chain
           ? <ChainDetail key={chain.id} chain={chain} me={s.me} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)} follow={(id) => ws!.follow(id)}
               role={shared?.view?.me} readable={shared?.readable} error={shared?.error} onForget={() => forget(chain.id)}
@@ -236,6 +263,8 @@ export function App() {
       {dialog?.kind === 'new' && <NewChainModal chains={chains} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
       {dialog?.kind === 'open' && <OpenChainModal initialId={dialog.id} onOpen={ws && open} onClose={() => setDialog(undefined)} />}
       {deploying && <DeployModal key={deploying.id} chain={deploying} issuer={s.issuer} initialCode={dialog?.kind === 'deploy' ? dialog.code : undefined} onDeploy={deploy(deploying.id)} onClose={() => setDialog(undefined)} />}
+      {adding === 'contact' && <NewContactModal contacts={people?.contacts ?? []} onCreate={ws && people && createContact} onClose={() => setAdding(undefined)} />}
+      {adding === 'group' && <NewGroupModal groups={people?.groups ?? []} onCreate={ws && people && createGroup} onClose={() => setAdding(undefined)} />}
       {importing && <ImportKeyDialog onClose={() => setImporting(false)} onImport={async (k) => { await s.importKey(k); setImporting(false) }} />}
       {s.prompt && <UnlockDialog key={s.prompt.seq} {...s.prompt} onSubmit={s.submitPassphrase} onCancel={s.cancelPassphrase} />}
     </>

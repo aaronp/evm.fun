@@ -1,10 +1,11 @@
 import { C, ICONS, R } from '../theme'
 
-export type Section = 'chains' | 'contracts'
+export type Section = 'contacts' | 'chains' | 'contracts'
 
-/** The prototype's NAV: Chains › Contracts (the selected chain's count, once read). */
-export function Nav(p: { open: boolean; section: Section; chainCount: number; contractCount?: number; onPick(s: Section): void }) {
+/** The prototype's NAV: Contacts (contacts + groups), Chains › Contracts (the selected chain's count, once read). */
+export function Nav(p: { open: boolean; section: Section; contactCount?: number; chainCount: number; contractCount?: number; onPick(s: Section): void }) {
   const items: { key: Section; label: string; icon: string; count?: number }[] = [
+    { key: 'contacts', label: 'Contacts', icon: ICONS.contacts, count: p.contactCount },
     { key: 'chains', label: 'Chains', icon: ICONS.chains, count: p.chainCount },
     { key: 'contracts', label: 'Contracts', icon: ICONS.contracts, count: p.contractCount },
   ]

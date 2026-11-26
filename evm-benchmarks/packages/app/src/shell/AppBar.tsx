@@ -4,12 +4,13 @@ import type { Section } from './Nav'
 import { ProfileMenu, type ProfileProps } from './ProfileMenu'
 
 const HEADINGS: Record<Section, { title: string; icon: string }> = {
+  contacts: { title: 'Contacts', icon: ICONS.contacts },
   chains: { title: 'Chains', icon: ICONS.chains },
   contracts: { title: 'Contracts', icon: ICONS.contracts },
 }
 
-/** The prototype's APP BAR: nav toggle + brand, the section heading (or `heading`, e.g. the chain picker), the profile menu. */
-export function AppBar(p: { navOpen: boolean; onToggleNav(): void; section: Section; profile: ProfileProps; heading?: ReactNode }) {
+/** The prototype's APP BAR: nav toggle + brand, the section heading (or `heading`, e.g. the chain picker), Search contacts (in Contacts), the profile menu. */
+export function AppBar(p: { navOpen: boolean; onToggleNav(): void; section: Section; profile: ProfileProps; heading?: ReactNode; query?: string; onQuery?(q: string): void }) {
   const h = HEADINGS[p.section]
   return (
     <header style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', minHeight: 64, padding: '8px 16px 8px 8px', background: '#FFFFFF', borderBottom: `1px solid ${C.border}`, position: 'relative', zIndex: 20 }}>
@@ -34,6 +35,13 @@ export function AppBar(p: { navOpen: boolean; onToggleNav(): void; section: Sect
         <span style={{ fontSize: 17, fontWeight: 600 }}>{h.title}</span>
       </div>}
       <div style={{ flex: '1 1 8px' }} />
+      {p.section === 'contacts' && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, padding: '0 14px', border: `1px solid ${C.field}`, borderRadius: R.pill, background: '#FFFFFF', flex: '0 1 280px', minWidth: 180 }}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={C.placeholder} strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+          <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>Search contacts</span>
+          <input type="search" value={p.query ?? ''} onChange={(e) => p.onQuery?.(e.target.value)} placeholder="Search contacts" style={{ border: 0, outline: 0, font: 'inherit', fontSize: 14, flex: 1, minWidth: 0, background: 'transparent', color: C.ink }} />
+        </label>
+      )}
       <ProfileMenu {...p.profile} />
     </header>
   )
