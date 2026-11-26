@@ -5,7 +5,7 @@ import { ProfileMenu, type ProfileProps } from './ProfileMenu'
 
 const HEADINGS: Record<Section, { title: string; icon: string }> = {
   chains: { title: 'Chains', icon: ICONS.chains },
-  onboarding: { title: 'Onboarding', icon: ICONS.access },
+  contracts: { title: 'Contracts', icon: ICONS.contracts },
 }
 
 /** The prototype's APP BAR: nav toggle + brand, the section heading (or `heading`, e.g. the chain picker), the profile menu. */

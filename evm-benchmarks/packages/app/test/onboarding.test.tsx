@@ -78,10 +78,10 @@ describe('onboarding', () => {
   })
 
   test('non-issuer sees the issuer-only message', () => {
-    const h = html(<OnboardingPage issuer={false} plain={new Map()} onNotice={noop} />)
+    const h = html(<OnboardingPage chainName="Root" issuer={false} plain={new Map()} onNotice={noop} />)
     expect(h).toContain('Only people with this contract’s Issuer role can see its codes.')
     expect(h).not.toContain('Issue code')
-    expect(html(<OnboardingPage issuer plain={new Map()} onNotice={noop} />)).not.toContain('Issuer role can see its codes')
+    expect(html(<OnboardingPage chainName="Root" issuer plain={new Map()} onNotice={noop} />)).not.toContain('Issuer role can see its codes')
   })
 
   test('issued code shows once with its ?code= link', () => {

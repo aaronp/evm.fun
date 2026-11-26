@@ -6,13 +6,14 @@ import { cancelled, text, type Notice } from '../state'
 import { CodeList, CodesHidden } from './CodeList'
 import { IssueForm, card, type Issue } from './IssueForm'
 import { codeLink, type CodeView, type Plain } from './view'
+import { ONBOARDING_DESC } from '../contracts/view'
 
 /**
- * The prototype's contract detail for root's Onboarding: issue, list and revoke codes. Codes are read when the page
+ * The prototype's contract detail for root's Onboarding (opened from Contracts): issue, list and revoke codes. Codes are read when the page
  * opens and after each issue or revoke; one signing action at a time.
  */
 export function OnboardingPage(p: {
-  workspace?: Pick<Workspace, 'issueCode' | 'codes' | 'revokeCode'>; issuer: boolean
+  workspace?: Pick<Workspace, 'issueCode' | 'codes' | 'revokeCode'>; issuer: boolean; chainName: string
   /** codes issued in this session, by hash; kept by the caller across visits */
   plain: Plain; onNotice(n: Notice): void
 }) {
@@ -47,10 +48,10 @@ export function OnboardingPage(p: {
         </span>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 260px' }}>
           <h2 style={{ margin: 0, fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em' }}>Onboarding</h2>
-          <span style={{ fontSize: 14, color: C.muted }}>Access on Root · Built-in</span>
+          <span style={{ fontSize: 14, color: C.muted }}>Access · {p.chainName}</span>
         </div>
       </div>
-      <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: C.text }}>Issues access codes that let someone deploy a chain of their own. Set how long each code lasts and how many deployments it allows.</p>
+      <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: C.text }}>{ONBOARDING_DESC}</p>
       {p.issuer ? (
         <>
           <IssueForm busy={busy || !ws} codes={codes} issued={issued} onIssue={issue} onDismiss={() => setIssued(undefined)} />

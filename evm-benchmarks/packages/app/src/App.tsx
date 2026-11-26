@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { AccessView, CodeSource } from '@evmb/workspace'
+import type { AccessView, CodeSource, ContractView } from '@evmb/workspace'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
+import { Empty } from './shell/Empty'
 import { Nav, type Section } from './shell/Nav'
 import type { ProfileProps } from './shell/ProfileMenu'
 import { ImportKeyDialog } from './keys/ImportKeyDialog'
@@ -12,6 +13,9 @@ import { ChainList, ChainPicker } from './chains/ChainList'
 import { DeployModal } from './chains/DeployModal'
 import { NewChainModal } from './chains/NewChainModal'
 import { OpenChainModal } from './chains/OpenChainModal'
+import { ContractDetail } from './contracts/ContractDetail'
+import { ContractList, ContractsPage } from './contracts/ContractsPage'
+import { contractCard } from './contracts/view'
 import { OnboardingPage } from './onboarding/OnboardingPage'
 import type { Plain } from './onboarding/view'
 import { STATUS, afterCreate, chainFromSearch, checkChainName, codeFromSearch, linkDialog, refusalCopy } from './chains/view'
@@ -21,7 +25,7 @@ import { C, FONT } from './theme'
 /** The layout, all state injected: app bar (with `heading`), notice, nav + `aside` + main, footer (with `chain`). */
 export function Shell(p: {
   navOpen: boolean; onToggleNav(): void; section: Section; onSection(s: Section): void
-  issuer: boolean; chainCount: number; profile: ProfileProps; workerUrl: string
+  chainCount: number; contractCount?: number; profile: ProfileProps; workerUrl: string
   notice?: Notice; onDismiss?(): void; children?: ReactNode
   heading?: ReactNode; aside?: ReactNode; chain?: { label: string; dot: string }
 }) {
@@ -35,7 +39,7 @@ export function Shell(p: {
         </div>
       )}
       <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', overflow: 'hidden' }}>
-        <Nav open={p.navOpen} section={p.section} issuer={p.issuer} chainCount={p.chainCount} onPick={p.onSection} />
+        <Nav open={p.navOpen} section={p.section} chainCount={p.chainCount} contractCount={p.contractCount} onPick={p.onSection} />
         {p.aside}
         <main style={{ flex: '1 1 480px', minWidth: 0, overflowY: 'auto', background: C.bg }}>{p.children}</main>
       </div>
@@ -69,12 +73,12 @@ export function App() {
   // the selected cloud chain's access, read once per chain (and key): a shared one's canRead, then access (one prompt at a time)
   const [access, setAccess] = useState<{ id: string; readable?: boolean; view?: AccessView; error?: string }>()
   useEffect(() => s.workspace?.onChange(() => rerender((n) => n + 1)), [s.workspace])
-  useEffect(() => { if (!s.issuer && section === 'onboarding') setSection('chains') }, [s.issuer])
 
   const ws = s.workspace
   const chains = (ws?.chains() ?? []).sort((a, b) => a.createdAt - b.createdAt)
-  const chain = section === 'chains' ? chains.find((c) => c.id === selected) : undefined
-  const cloudId = chain?.status === 'shared' || chain?.status === 'deployed' ? chain.id : undefined
+  const chain = chains.find((c) => c.id === selected)
+  const inCloud = chain?.status === 'shared' || chain?.status === 'deployed'
+  const cloudId = section === 'chains' && inCloud ? chain.id : undefined
   const isShared = chain?.status === 'shared'
   useEffect(() => {
     if (!ws || !cloudId) return
@@ -89,6 +93,25 @@ export function App() {
     return () => { live = false }
   }, [ws, cloudId])
   const shared = access && access.id === cloudId ? access : undefined
+  // the selected cloud chain's contracts, read once each time the Contracts view opens on it (a shared chain's is a full download)
+  const [contracts, setContracts] = useState<{ id: string; list?: ContractView[]; error?: string }>()
+  const contractsId = section === 'contracts' && inCloud ? chain.id : undefined
+  useEffect(() => setContracts(undefined), [ws])
+  useEffect(() => {
+    if (!ws || !contractsId) return
+    let live = true
+    const set = (o: { list?: ContractView[]; error?: string }) => { if (live) setContracts({ id: contractsId, ...o }) }
+    set({})
+    ws.contracts(contractsId).then((list) => set({ list }), (e) => set({ error: cancelled(e) ? undefined : text(e) }))
+    return () => { live = false }
+  }, [ws, contractsId])
+  const listed = chain && contracts?.id === chain.id ? contracts : undefined
+  const contractCount = !chain ? undefined : inCloud ? listed?.list?.length : 0
+  // the contract open in Contracts (by alias), for the chain it was opened on
+  const [opened, setOpened] = useState<{ id: string; alias: string }>()
+  const openAlias = opened && opened.id === chain?.id ? opened.alias : undefined
+  const openContract = listed?.list?.find((c) => c.name === openAlias)
+  const onSection = (x: Section) => { setSection(x); setOpened(undefined) }
   // Who has access: add or remove, then show the fresh access (and my role) if that chain's still the one read
   const changeAccessOf = (id: string) => async (address: string, role?: 'read' | 'write') => {
     const view = await changeAccess(ws!, id, address, role)
@@ -146,11 +169,13 @@ export function App() {
   return (
     <>
       <Shell
-        navOpen={navOpen} onToggleNav={() => setNavOpen(!navOpen)} section={section} onSection={setSection}
-        issuer={s.issuer} chainCount={s.workspace?.chains().length ?? 0} workerUrl={s.workerUrl}
+        navOpen={navOpen} onToggleNav={() => setNavOpen(!navOpen)} section={section} onSection={onSection}
+        chainCount={s.workspace?.chains().length ?? 0} contractCount={contractCount} workerUrl={s.workerUrl}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)}
-        heading={section === 'chains' ? <ChainPicker chains={chains} selected={chain} role={shared?.view?.me} onPick={pick} onNew={openNew} onClear={() => setSelected(undefined)} /> : undefined}
-        aside={section === 'chains' ? <ChainList chains={chains} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} /> : undefined}
+        heading={<ChainPicker chains={chains} selected={chain} role={shared?.view?.me} onPick={setSelected} onNew={openNew} onClear={() => setSelected(undefined)} />}
+        aside={section === 'chains'
+          ? <ChainList chains={chains} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
+          : <ContractList chain={chain} list={listed?.list} open={openContract?.name} onBrowse={() => setOpened(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
           open: profileOpen, me: s.me, keys: s.held, onToggle: () => setProfileOpen(!profileOpen),
@@ -162,7 +187,12 @@ export function App() {
               role={shared?.view?.me} readable={shared?.readable} error={shared?.error} onForget={() => forget(chain.id)}
               access={shared?.view} onAccess={changeAccessOf(chain.id)} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
-        {section === 'onboarding' && <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} />}
+        {section === 'contracts' && (!openContract
+          ? <ContractsPage chain={chain} list={listed?.list} error={listed?.error} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />
+          // Onboarding's page works on root's: only root's opens it
+          : chain!.id === 'root' && contractCard(openContract, chain!.name).opensOnboarding
+            ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} chainName={chain!.name} />
+            : <ContractDetail key={openContract.name} contract={openContract} chainName={chain!.name} />)}
       </Shell>
       {dialog?.kind === 'new' && <NewChainModal chains={chains} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
       {dialog?.kind === 'open' && <OpenChainModal initialId={dialog.id} onOpen={ws && open} onClose={() => setDialog(undefined)} />}
@@ -170,17 +200,5 @@ export function App() {
       {importing && <ImportKeyDialog onClose={() => setImporting(false)} onImport={async (k) => { await s.importKey(k); setImporting(false) }} />}
       {s.prompt && <UnlockDialog key={s.prompt.seq} {...s.prompt} onSubmit={s.submitPassphrase} onCancel={s.cancelPassphrase} />}
     </>
-  )
-}
-
-/** The prototype's empty pane. */
-function Empty(p: { title: string; text: string }) {
-  return (
-    <div style={{ height: '100%', minHeight: 360, display: 'grid', placeItems: 'center', padding: 32 }}>
-      <div style={{ maxWidth: 380, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, textAlign: 'center' }}>
-        <span style={{ fontSize: 17, fontWeight: 600 }}>{p.title}</span>
-        <span style={{ fontSize: 14, lineHeight: 1.5, color: C.muted }}>{p.text}</span>
-      </div>
-    </div>
   )
 }

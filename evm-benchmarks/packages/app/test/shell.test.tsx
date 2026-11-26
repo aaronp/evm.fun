@@ -11,8 +11,8 @@ const other = '0xaBcDef0000000000000000000000000000009999' as const
 const noop = () => {}
 const profile = (o: Partial<ProfileProps> = {}): ProfileProps =>
   ({ open: false, me, keys: [me], onToggle: noop, onChoose: noop, onGenerate: noop, onImport: noop, onLock: noop, ...o })
-const shell = (o: { issuer?: boolean } = {}) => html(
-  <Shell navOpen onToggleNav={noop} section="chains" onSection={noop} issuer={o.issuer ?? false} chainCount={2} profile={profile()} workerUrl="http://127.0.0.1:8799" />,
+const shell = () => html(
+  <Shell navOpen onToggleNav={noop} section="chains" onSection={noop} chainCount={2} profile={profile()} workerUrl="http://127.0.0.1:8799" />,
 )
 
 describe('shell', () => {
@@ -23,8 +23,7 @@ describe('shell', () => {
     expect(h).toContain('aria-label="Chains"')
     expect(h).toContain('aria-label="Profile menu"')
     expect(h).toContain(me) // footer
-    expect(h).not.toContain('Onboarding') // issuers only
-    expect(shell({ issuer: true })).toContain('aria-label="Onboarding"')
+    expect(h).not.toContain('Onboarding') // a contract on root, not a nav item
   })
 
   test('profile menu lists Generate key, Import key…, Lock', () => {

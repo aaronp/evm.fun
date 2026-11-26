@@ -1,12 +1,12 @@
 import { C, ICONS, R } from '../theme'
 
-export type Section = 'chains' | 'onboarding'
+export type Section = 'chains' | 'contracts'
 
-/** The prototype's NAV: Chains, and Onboarding for issuers. */
-export function Nav(p: { open: boolean; section: Section; issuer: boolean; chainCount: number; onPick(s: Section): void }) {
+/** The prototype's NAV: Chains › Contracts (the selected chain's count, once read). */
+export function Nav(p: { open: boolean; section: Section; chainCount: number; contractCount?: number; onPick(s: Section): void }) {
   const items: { key: Section; label: string; icon: string; count?: number }[] = [
     { key: 'chains', label: 'Chains', icon: ICONS.chains, count: p.chainCount },
-    ...(p.issuer ? [{ key: 'onboarding' as const, label: 'Onboarding', icon: ICONS.access }] : []),
+    { key: 'contracts', label: 'Contracts', icon: ICONS.contracts, count: p.contractCount },
   ]
   return (
     <nav aria-label="Primary" style={{ flex: 'none', width: p.open ? 240 : 72, display: 'flex', flexDirection: 'column', gap: 4, padding: 12, background: '#FFFFFF', borderRight: `1px solid ${C.border}`, overflowY: 'auto' }}>
