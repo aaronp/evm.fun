@@ -5,13 +5,11 @@ import { ContractCard } from './ContractCard'
 import { TYPES, contractCard, tile, type ContractType } from './view'
 
 const ALL = 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z'
-const inCloud = (c: ChainRecord) => c.status === 'deployed' || c.status === 'shared'
 const cards = (chain: ChainRecord, list: ContractView[]) => list.map((c) => ({ alias: c.name, ...contractCard(c, chain.name) }))
 
 /** The prototype's "contracts: browse" pane for the selected chain (`list` once read, or `error`). */
 export function ContractsPage(p: { chain?: ChainRecord; list?: ContractView[]; error?: string; onOpen(alias: string): void }) {
   if (!p.chain) return <Empty title="No chain selected" text="Choose a chain to see its contracts." />
-  if (!inCloud(p.chain)) return <Empty title="No contracts yet" text="Deploy this chain to add contracts." />
   const shown = p.list && cards(p.chain, p.list)
   return (
     <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -35,8 +33,19 @@ const rowStyle = (on: boolean) => ({
 }) as const
 const mark = (d: string) => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
 
-/** The prototype's SECOND TIER for Contracts: All contracts N (browse), then the contracts grouped by type. */
-export function ContractList(p: { chain?: ChainRecord; list?: ContractView[]; open?: string; onBrowse(): void; onOpen(alias: string): void }) {
+const PLUS = 'M12 5v14M5 12h14'
+
+/**
+ * The prototype's SECOND TIER for Contracts: `Deploy to <chain>` (disabled, with the reason, unless `canDeploy`), then
+ * All contracts N (browse; current when `open` and `deploying` aren't set), then the contracts grouped by type.
+ */
+export function ContractList(p: {
+  chain?: ChainRecord; list?: ContractView[]; open?: string; deploying?: boolean; canDeploy?: boolean
+  onDeploy(): void; onBrowse(): void; onOpen(alias: string): void
+}) {
+  const can = !!p.chain && !!p.canDeploy
+  // undefined canDeploy: still checking, no note yet
+  const note = !p.chain ? 'Select a chain to deploy contracts to it.' : p.canDeploy === false ? `You don’t have Deploy permission on ${p.chain.name}.` : ''
   const shown = p.chain && p.list ? cards(p.chain, p.list) : []
   const row = (key: string, on: boolean, onClick: () => void, icon: React.ReactNode, name: string, sub?: string, count?: number) => (
     <li key={key}>
@@ -53,8 +62,15 @@ export function ContractList(p: { chain?: ChainRecord; list?: ContractView[]; op
   const list = { listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 2 } as const
   return (
     <aside aria-label="Contracts list" style={{ flex: '0 0 300px', display: 'flex', flexDirection: 'column', gap: 2, padding: 12, background: '#F5F8FF', borderRight: `1px solid ${C.border}`, overflowY: 'auto' }}>
+      <button type="button" onClick={p.onDeploy} disabled={!can} className="hov"
+        style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 44, padding: '0 12px', border: 0, borderRadius: R.md, background: 'transparent', font: 'inherit', fontSize: 15, ...(can ? { color: C.text, cursor: 'pointer' } : { color: C.faint }) }}>
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }}><path d={PLUS} /></svg>
+        {p.chain ? `Deploy to ${p.chain.name}` : 'Deploy contract'}
+      </button>
+      {note && <p style={{ margin: '4px 12px', fontSize: 12, lineHeight: 1.45, color: C.warn }}>{note}</p>}
+      <div style={{ height: 1, background: C.border, margin: '8px 4px' }} />
       <ul style={list}>
-        {row('all', p.open === undefined, p.onBrowse,
+        {row('all', p.open === undefined && !p.deploying, p.onBrowse,
           <span aria-hidden="true" style={{ flex: 'none', width: 30, height: 30, borderRadius: 8, display: 'grid', placeItems: 'center', background: '#EAECF0', color: '#344054' }}>{mark(ALL)}</span>,
           'All contracts', undefined, p.list?.length)}
       </ul>

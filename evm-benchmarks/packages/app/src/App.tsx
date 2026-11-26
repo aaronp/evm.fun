@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { AccessView, CodeSource, ContractView, Workspace } from '@evmb/workspace'
+import type { AccessView, ChainRecord, CodeSource, ContractView, Install, Workspace } from '@evmb/workspace'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
 import { Empty } from './shell/Empty'
@@ -17,6 +17,7 @@ import { ContractDetail } from './contracts/ContractDetail'
 import { ContractList, ContractsPage } from './contracts/ContractsPage'
 import { contractCard } from './contracts/view'
 import { OnboardingPage } from './onboarding/OnboardingPage'
+import { DeployPage, useMarket } from './studio/DeployPage'
 import type { Plain } from './onboarding/view'
 import { STATUS, afterCreate, chainFromSearch, checkChainName, codeFromSearch, linkDialog, openRefusalCopy, refusalCopy } from './chains/view'
 import { cancelled, text, useApp, type Notice } from './state'
@@ -93,9 +94,9 @@ export function App() {
     return () => { live = false }
   }, [ws, cloudId])
   const shared = access && access.id === cloudId && access.ws === ws ? access : undefined
-  // the selected cloud chain's contracts, read once each time the Contracts view opens on it (a shared chain's is a full download)
+  // the selected chain's contracts, read once each time the Contracts view opens on it (a shared chain's is a full download)
   const [contracts, setContracts] = useState<{ id: string; list?: ContractView[]; error?: string }>()
-  const contractsId = section === 'contracts' && inCloud ? chain.id : undefined
+  const contractsId = section === 'contracts' ? chain?.id : undefined
   useEffect(() => setContracts(undefined), [ws])
   useEffect(() => {
     if (!ws || !contractsId) return
@@ -106,12 +107,31 @@ export function App() {
     return () => { live = false }
   }, [ws, contractsId])
   const listed = chain && contracts?.id === chain.id ? contracts : undefined
-  const contractCount = !chain ? undefined : inCloud ? listed?.list?.length : 0
-  // the contract open in Contracts (by alias), for the chain it was opened on
-  const [opened, setOpened] = useState<{ id: string; alias: string }>()
-  const openAlias = opened && opened.id === chain?.id ? opened.alias : undefined
-  const openContract = listed?.list?.find((c) => c.name === openAlias)
-  const onSection = (x: Section) => { setSection(x); setOpened(undefined) }
+  const contractCount = chain && listed?.list?.length
+  // whether I may install on the selected chain, read with its contracts (a cloud chain's is an access read)
+  const [can, setCan] = useState<{ id: string; ws: Workspace; ok?: boolean }>()
+  useEffect(() => {
+    if (!ws || !contractsId) return
+    let live = true
+    ws.canInstall(contractsId).then((ok) => { if (live) setCan({ id: contractsId, ws, ok }) },
+      (e) => { if (live) setCan({ id: contractsId, ws, ok: cancelled(e) ? undefined : false }) })
+    return () => { live = false }
+  }, [ws, contractsId])
+  const canInstall = can && can.id === chain?.id && can.ws === ws ? can.ok : undefined
+  // the Contracts pane (browse when unset), for the chain it was opened on: Deploy a contract, or a contract by alias
+  const [pane, setPane] = useState<{ id: string; kind: 'deploy' } | { id: string; kind: 'detail'; alias: string }>()
+  const shown = pane && pane.id === chain?.id ? pane : undefined
+  const openContract = shown?.kind === 'detail' ? listed?.list?.find((c) => c.name === shown.alias) : undefined
+  const setOpened = (o?: { id: string; alias: string }) => setPane(o && { ...o, kind: 'detail' })
+  const onSection = (x: Section) => { setSection(x); setPane(undefined) }
+  const market = useMarket(shown?.kind === 'deploy')
+  // install, then add it to the list as the chain now has it, say so and open it
+  const installOn = (c: ChainRecord) => async (x: Install) => {
+    const v = await ws!.install(c.id, x)
+    setContracts((l) => (l?.id === c.id && l.list ? { ...l, list: [...l.list, v] } : l))
+    s.setNotice({ text: `Deployed “${v.name}” to ${c.name}.`, kind: 'ok' })
+    setPane((q) => (q?.id === c.id && q.kind === 'deploy' ? { id: c.id, kind: 'detail', alias: v.name } : q))
+  }
   // Who has access: add or remove, then show the fresh access (and my role) if that chain and key are still the ones read
   const changeAccessOf = (id: string) => async (address: string, role?: 'read' | 'write') => {
     const w = ws!
@@ -176,7 +196,8 @@ export function App() {
         heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setOpened(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
         aside={section === 'chains'
           ? <ChainList chains={chains} me={s.me} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
-          : <ContractList chain={chain} list={listed?.list} open={openContract?.name} onBrowse={() => setOpened(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />}
+          : <ContractList chain={chain} list={listed?.list} open={openContract?.name} deploying={shown?.kind === 'deploy'} canDeploy={canInstall}
+              onDeploy={() => setPane({ id: chain!.id, kind: 'deploy' })} onBrowse={() => setOpened(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
           open: profileOpen, me: s.me, keys: s.held, onToggle: () => setProfileOpen(!profileOpen),
@@ -188,7 +209,10 @@ export function App() {
               role={shared?.view?.me} readable={shared?.readable} error={shared?.error} onForget={() => forget(chain.id)}
               access={shared?.view} onAccess={changeAccessOf(chain.id)} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
-        {section === 'contracts' && (!openContract
+        {section === 'contracts' && (shown?.kind === 'deploy'
+          ? <DeployPage key={chain!.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} market={market} onMarketUrl={market.setUrl}
+              onInstall={installOn(chain!)} onEditSource={() => {}} />
+          : !openContract
           ? <ContractsPage chain={chain} list={listed?.list} error={listed?.error} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />
           // Onboarding's page works on root's: only root's opens it
           : chain!.id === 'root' && contractCard(openContract, chain!.name).opensOnboarding

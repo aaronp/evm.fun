@@ -45,10 +45,11 @@ describe('contracts', () => {
     expect(html(<ContractsPage onOpen={noop} />)).toContain('Choose a chain to see its contracts.')
   })
 
-  test('a local chain shows "Deploy this chain to add contracts."', () => {
-    const h = html(<ContractsPage chain={local} onOpen={noop} />)
-    expect(h).toContain('Deploy this chain to add contracts.')
-    expect(html(<ContractsPage chain={{ ...local, status: 'unfinished' }} onOpen={noop} />)).toContain('Deploy this chain to add contracts.')
+  test('a local chain lists its contracts like any other', () => {
+    expect(html(<ContractsPage chain={local} list={[]} onOpen={noop} />)).toContain('No contracts yet')
+    const h = html(<ContractsPage chain={local} list={[ledger]} onOpen={noop} />)
+    expect(h).toContain('Custom · Household ledger')
+    expect(h).not.toContain('Deploy this chain to add contracts.')
   })
 
   test('a chain\'s contracts show as cards and the second-tier list, grouped by type; errors inline', () => {
@@ -58,7 +59,7 @@ describe('contracts', () => {
     expect(h).toContain('Own rules · 1 role')
     expect(h).toContain('Chain access')
     expect(h).toContain('0xAbCd…1234')
-    const l = html(<ContractList chain={root} list={[onboarding, ledger]} onBrowse={noop} onOpen={noop} />)
+    const l = html(<ContractList chain={root} list={[onboarding, ledger]} onDeploy={noop} onBrowse={noop} onOpen={noop} />)
     expect(l).toMatch(/All contracts<\/span>[\s\S]*>2</)
     expect(l.indexOf('>Access<')).toBeLessThan(l.indexOf('>Onboarding<'))
     expect(l.indexOf('>Custom<')).toBeLessThan(l.indexOf('>ledger<'))

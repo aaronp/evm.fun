@@ -1,11 +1,15 @@
 import type { ContractView } from '@evmb/workspace'
 import { ICONS, short } from '../theme'
 
-/** The prototype's TYPES (the ones built-ins and marketplace entries use, plus Custom for the rest). */
+/** The prototype's TYPES, in its order (the second tier groups by it). */
 export const TYPES = {
-  Access: { tint: '#FDF2FA', ink: '#C11574', icon: ICONS.access },
+  Escrow: { tint: '#FEF6EE', ink: '#B93815', icon: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4M12 15v2' },
+  Identity: { tint: '#F4F3FF', ink: '#5925DC', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1' },
   Token: { tint: '#EEF4FF', ink: '#3538CD', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v10M9 10h6M9 14h6' },
+  Registry: { tint: '#F0F9FF', ink: '#026AA2', icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
+  Governance: { tint: '#ECFDF3', ink: '#067647', icon: 'M9 11l3 3 8-8M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9' },
   Storage: { tint: '#F0F9FF', ink: '#026AA2', icon: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3' },
+  Access: { tint: '#FDF2FA', ink: '#C11574', icon: ICONS.access },
   Custom: { tint: '#F2F4F7', ink: '#344054', icon: 'M16 18l6-6-6-6M8 6l-6 6 6 6' },
 } as const
 export type ContractType = keyof typeof TYPES
