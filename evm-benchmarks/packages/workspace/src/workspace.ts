@@ -1,14 +1,15 @@
 // The app layer, UI-free: this device's chains (local webevm chains kept as dumps), deploying one with an
 // onboarding code (or vouched for), retrying an unfinished deploy, following a deployed one, and root's codes.
 import { toAccount } from 'viem/accounts'
-import { encodeFunctionData, type Abi, type Address, type Hex, type LocalAccount } from 'viem'
-import { createNode, type SerializedState } from 'webevm'
+import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, zeroAddress, type Abi, type Address, type Hex, type LocalAccount } from 'viem'
+import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyStore } from '@evmb/keys'
 import { Aliases, Onboarding } from '@evmb/contracts'
 import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, accessTx, codeHash, issueTx, liveSync, mined, redeemTx, revokeTx, setupTxs, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
-import { call, isIssuerOn, readCodes, simulate, type CodeView } from './onboarding'
+import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
+import { validName } from './recipes'
 import type { ChainRecord, WorkspaceStorage } from './storage'
 
 export type CodeSource = { code: string } | { vouch: true }
@@ -16,6 +17,8 @@ type RootInfo = { onboarding: Address; access: Address }
 export type Role = 'admin' | 'writer' | 'reader'
 export type AccessView = { admin: Address; members: { address: Address; role: 'writer' | 'reader' }[]; me: Role }
 export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address }
+/** A contract to install: `args` are its constructor's; `recipe` as recipes.ts formats it. */
+export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; recipe: string }
 type Alias = { name: string; target: Address; recipe: string; params: string; access: Address }
 type Options = {
   workerUrl: string; keys: KeyStore; me: Address; storage: WorkspaceStorage; wasm: NodeConfig['wasm']
@@ -38,10 +41,24 @@ const cloud = <A>(p: Promise<A>): Promise<A> => p.catch((e) => {
   if (e instanceof NodeError && (e.status === 403 || e.status === 404)) throw new Error(e.status === 403 ? 'no access to this chain' : 'no such chain', { cause: e })
   throw e
 })
+/** A local node read as a Follower is. */
+const reader = (n: SlimNode): Reader => ({ read: (fn) => fn(n) })
 const message = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Error ? e.message : String(e))
 
+const deployData = (c: Install) => encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args: c.args } as never)
+const registerData = (c: Install, target: Address, params: string) =>
+  encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: [c.name, target, c.recipe, params, zeroAddress] })
+const TX = { type: 'eip1559', chainId: CHAIN_ID, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n } as const
+/** `c`'s creation at `nonce` and its register in `aliases` at `nonce + 1` (`target`: where the creation lands). */
+const installTxs = (a: LocalAccount, nonce: number, c: Install, aliases: Address, target: Address, params: string) => Promise.all([
+  a.signTransaction({ ...TX, nonce, data: deployData(c), gas: 10_000_000n }),
+  a.signTransaction({ ...TX, nonce: nonce + 1, to: aliases, data: registerData(c, target, params), gas: 1_000_000n }),
+])
+/** Why `data` from `from` reverts on `f` now (re-run as an eth_call): its reason, else `tx reverted`. */
+const why = (f: Reader, from: Address, to: Address | undefined, data: Hex) => simulate(f, from, to, data).then(() => 'tx reverted', message)
+
 /** A local chain's node (as packages/node/scripts/bootstrap.ts freshDump), from `dump` or a fresh genesis; disposed after `fn`. */
-async function withNode<A>(wasm: NodeConfig['wasm'], dump: SerializedState | undefined, fn: (n: Awaited<ReturnType<typeof createNode>>) => Promise<A>) {
+async function withNode<A>(wasm: NodeConfig['wasm'], dump: SerializedState | undefined, fn: (n: SlimNode) => Promise<A>) {
   const node = await createNode({
     chainId: CHAIN_ID, computeStateRoot: true, miningConfig: { type: 'manual' }, blockEnv: { baseFeePerGas: 0n },
     genesisTimestamp: BigInt(Math.floor(Date.now() / 1000)), engine: await createRevmEngine({ wasm }),
@@ -207,18 +224,83 @@ export class Workspace {
     await this.accessTxs(id, `Remove ${short(a)}`, ['removeWriter', 'removeReader'], a)
   }
 
-  /** Chain `id`'s contracts (its Aliases entries): root's from its local copy; [] for a chain not in the cloud. */
+  /** Chain `id`'s contracts (its Aliases entries): root's from its local copy, a local chain's from its dump ([] before its first install); [] for an unfinished chain. */
   async contracts(id: string): Promise<ContractView[]> {
-    const read = async (f: Follower, aliases: Address) => (await call<Alias[]>(f, this.o.me, aliases, Aliases.abi as Abi, 'all'))
+    const read = async (f: Reader, aliases: Address) => (await call<Alias[]>(f, this.o.me, aliases, Aliases.abi as Abi, 'all'))
       .map(({ name, target, recipe, params, access }) => ({ name, address: target, recipe, params, access }))
     const client = this.client(`Read contracts of ${id}`)
     if (id === 'root') { const { aliases } = await cloud(client.info('root')); return this.onRoot((f) => read(f, aliases)) }
-    const c = this.get(id)
+    const c = await this.stored(id)
+    if (c.status === 'local') return c.aliases ? withNode(this.o.wasm, c.dump, (n) => read(reader(n), c.aliases!)) : []
     if (c.status !== 'deployed' && c.status !== 'shared') return []
     const { aliases } = await cloud(client.info(id))
     // ponytail: a fresh copy from the cloud per call (no follower store: a live follow() may hold the stored one); keep one per chain, like root's, if this gets busy
     const f = await Follower.open(client, id, this.o.wasm)
     try { return await read(f, aliases) } finally { await f.dispose() }
+  }
+
+  /** Whether I may install on chain `id`: a local chain no other key has installed on or deployed; a cloud chain whose admin I am. */
+  async canInstall(id: string): Promise<boolean> {
+    const c = id === 'root' ? undefined : await this.stored(id)
+    if (c?.status === 'local') return !this.byOther(c)
+    if (c?.status === 'unfinished') return false
+    return (await this.access(id)).me === 'admin'
+  }
+
+  /**
+   * Deploy `c` on chain `id` and name it in the chain's Aliases (`register(name, created, recipe, params, 0)`), after the
+   * txs on `id` before it. Refused before signing: `bad name`, `admin only`, `name taken`. A local chain's first install
+   * also sets up its own ChainAccess and Aliases; the new dump is saved with `by: me`. A creation that lands with a
+   * register that doesn't: `deployed but not named: <reason>`.
+   */
+  async install(id: string, c: Install): Promise<ContractView> {
+    if (!validName(c.name)) throw new Error('bad name')
+    await this.installable(id, c.name)
+    const params = JSON.stringify(c.args, (_, v) => (typeof v === 'bigint' ? v.toString() : v))
+    return this.serial(async () => {
+      // again in the queue: an install queued before this one may have taken the name
+      await this.installable(id, c.name)
+      const r = id === 'root' ? undefined : await this.stored(id)
+      return r?.status === 'local' ? this.installLocal(r, c, params) : this.installCloud(id, c, params)
+    }, id)
+  }
+
+  private async installable(id: string, name: string) {
+    if (!(await this.canInstall(id))) throw new Error('admin only')
+    if ((await this.contracts(id)).some((x) => x.name === name)) throw new Error('name taken')
+  }
+
+  /** Applied to the stored dump in one block (the set-up pair first, on the first install), then saved. */
+  private installLocal(r: ChainRecord, c: Install, params: string): Promise<ContractView> {
+    const { keys, me, wasm } = this.o
+    return withNode(wasm, r.dump, async (n) => {
+      const nonce = Number(BigInt(await n.request({ method: 'eth_getTransactionCount', params: [me, 'latest'] }) as string))
+      const aliases = r.aliases ?? getContractAddress({ from: me, nonce: BigInt(nonce + 1) })
+      const at = nonce + (r.aliases ? 0 : 2)
+      const target = getContractAddress({ from: me, nonce: BigInt(at) })
+      const txs = await (await keys.resolve(me, `Install ${c.name} on ${r.name}`)).withSigner(async (a) =>
+        [...(r.aliases ? [] : await setupTxs(a, nonce, CHAIN_ID)), ...(await installTxs(a, at, c, aliases, target, params))])
+      for (const t of txs) await n.request({ method: 'eth_sendRawTransaction', params: [t] })
+      await n.mine()
+      const ok = await Promise.all(txs.map(async (t) => Number((await n.request({ method: 'eth_getTransactionReceipt', params: [keccak256(t)] }) as { status: string }).status) === 1))
+      const [created, named] = ok.slice(-2)
+      if (ok.length > 2 && !(ok[0] && ok[1])) throw new Error('a setup tx reverted')
+      if (!created) throw new Error(await why(reader(n), me, undefined, deployData(c)))
+      await this.put({ ...(await this.stored(r.id)), by: me, aliases, dump: await n.dumpState() })
+      if (!named) throw new Error(`deployed but not named: ${await why(reader(n), me, aliases, registerData(c, target, params))}`)
+      return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress }
+    })
+  }
+
+  /** The creation, then the register, each submitted and mined. */
+  private async installCloud(id: string, c: Install, params: string): Promise<ContractView> {
+    const client = this.client(`Install ${c.name} on ${id}`)
+    const [{ aliases }, nonce] = await Promise.all([cloud(client.info(id)), client.nonce(id)])
+    const target = getContractAddress({ from: this.o.me, nonce: BigInt(nonce) })
+    const [create, register] = await installTxs(client.account!, nonce, c, aliases, target, params)
+    mined(await client.submit(id, [create]))
+    try { mined(await client.submit(id, [register])) } catch (e) { throw new Error(`deployed but not named: ${message(e)}`, { cause: e }) }
+    return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress }
   }
 
   /** Whether I may issue codes: root's issuers list has me and I can write root (issuing is a root tx); false when root refuses my read. */

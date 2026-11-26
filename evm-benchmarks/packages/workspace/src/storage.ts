@@ -8,8 +8,10 @@ export type ChainRecord = {
    * shared: a cloud chain added by its id (openShared), no dump, no `by`; listed only for the keys in `sharedBy`.
    */
   status: 'local' | 'unfinished' | 'deployed' | 'shared'; dump?: SerializedState; deployedAt?: number; error?: string
-  /** the key that sent its deploy (its grant is that key's); none on records from before it was kept */
+  /** the key that sent its deploy (its grant is that key's), or a local chain's first install; none on records from before it was kept */
   by?: Address
+  /** a local chain's own Aliases, set up by its first install (the cloud chain gets its own at deploy) */
+  aliases?: Address
   /** shared records: every key on this browser that added it (one record per chain id) */
   sharedBy?: Address[]
 }
