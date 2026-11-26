@@ -1243,12 +1243,12 @@ Read access is all or nothing: a reader sees every block, tx and the full state 
 - driver: Claude
 - approver: Aaron
 
-Compiling a marketplace entry or a draft loads soljson (~10 MB) into a worker on first use, so the first Compile or marketplace page in a browser is slow on a cold cache. Built-ins don't compile. Compile results are cached in the browser by source sha256.
+Compiling a marketplace entry or a draft loads soljson (~10 MB) into a worker on first use, so the first Compile or marketplace page in a browser is slow on a cold cache. Built-ins don't compile. A contract page keeps its compile result by source sha256 in memory for that page load only; nothing is cached across reloads, and the editor's Compile isn't cached.
 
 ### Controls
 | Control | Type | Effectiveness |
 |---|---|---|
-| Built-ins skip the compiler; results cached by sha256 | Preventive | Partial |
+| Built-ins skip the compiler; a contract page reuses its compile result within one page load | Preventive | Partial |
 | The browser caches soljson after the first load | Corrective | Partial |
 
 ## R68 · A marketplace source is untrusted code
@@ -1267,7 +1267,7 @@ A marketplace URL is whoever controls it. Its `.sol` is compiled in the browser 
 |---|---|---|
 | Only the marketplace URL the user pastes is fetched; the default is empty | Preventive | Partial |
 | Edit source shows the Solidity before deploy | Detective | Partial |
-| Deploy only to a local chain first, then cloud deploy copies it | Preventive | Partial |
+| Practice, not enforced: try a contract on a local chain first, then deploy the chain to the cloud | Preventive | None yet |
 
 ## R69 · Recipes point at mutable URLs
 - impact: 2
@@ -1278,7 +1278,7 @@ A marketplace URL is whoever controls it. Its `.sol` is compiled in the browser 
 - driver: Claude
 - approver: Aaron
 
-A `market:` recipe records the index URL, not a copy of the source. If the file moves, changes or the host goes away, the contract's page can't recompile it: the sha256 check shows "The source has changed since this contract was deployed, so its functions can’t be shown." and no functions, and the old ABI can't be recovered. The contract itself keeps working on the chain.
+A `market:` recipe records the index URL, not a copy of the source. If the file moves, changes or the host goes away, the contract's page can't recompile it. A file that changed fails the sha256 check and the page says "The source has changed since this contract was deployed, so its functions can’t be shown."; a file that moved or is gone says "This contract’s source isn’t available in this browser.". Either way no functions show, and the old ABI can't be recovered. The contract itself keeps working on the chain.
 
 ### Controls
 | Control | Type | Effectiveness |
