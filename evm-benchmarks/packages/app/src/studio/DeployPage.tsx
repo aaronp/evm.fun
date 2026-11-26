@@ -1,12 +1,13 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { hexToBytes, type Abi, type AbiParameter, type Hex } from 'viem'
 import { compileInWorker, type CompileResult } from '@evmb/solc'
-import { formatRecipe, sha256Hex, type ChainRecord, type ContractView, type Install } from '@evmb/workspace'
+import { formatRecipe, sha256Hex, type ChainRecord, type ContractView, type Draft, type Install } from '@evmb/workspace'
 import { TYPES, tile } from '../contracts/view'
 import { cancelled, text } from '../state'
 import { C, R, S } from '../theme'
 import { AbiForm, parseArgs } from './AbiForm'
 import { builtinContract, defaultName, installable, items, onChain, type Item } from './catalogue'
+import { CreateTab, forkDraft, type NewDraft } from './CreateTab'
 import { loadIndex, loadSource, type MarketEntry } from './market'
 
 export type Market = { url: string; entries: MarketEntry[]; error?: string }
@@ -65,13 +66,16 @@ const glyph = (d: string, size: number, stroke: number) => (
 
 /**
  * The prototype's "Deploy a contract" (studio) pane: Marketplace tab with type chips, cards and the selected one's
- * panel. `onInstall` gets the contract to deploy and name; its refusal shows inline as given.
+ * panel. `onInstall` gets the contract to deploy and name; its refusal shows inline as given. Create your own
+ * (and a market item's Edit source) makes drafts with `onNewDraft`, which opens the editor.
  */
 export function DeployPage(p: {
   chain: ChainRecord; installed: ContractView[]; canInstall?: boolean; market: Market; select?: string
-  onMarketUrl(url: string): void; onInstall(c: Install): Promise<void>; onEditSource(item: Item): void
+  drafts: Draft[]; tab?: 'market' | 'create'
+  onMarketUrl(url: string): void; onInstall(c: Install): Promise<void>
+  onNewDraft(d: NewDraft): Promise<void>; onOpenDraft(d: Draft): void; onDeleteDraft(id: string): void
 }) {
-  const [tab, setTab] = useState<'market' | 'create'>('market')
+  const [tab, setTab] = useState(p.tab ?? 'market')
   const [cat, setCat] = useState('All')
   const [picked, setPicked] = useState(p.select)
   const all = items(p.market.entries, p.market.url)
@@ -113,6 +117,11 @@ export function DeployPage(p: {
     } finally { setBusy(false) }
   }
   const pick = (i: Item) => { setPicked(i.key); setErr(undefined) }
+  const fork = async (i: Item) => p.onNewDraft(await forkDraft(i, p.market.url))
+  const editSource = () => {
+    setErr(undefined)
+    fork(sel).catch((e) => { if (!cancelled(e)) setErr({ key: sel.key, text: text(e) }) })
+  }
 
   return (
     <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -188,12 +197,16 @@ export function DeployPage(p: {
             <label style={S.label}>Name on this chain
               <input type="text" value={name} disabled={busy} spellCheck={false} onChange={(e) => setForm({ ...typed, name: e.target.value })} style={S.input} />
             </label>
-            {sel.source === 'market' && <button type="button" onClick={() => p.onEditSource(sel)} style={{ ...S.secondary(), alignSelf: 'flex-start' }}>Edit source</button>}
+            {sel.source === 'market' && <button type="button" onClick={editSource} style={{ ...S.secondary(), alignSelf: 'flex-start' }}>Edit source</button>}
             {shownErr && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, whiteSpace: 'pre-wrap' }}>{shownErr}</p>}
             {reason && <p style={{ margin: 0, fontSize: 13, color: C.warn }}>{reason}</p>}
             <button type="button" onClick={deploy} disabled={!canDeploy} aria-busy={busy ? 'true' : undefined} style={S.primary(canDeploy)}>Deploy to {p.chain.name}</button>
           </aside>
         </div>
+      )}
+      {tab === 'create' && (
+        <CreateTab market={all.filter((i) => i.source === 'market')} drafts={p.drafts} onCreate={p.onNewDraft} onFork={fork}
+          onOpen={p.onOpenDraft} onDelete={p.onDeleteDraft} />
       )}
     </div>
   )

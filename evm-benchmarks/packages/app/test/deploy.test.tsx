@@ -18,7 +18,7 @@ const local: ChainRecord = { id: '0e7a1f52-3c1d-4f7e-9a0b-6f2d8c4b1a90', name: '
 const kv: MarketEntry = { id: 'kv', name: 'Key–value store', type: 'Storage', version: 'v0.1', roles: ['Writer'], desc: 'Shared keys.', source: 'KeyValueStore.sol', contract: 'KeyValueStore' }
 const onboarding: ContractView = { name: 'onboarding', address: '0xAbCdEf0000000000000000000000000000001234', recipe: '', params: '', access: me }
 const page = (o: Partial<Parameters<typeof DeployPage>[0]> = {}) => html(
-  <DeployPage chain={root} installed={[]} canInstall market={{ url: URL_, entries: [kv] }} onMarketUrl={noop} onInstall={async () => {}} onEditSource={noop} {...o} />,
+  <DeployPage chain={root} installed={[]} canInstall market={{ url: URL_, entries: [kv] }} onMarketUrl={noop} onInstall={async () => {}} drafts={[]} onNewDraft={async () => {}} onOpenDraft={noop} onDeleteDraft={noop} {...o} />,
 )
 const card = (h: string, name: string) => new RegExp(`>${name}</span>[\\s\\S]*?</button>`).exec(h)![0]
 const deployButton = (h: string, chain: string) => new RegExp(`<button[^>]*>Deploy to ${chain}</button>`).exec(h)![0]
@@ -30,6 +30,13 @@ describe('deploy a contract', () => {
     expect(h).toContain('To Root')
     expect(h).toMatch(/role="tab" aria-selected="true"[^>]*>Marketplace</)
     expect(h).toMatch(/role="tab" aria-selected="false"[^>]*>Create your own</)
+  })
+
+  test('the Create your own tab opens on request, with its cards', () => {
+    const h = page({ tab: 'create' })
+    expect(h).toMatch(/role="tab" aria-selected="true"[^>]*>Create your own</)
+    expect(h).toContain('>Blank contract<')
+    expect(h).not.toContain('aria-label="Selected contract"')
   })
 
   test('chips are All plus the types present; the Marketplace URL field shows the url', () => {
