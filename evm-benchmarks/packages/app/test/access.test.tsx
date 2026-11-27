@@ -24,6 +24,8 @@ describe('who has access', () => {
     expect(rows[1]!.short).toBe('0xbbbb…bbbb')
     // a writer viewing: no Remove on its own row (BOB given in checksum-ish case)
     expect(accessRows(view('writer'), BOB.toUpperCase().replace('0X', '0x')).find((r) => r.address === BOB)!.canRemove).toBe(false)
+    const g = accessRows({ ...view(), members: [{ address: BOB as never, role: 'admin' }] })
+    expect(g.map((r) => [r.address, r.badge, r.canRemove])).toEqual([[ADMIN, 'Admin', false], [BOB, 'Admin', false]])
     expect(accessErrorCopy('bad address')).toBe('That isn’t an address.')
     expect(accessErrorCopy('already a writer')).toBe('already a writer')
   })

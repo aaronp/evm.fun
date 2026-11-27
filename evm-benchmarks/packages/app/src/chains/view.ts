@@ -24,7 +24,7 @@ export const openRefusalCopy = (reason: string) => OPEN_REFUSALS[reason] ?? reas
 /** `grant`/`revoke`'s refusal as the user reads it; any other reason as given. */
 export const accessErrorCopy = (reason: string) => (reason === 'bad address' ? 'That isn’t an address.' : reason)
 
-const BADGE = { writer: 'Write', reader: 'Read' } as const
+const BADGE = { admin: 'Admin', writer: 'Write', reader: 'Read' } as const
 /** Who has access, admin first; Remove on anyone but the admin and `me` (my address). */
 export const accessRows = (a: AccessView, me?: string) => [
   { address: a.admin as string, badge: 'Admin' as const },

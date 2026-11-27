@@ -40,6 +40,11 @@ describe('access by contact', () => {
     expect(accessOf({ kind: 'contact', id: 'nil' }, views, contacts, groups, [])).toEqual([])
   })
 
+  test('accessOf: a key in the admin group is Owner', () => {
+    const vs = new Map([['c1', { name: 'Root', view: { admin: D, members: [{ address: A, role: 'admin' }], me: 'admin' } as never }]])
+    expect(accessOf({ kind: 'contact', id: 'priya' }, vs, contacts, groups, [])).toEqual([{ chainId: 'c1', name: 'Root', role: 'Owner (some keys)' }])
+  })
+
   test('grantNotice', () => {
     expect(grantNotice({ granted: [A, B] as never, skipped: [C] as never, failed: [{ address: D as never, reason: 'x' }, { address: A as never, reason: 'y' }] }, 'write'))
       .toBe('Gave 2 keys Write access. 1 already had it. 2 failed: x')

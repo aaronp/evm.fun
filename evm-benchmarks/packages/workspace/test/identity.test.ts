@@ -146,7 +146,11 @@ describe('root admin group', () => {
     n = await c.nonce('root')
     await b.removeKey('root', RC.a.address)
     expect(await c.nonce('root')).toBe(n + 1)
-    await expect(writes(RC, profile)).rejects.toThrow()
+    await expect(writes(RC, profile)).rejects.toThrow(`${RC.a.address.toLowerCase()} can't write to ${profile.toLowerCase()} on this chain`)
+  })
+
+  test('grant to a key of me is refused: already an admin', async () => {
+    await expect((await open(RB.a.address)).grant('root', RB.a.address, 'write')).rejects.toThrow('already an admin')
   })
 
   test('isIssuer: a key of me yes, a stranger no', async () => {

@@ -16,7 +16,7 @@ import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
 export type CodeSource = { code: string } | { vouch: true }
 type RootInfo = { onboarding: Address; access: Address }
 export type Role = 'admin' | 'writer' | 'reader'
-export type AccessView = { admin: Address; members: { address: Address; role: 'writer' | 'reader' }[]; me: Role }
+export type AccessView = { admin: Address; members: { address: Address; role: Role }[]; me: Role }
 export type GrantResult = { granted: Address[]; skipped: Address[]; failed: { address: Address; reason: string }[] }
 export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address }
 /** A contract to install: `args` are its constructor's; `recipe` as recipes.ts formats it; `params` what Aliases records (default: `args` as JSON). */
@@ -48,6 +48,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const hasRole = (v: AccessView, a: Address, role: 'read' | 'write') => {
   if (same(a, v.admin)) return 'already the admin'
   const was = v.members.find((m) => same(m.address, a))?.role
+  if (was === 'admin') return 'already an admin'
   if (was === 'writer') return 'already a writer'
   if (was === 'reader' && role === 'read') return 'already a reader'
 }

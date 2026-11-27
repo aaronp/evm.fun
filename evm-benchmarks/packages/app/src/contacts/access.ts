@@ -9,7 +9,7 @@ export function accessOf(ref: Ref, views: Map<string, { name: string; view: Acce
   return [...views].flatMap(([chainId, { name, view }]) => {
     const rank = (a: string) => {
       const m = view.members.find((x) => x.address.toLowerCase() === a)
-      return a === view.admin.toLowerCase() ? 3 : m?.role === 'writer' ? 2 : m ? 1 : 0
+      return a === view.admin.toLowerCase() || m?.role === 'admin' ? 3 : m?.role === 'writer' ? 2 : m ? 1 : 0
     }
     const ranks = addresses.map(rank)
     const best = Math.max(0, ...ranks)
