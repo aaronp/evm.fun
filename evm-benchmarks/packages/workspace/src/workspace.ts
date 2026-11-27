@@ -237,8 +237,10 @@ export class Workspace {
   /** Who may use cloud chain `id` (a read, for any reader): its admin, every other member once with its highest role, and my role (`reader` when only readOpen lets me read). */
   async access(id: string): Promise<AccessView> {
     const v = await cloud(this.client(`Read access to ${id}`).nodes(id))
-    const members = v.members.flatMap((m) => (m.role === 'admin' ? [] : [{ address: m.address, role: m.role }]))
-    return { admin: v.admin, members, me: this.isMe(v.admin) ? 'admin' : (members.find((m) => this.isMe(m.address))?.role ?? 'reader') }
+    // the admin address itself (a KeyGroup on root) isn't a person; the keys of its group are, once each, as admins
+    const seen = new Set([v.admin.toLowerCase()])
+    const members = v.members.flatMap((m) => (seen.has(m.address.toLowerCase()) ? [] : (seen.add(m.address.toLowerCase()), [{ address: m.address, role: m.role }])))
+    return { admin: v.admin, members, me: this.isMe(v.admin) || members.some((m) => m.role === 'admin' && this.isMe(m.address)) ? 'admin' : (members.find((m) => this.isMe(m.address))?.role ?? 'reader') }
   }
 
   /** Let the address `raw` read or write chain `id` (refused before signing: bad address, already a reader / writer / the admin). */
@@ -427,7 +429,7 @@ export class Workspace {
     const { v, access } = await this.identityOf(id)
     await this.calls(id, `Add ${name} to your keys`, [
       { to: v.keyGroup, abi: KeyGroup.abi, fn: 'add', args: [key, 'secp256k1', name, ''] },
-      { to: access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] },
+      ...(await this.groupAdmin(id, v.keyGroup) ? [] : [{ to: access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] }]),
     ])
   }
 
@@ -436,8 +438,13 @@ export class Workspace {
     const { v, access } = await this.identityOf(id)
     await this.calls(id, `Remove ${short(key)} from your keys`, [
       { to: v.keyGroup, abi: KeyGroup.abi, fn: 'remove', args: [key] },
-      { to: access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] },
+      ...(await this.groupAdmin(id, v.keyGroup) ? [] : [{ to: access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] }]),
     ])
+  }
+
+  /** Whether ChainAccess's admin is `keyGroup` (root): its members are admins by membership, so no role txs are needed. */
+  private async groupAdmin(id: string, keyGroup: Address): Promise<boolean> {
+    return same((await this.access(id)).admin, keyGroup)
   }
 
   /** Every session on chain `id`, its grants named from Aliases where they can be. */

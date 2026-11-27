@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, type Abi, type Address, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { Aliases, Profile } from '@evmb/contracts'
+import { Aliases, KeyGroup, Profile } from '@evmb/contracts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, mined, redeemTx } from '@evmb/node'
 import { MemoryWorkspaceStorage, OLD_CHAIN, Workspace, siteHash, type Install } from '../src'
 import v2 from '../../node/test/ChainAccess.v2.json'
-import { now, startWorker, wasm } from './harness'
+import { admin, adminKey, now, startWorker, wasm } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
-const A = acct('id-a'), B = acct('id-b'), K = acct('id-k')
+const A = acct('id-a'), B = acct('id-b'), K = acct('id-k'), RB = acct('id-rb'), RC = acct('id-rc')
 let w: Awaited<ReturnType<typeof startWorker>>
 let prompts = 0
 const persistence = new MemoryKeyPersistence()
@@ -26,7 +26,7 @@ const bWrites = async (id: string, profile: Address) => {
 
 beforeAll(async () => {
   w = await startWorker()
-  for (const k of [A.key, B.key]) await keys.importKey(k)
+  for (const k of [A.key, B.key, RB.key, RC.key, adminKey]) await keys.importKey(k)
 })
 afterAll(() => w.stop())
 
@@ -114,5 +114,43 @@ describe('identity', () => {
     expect(await b.identity(old)).toBe('unsupported')
     await expect(b.setupIdentity(old, 'Laptop')).rejects.toThrow(OLD_CHAIN)
     expect(await b.contracts(old)).toEqual([])
+  })
+})
+
+describe('root admin group', () => {
+  const rootProfile = async () => (await (await open(RB.a.address)).identity('root') as { profile: Address }).profile
+  /** `who` writes `setMetadata` on root's profile; resolves the submit's outcome. */
+  const writes = async (who: typeof RC, profile: Address) => {
+    const c = w.as(who.a), data = encodeFunctionData({ abi: Profile.abi as Abi, functionName: 'setMetadata', args: ['{}'] })
+    mined(await c.submit('root', [await who.a.signTransaction({ type: 'eip1559', chainId: 31337, nonce: await c.nonce('root'), to: profile, data, gas: 500_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })]))
+  }
+  beforeAll(async () => { await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [RB.a.address, 'secp256k1', 'b', '']) })
+
+  test('access(root) for a key of me: admin, listed once, the KeyGroup address is no member', async () => {
+    const v = await (await open(RB.a.address)).access('root')
+    expect(v.me).toBe('admin')
+    expect(v.admin).toBe(w.me)
+    const addrs = v.members.map((m) => m.address.toLowerCase())
+    expect(addrs).not.toContain(w.me.toLowerCase())
+    expect(addrs.filter((a) => a === RB.a.address.toLowerCase())).toHaveLength(1)
+    expect(v.members.find((m) => m.address === RB.a.address)?.role).toBe('admin')
+    expect(new Set(addrs).size).toBe(addrs.length)
+  })
+
+  test('addKey / removeKey on root send only KeyGroup.add / remove', async () => {
+    const b = await open(RB.a.address), profile = await rootProfile(), c = w.as(RB.a)
+    let n = await c.nonce('root')
+    await b.addKey('root', RC.a.address, 'phone')
+    expect(await c.nonce('root')).toBe(n + 1)
+    await writes(RC, profile)
+    n = await c.nonce('root')
+    await b.removeKey('root', RC.a.address)
+    expect(await c.nonce('root')).toBe(n + 1)
+    await expect(writes(RC, profile)).rejects.toThrow()
+  })
+
+  test('isIssuer: a key of me yes, a stranger no', async () => {
+    expect(await (await open(RB.a.address)).isIssuer()).toBe(true)
+    expect(await (await open(RC.a.address)).isIssuer()).toBe(false)
   })
 })
