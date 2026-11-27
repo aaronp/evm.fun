@@ -28,7 +28,7 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  * A cloud chain (not root) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
  * removes an address, rejecting with the message to show; `onGrant` gives a contact or group (from `contacts`/`groups`) a role.
  * After it, Identity (a local chain's says it needs the cloud; a cloud chain's once its access is read) and, once set
- * up, Sessions: `identity` as read (`v` undefined while unknown, null when not set up); `onSetupIdentity`/`onRevokeSession` reject with the message to show.
+ * up, Sessions: `identity` as read (`v` undefined while unknown, null when not set up, `'unsupported'` on a chain that predates sessions); `onSetupIdentity`/`onRevokeSession` reject with the message to show.
  */
 export function ChainDetail(p: {
   chain: ChainRecord; me?: string; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
@@ -36,7 +36,7 @@ export function ChainDetail(p: {
   role?: Role; readable?: boolean; error?: string; onForget?(): void
   access?: AccessView; onAccess?(address: string, role?: 'read' | 'write'): Promise<void>
   contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>
-  identity?: { v?: IdentityView | null; sessions?: SessionView[]; error?: string }
+  identity?: { v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; error?: string }
   onSetupIdentity?(deviceName: string): Promise<void>; onRevokeSession?(key: Address): Promise<void>
 }) {
   const c = p.chain
@@ -122,7 +122,7 @@ export function ChainDetail(p: {
         && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} />}
       {c.id !== 'root' && p.onSetupIdentity && (c.status === 'local' || ((deployed || shared) && p.access))
         && <IdentityCard local={c.status === 'local'} identity={p.identity?.v} error={p.identity?.error} admin={p.access?.me === 'admin'} onSetup={p.onSetupIdentity} />}
-      {c.id !== 'root' && p.identity?.v?.on && p.onRevokeSession
+      {c.id !== 'root' && typeof p.identity?.v === 'object' && p.identity.v?.on && p.onRevokeSession
         && <SessionsCard sessions={p.identity.sessions} sites={approvedSites()} now={Date.now()} canRevoke={p.identity.v.keys.some((k) => k.key.toLowerCase() === p.me?.toLowerCase())} onRevoke={p.onRevokeSession} />}
     </div>
   )

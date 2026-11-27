@@ -42,9 +42,9 @@ An API is the built-in `HttpApi` contract installed under a name; its Aliases pa
 
 ## Identity and sessions
 
-Cloud chains only (a local chain throws `Identity needs a cloud chain.`). Aliases names: `me` (KeyGroup), `profile`, `sessions`; built-in recipes `key-group`, `profile`, `sessions`.
+Cloud chains only: on a local chain `identity(id)` returns null and the other methods throw `Identity needs a cloud chain.`. Aliases names: `me` (KeyGroup), `profile`, `sessions`; built-in recipes `key-group`, `profile`, `sessions`.
 
-- `identity(id)`: `{ keyGroup, profile, sessions, on, keys }`, or null until Aliases has the three names.
+- `identity(id)`: `{ keyGroup, profile, sessions, on, keys }`, or null until Aliases has the three names, or `'unsupported'` when the chain's ChainAccess predates sessions (no `sessions()`). There `setupIdentity` refuses before installing anything, and the other methods throw, with `OLD_CHAIN`: `This chain was created before sessions; create a new chain to use identity.`
 - `setupIdentity(id, deviceName)`: installs `me` (this key named `deviceName`), `profile` and `sessions`, skipping names already there so an interrupted setup resumes, then `ChainAccess.setSessions`. Admin only.
 - `addKey(id, raw, name)` adds an address or `0x04` public key to `me` and `addDeployer`s it (so it is a writer too); `removeKey(id, key)` removes it and `removeWriter`s it. A key that approved sessions leaves them valid until they expire or are revoked (risk R89). Refusals: `bad key`, `members only`, `key exists`, `last key`.
 - `sessions(id)`: every session with its grants named from Aliases. `approveSession(id, { key, origin, expiry, chainWrite, grants })` (the site hash is computed from `origin` and `key`; a revert such as `key belongs to another site` throws its reason), `revokeSession(id, key)`.

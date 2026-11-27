@@ -115,13 +115,13 @@ export function App() {
   const shared = access && access.id === cloudId && access.ws === ws ? access : undefined
   // the selected chain's identity and (once on) sessions, per chain and Workspace (key): read after its access view on
   // the chain page (so no prompt of its own), or on the You page's Show keys; a read for another chain or key is dropped
-  const [ident, setIdent] = useState<{ id: string; ws: Workspace; v?: IdentityView | null; sessions?: SessionView[]; error?: string }>()
+  const [ident, setIdent] = useState<{ id: string; ws: Workspace; v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; error?: string }>()
   const loadIdentity = (w: Workspace, id: string) => {
     const mine = (x?: { id: string; ws: Workspace }) => x?.id === id && x.ws === w
-    const set = (o: { v?: IdentityView | null; sessions?: SessionView[]; error?: string }) => setIdent((x) => (mine(x) ? { id, ws: w, ...o } : x))
+    const set = (o: { v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; error?: string }) => setIdent((x) => (mine(x) ? { id, ws: w, ...o } : x))
     setIdent({ id, ws: w })
     // a cancelled passphrase forgets the read, so Show keys offers it again
-    w.identity(id).then(async (v) => { set({ v }); if (v?.on) set({ v, sessions: await w.sessions(id) }) })
+    w.identity(id).then(async (v) => { set({ v }); if (v !== 'unsupported' && v?.on) set({ v, sessions: await w.sessions(id) }) })
       .catch((e) => (cancelled(e) ? setIdent((x) => (mine(x) ? undefined : x)) : set({ error: openRefusalCopy(text(e)) })))
   }
   const accessRead = shared?.view !== undefined

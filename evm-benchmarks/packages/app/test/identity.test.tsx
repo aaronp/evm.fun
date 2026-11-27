@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
-import { siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView } from '@evmb/workspace'
+import { OLD_CHAIN, siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView } from '@evmb/workspace'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
 import { ChainKeysCard, IdentityCard } from '../src/identity/IdentityCard'
@@ -44,6 +44,13 @@ describe('identity card', () => {
     expect(h).toContain('2 keys')
     expect(h).not.toContain('>Set up identity<')
     expect(html(<IdentityCard local admin onSetup={done} />)).toContain('Identity needs a cloud chain.')
+  })
+
+  test('a chain that predates sessions: says so, with no Set up identity; the You page\'s keys say the same', () => {
+    const h = html(<IdentityCard identity="unsupported" admin onSetup={done} />)
+    expect(h).toContain(OLD_CHAIN)
+    expect(h).not.toContain('Set up identity<')
+    expect(html(<ChainKeysCard chain="Ledger" identity="unsupported" me={ME} onAdd={done} onRemove={done} />)).toContain(OLD_CHAIN)
   })
 
   test('on the chain detail after Who has access, with Sessions when set up; local shows the cloud message', () => {

@@ -37,9 +37,12 @@ export function ttlLabel(s: number): string {
   return `${n} ${unit}${n === 1 ? '' : 's'}`
 }
 
-/** The contracts whose ABI (from `abiOf`) hashes to what the request wants. */
+/** The chain's own identity contracts: never offered to a site, whatever its request's ABI hash. */
+const IDENTITY = new Set(['me', 'profile', 'sessions'])
+
+/** The contracts, other than the identity ones, whose ABI (from `abiOf`) hashes to what the request wants. */
 export function candidates(want: SessionRequest['want'], contracts: ContractView[], abiOf: (c: ContractView) => Abi | undefined): ContractView[] {
-  return contracts.filter((c) => { const abi = abiOf(c); return !!abi && abiHash(abi).toLowerCase() === want.abiHash.toLowerCase() })
+  return contracts.filter((c) => { const abi = abiOf(c); return !IDENTITY.has(c.name) && !!abi && abiHash(abi).toLowerCase() === want.abiHash.toLowerCase() })
 }
 
 const to = (box: Inbox) => {

@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { encodeFunctionData, keccak256, toBytes, type Abi, type Address } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, type Abi, type Address, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { Profile } from '@evmb/contracts'
+import { Aliases, Profile } from '@evmb/contracts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
-import { MemoryFollowerStore, mined } from '@evmb/node'
-import { MemoryWorkspaceStorage, Workspace, siteHash, type Install } from '../src'
+import { MemoryFollowerStore, mined, redeemTx } from '@evmb/node'
+import { MemoryWorkspaceStorage, OLD_CHAIN, Workspace, siteHash, type Install } from '../src'
+import v2 from '../../node/test/ChainAccess.v2.json'
 import { now, startWorker, wasm } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
@@ -98,5 +99,20 @@ describe('identity', () => {
     await a.revokeSession(id, K.a.address)
     expect((await a.sessions(id))[0]!.revoked).toBe(true)
     expect(a.nodeUrl(id)).toBe(w.url)
+  })
+
+  test('a chain whose ChainAccess predates sessions: unsupported, and set up refuses before installing anything', async () => {
+    const a = await open(A.a.address)
+    const { dump } = await a.createChain('scratch', '')
+    const old = crypto.randomUUID(), c = w.as(A.a)
+    const deploy = (abi: unknown, bytecode: unknown, nonce: number, args?: unknown[]) =>
+      A.a.signTransaction({ type: 'eip1559', chainId: 31337, nonce, data: encodeDeployData({ abi: abi as Abi, bytecode: bytecode as Hex, args } as never), gas: 3_000_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })
+    const setup = [await deploy(v2.abi, v2.bytecode, 0), await deploy(Aliases.abi, Aliases.bytecode, 1, [getContractAddress({ from: A.a.address, nonce: 0n })])] as [Hex, Hex]
+    await c.createChain({ chainId: old, dump: dump!, setup, redeem: await redeemTx(A.a, await c.nonce('root'), w.onb, await w.issue(), old) })
+    const b = await open(A.a.address, new MemoryWorkspaceStorage())
+    await b.openShared(old)
+    expect(await b.identity(old)).toBe('unsupported')
+    await expect(b.setupIdentity(old, 'Laptop')).rejects.toThrow(OLD_CHAIN)
+    expect(await b.contracts(old)).toEqual([])
   })
 })

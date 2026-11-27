@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Address } from 'viem'
-import type { IdentityView } from '@evmb/workspace'
+import { OLD_CHAIN, type IdentityView } from '@evmb/workspace'
 import { plural } from '../chains/view'
 import { Modal } from '../shell/Modal'
 import { cancelled, text } from '../state'
@@ -29,13 +29,15 @@ export function useRun() {
 }
 
 /**
- * A chain's identity (its `me` keys, profile and sessions): `identity` undefined while read, null when not set up. Its
+ * A chain's identity (its `me` keys, profile and sessions): `identity` undefined while read, null when not set up,
+ * `'unsupported'` on a chain whose ChainAccess predates sessions. Its
  * admin sets it up with this device's name; `onSetup` rejects with the message to show.
  */
-export function IdentityCard(p: { local?: boolean; identity?: IdentityView | null; error?: string; admin: boolean; onSetup(deviceName: string): Promise<void> }) {
+export function IdentityCard(p: { local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; admin: boolean; onSetup(deviceName: string): Promise<void> }) {
   const [name, setName] = useState('This browser')
   const { busy, error, run } = useRun()
-  const on = p.identity?.on
+  const v = p.identity === 'unsupported' ? undefined : p.identity
+  const on = v?.on
   const ok = p.admin && !busy && name.trim() !== ''
   return (
     <section aria-label="Identity" style={card}>
@@ -46,10 +48,11 @@ export function IdentityCard(p: { local?: boolean; identity?: IdentityView | nul
       {p.local ? muted(LOCAL)
         : p.error ? alert(p.error)
         : p.identity === undefined ? muted('Reading…')
+        : p.identity === 'unsupported' ? muted(OLD_CHAIN)
         : on
         ? <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 16, borderRadius: R.lg, background: '#F6FEF9', border: '1px solid #ABEFC6' }}>
             <span style={{ fontSize: 15, fontWeight: 600, color: '#054F31' }}>Identity set up</span>
-            <span style={{ fontSize: 13, color: C.text }}>{plural(p.identity!.keys.length, 'key', 'keys')}</span>
+            <span style={{ fontSize: 13, color: C.text }}>{plural(v!.keys.length, 'key', 'keys')}</span>
           </div>
         : <form onSubmit={(e) => { e.preventDefault(); if (ok) run(() => p.onSetup(name.trim())) }} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             {p.admin && <label style={{ ...S.label, flex: '1 1 260px' }}>This device’s name
@@ -69,14 +72,14 @@ export function IdentityCard(p: { local?: boolean; identity?: IdentityView | nul
  * own key asks first, and the last key can't be removed. `onAdd`/`onRemove` reject with the message to show.
  */
 export function ChainKeysCard(p: {
-  chain: string; local?: boolean; identity?: IdentityView | null; error?: string; me?: Address; onLoad?(): void
+  chain: string; local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; me?: Address; onLoad?(): void
   onAdd(raw: string, name: string): Promise<void>; onRemove(key: Address): Promise<void>
 }) {
   const [name, setName] = useState('')
   const [raw, setRaw] = useState('')
   const [confirm, setConfirm] = useState(false)
   const { busy, error, setError, run } = useRun()
-  const keys = p.identity?.keys ?? []
+  const keys = (p.identity !== 'unsupported' && p.identity?.keys) || []
   const mine = (a: string) => a.toLowerCase() === p.me?.toLowerCase()
   const member = keys.some((k) => mine(k.key))
   const canAdd = !busy && name.trim() !== '' && raw.trim() !== ''
@@ -89,6 +92,7 @@ export function ChainKeysCard(p: {
         : p.error ? alert(p.error)
         : p.identity === undefined ? (p.onLoad ? <div><button type="button" onClick={p.onLoad} className="hov" style={S.secondary()}>Show keys</button></div> : muted('Reading…'))
         : p.identity === null ? muted(`Identity isn’t set up on ${p.chain}. Set it up on the chain’s page.`)
+        : p.identity === 'unsupported' ? muted(OLD_CHAIN)
         : <>
             {muted('These keys can approve sessions for sites on this chain.')}
             <div style={rows}>

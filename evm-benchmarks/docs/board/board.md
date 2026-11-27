@@ -1181,7 +1181,7 @@ Sixth step of the Chain workspace app: a site that isn't you gets a session key 
 ```dod
 - [x] Contracts, gate, workspace, app, `open-kv` and welive built and tested
 - [x] ADR-0027, READMEs and risks R82–R89 written
-- [ ] Checked in a browser (`make dev-services`, `make app`, `bun examples/welive/serve.ts`): set up identity on a local cloud chain; open welive on http://localhost:5180 and Connect; approve deploying an Open key–value store; Set a key twice and Get it (the second value); from the page's console a write to another contract is refused; Revoke the session, then Set is refused
+- [ ] Checked in a browser, steps in `examples/welive/README.md`: restart a worker started before this branch (`make dev-services-stop && make dev-services`); `make app` (if it isn't on 5174, start welive with `MYCHAIN_URL=http://localhost:<port>/`); `bunx serve --cors examples/market` and set Marketplace URL `http://localhost:3000/index.json` in a chain's Deploy a contract → Marketplace tab; `bun examples/welive/serve.ts`. Set up identity on a cloud chain created on this branch; open welive on http://localhost:5180 (not 127.0.0.1) and Connect; approve with Deploy a new Open key–value store chosen; Set a key twice and Get it (the second value); in the page's console `welive.write('<the chain’s profile address>')` shows `refused: <signer> can't write to <address> on this chain`; Revoke the session, then Set is refused
 ```
 
 ### Followers: streaming instead of polling

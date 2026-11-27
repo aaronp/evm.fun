@@ -17,7 +17,7 @@ export interface ACL {
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => getAddress(x)))]
 
 /** An old ChainAccess has no canDeploy/deployers: no fallback function, so the call reverts with no data (or decodes none). Anything else is a real failure. */
-const absent = (e: unknown) => /^execution reverted$|returned no data/.test(e instanceof Error ? e.message : String(e))
+export const absent = (e: unknown) => /^execution reverted$|returned no data/.test(e instanceof Error ? e.message : String(e))
 /** An eth_call revert (webevm's RpcError code 3), as opposed to a node fault. */
 const reverted = (e: unknown) => (e as { code?: unknown } | null)?.code === 3
 

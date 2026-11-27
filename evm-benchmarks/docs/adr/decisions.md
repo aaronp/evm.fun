@@ -1524,6 +1524,14 @@ If the chain's own ChainAccess answers "may this key touch this contract", the w
 
 ## Solution: ChainAccess.canCall, checked per tx for non-members
 ADR-0025's rule ("the chain ACL checks the submitting key only") is amended for a signer that isn't a writer. When the chain's `ChainAccess` has `canCall` and `sessions()` is set, the worker decodes each tx of a submit from that signer: a creation is refused (`<signer> can't deploy contracts on this chain`), and any other tx is mined only if `canCall(signer, tx.to, true, now)`, otherwise refused per tx (`invalid`, `<signer> can't write to <to> on this chain`). A new `POST /chains/<id>/call { to, data }` runs `eth_call` as the signer when `canCall(signer, to, false, now)`; members can use it too. `GET state`, `blocks`, `subscribe` and `nodes` stay members-only, so a session never widens chain-wide reads. `now` is the worker's clock, not the head block's timestamp.
+
+| criterion | score |
+| --- | --- |
+| per contract | 5 |
+| one ACL | 4 |
+| old chains unchanged | 5 |
+| simple | 3 |
+
 Pros:
 - One place to look (ChainAccess, which names the Session contract); the grants are on chain and revocable
 - A writer's path is unchanged, and a chain without `canCall` (or with `sessions()` zero) behaves exactly as today

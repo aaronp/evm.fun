@@ -6,7 +6,7 @@ import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyStore } from '@evmb/keys'
 import { Aliases, ChainAccess, HttpApi, KeyGroup, Onboarding, Profile, Session } from '@evmb/contracts'
-import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, issueTx, liveSync, mined, parseMapping, redeemTx, revokeTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
+import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, issueTx, liveSync, mined, parseMapping, redeemTx, revokeTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
 import { SELF_ID, checkDeleteContact, keyAddress, parseKeyList, type Contact, type Group } from './contacts'
@@ -25,6 +25,8 @@ export type ApiView = { target: Address; routes: string; admin: Address; editors
 type Alias = { name: string; target: Address; recipe: string; params: string; access: Address }
 export type EventView = { name: string; args: Record<string, unknown>; block: number; tx: Hex }
 export type KeyView = { key: Address; algorithm: string; name: string; signingUrl: string; addedAt: number }
+/** Why identity can't be set up on a chain whose ChainAccess predates sessions. */
+export const OLD_CHAIN = 'This chain was created before sessions; create a new chain to use identity.'
 /** A chain's identity: its `me` KeyGroup, Profile and Session; `on` when ChainAccess points at that Session. */
 export type IdentityView = { keyGroup: Address; profile: Address; sessions: Address; on: boolean; keys: KeyView[] }
 export type SessionView = { key: Address; siteHash: Hex; expiry: number; chainWrite: boolean; grants: { target: Address; name?: string; read: boolean; write: boolean }[]; approvedBy: Address; approvedAt: number; revoked: boolean }
@@ -395,15 +397,18 @@ export class Workspace {
       .map((l) => ({ name: l.eventName as string, args: l.args as Record<string, unknown>, block: Number(l.blockNumber), tx: l.transactionHash! }))
   }
 
-  /** Cloud chain `id`'s identity: null on a local chain, or until Aliases has `me`, `profile` and `sessions`. */
-  async identity(id: string): Promise<IdentityView | null> { return (await this.lookup(id))?.v ?? null }
+  /**
+   * Cloud chain `id`'s identity: null on a local chain, or until Aliases has `me`, `profile` and `sessions`; `'unsupported'`
+   * when its ChainAccess predates sessions (no `sessions()`), where identity can't be set up.
+   */
+  async identity(id: string): Promise<IdentityView | null | 'unsupported'> { const r = await this.lookup(id); return r === 'unsupported' ? r : r?.v ?? null }
 
   /**
    * Set up identity on cloud chain `id` (the admin's): install a `me` KeyGroup with my key named `deviceName`, a Profile of it
    * and a Session of that (each skipped when its alias is there, so an interrupted setup resumes), then point ChainAccess at the Session.
    */
   async setupIdentity(id: string, deviceName: string): Promise<IdentityView> {
-    if ((await this.record(id))?.status === 'local') throw new Error('Identity needs a cloud chain.')
+    if ((await this.lookup(id, true)) === 'unsupported') throw new Error(OLD_CHAIN)
     const cs = await this.contracts(id)
     const at = async (name: string, k: { abi: Abi; bytecode: Hex }, recipe: string, args: unknown[]) => cs.find((c) => c.name === name)?.address
       ?? (await this.install(id, { name, abi: k.abi, bytecode: k.bytecode, args, recipe: formatRecipe({ kind: 'builtin', id: recipe, sha256: await sha256Hex(hexToBytes(k.bytecode)) }) })).address
@@ -460,25 +465,28 @@ export class Workspace {
   /** The node URL a site sends chain `id`'s requests to: this workspace's worker. */
   nodeUrl(_id: string): string { return this.o.workerUrl }
 
-  /** `identity(id)` with the chain's ChainAccess and contracts; a local chain throws `Identity needs a cloud chain.` */
-  private async lookup(id: string, local = false): Promise<{ v: IdentityView; access: Address; cs: ContractView[] } | null> {
+  /**
+   * `identity(id)` with the chain's ChainAccess and contracts, or `'unsupported'` (ChainAccess has no `sessions()`);
+   * `strict`: a local chain throws `Identity needs a cloud chain.` instead of being null.
+   */
+  private async lookup(id: string, strict = false): Promise<{ v: IdentityView; access: Address; cs: ContractView[] } | null | 'unsupported'> {
     const c = await this.record(id)
-    if (c?.status === 'local') { if (local) throw new Error('Identity needs a cloud chain.'); return null }
+    if (c?.status === 'local') { if (strict) throw new Error('Identity needs a cloud chain.'); return null }
     const cs = await this.contracts(id)
     const [keyGroup, profile, sessions] = ['me', 'profile', 'sessions'].map((n) => cs.find((x) => x.name === n)?.address)
-    if (!keyGroup || !profile || !sessions) return null
     const { access } = await cloud(this.client(`Read ${id}`).info(id))
     return this.onChain(c, async (f) => {
-      const [keys, on] = await Promise.all([
-        call<(Omit<KeyView, 'addedAt'> & { addedAt: bigint })[]>(f, this.o.me, keyGroup, KeyGroup.abi, 'keys'),
-        call<Address>(f, this.o.me, access, ChainAccess.abi, 'sessions'),
-      ])
+      const on = await call<Address>(f, this.o.me, access, ChainAccess.abi, 'sessions').catch((e) => { if (absent(e)) return 'unsupported' as const; throw e })
+      if (on === 'unsupported') return on
+      if (!keyGroup || !profile || !sessions) return null
+      const keys = await call<(Omit<KeyView, 'addedAt'> & { addedAt: bigint })[]>(f, this.o.me, keyGroup, KeyGroup.abi, 'keys')
       return { v: { keyGroup, profile, sessions, on: same(on, sessions), keys: keys.map((k) => ({ ...k, addedAt: Number(k.addedAt) })) }, access, cs }
     })
   }
 
   private async identityOf(id: string) {
     const r = await this.lookup(id, true)
+    if (r === 'unsupported') throw new Error(OLD_CHAIN)
     if (!r) throw new Error('no identity on this chain')
     return r
   }

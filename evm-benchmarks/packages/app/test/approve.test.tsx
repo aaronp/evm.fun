@@ -69,6 +69,11 @@ describe('choices', () => {
     const cs = [contract('kv', KV), contract('other', OTHER), contract('unknown', '0x1111111111111111111111111111111111111111')]
     expect(candidates(req().want, cs, (c) => abis[c.address]).map((c) => c.name)).toEqual(['kv'])
   })
+
+  test('candidates: the chain\'s identity contracts are never offered, even when the hash matches', () => {
+    const cs = ['me', 'profile', 'sessions', 'kv'].map((n, i) => contract(n, `0x${String(i + 1).repeat(40)}` as `0x${string}`))
+    expect(candidates(req().want, cs, () => KV_ABI).map((c) => c.name)).toEqual(['kv'])
+  })
 })
 
 describe('approve', () => {
@@ -112,7 +117,8 @@ describe('the approval page', () => {
     for (const t of [SITE, '0xcccc…cccc', 'OpenKeyValueStore', '1 hour', '>Ledger<', '>Notes<', 'kv', '0xdddd…dddd', 'Deploy a new Open key–value store',
       'Read', 'Write', 'chain-write', '1 day', '7 days', '30 days', '>Approve<', '>Refuse<']) expect(h).toContain(t)
     expect(h.match(/type="checkbox" checked=""/g)?.length).toBe(3) // read, write and chain-write start on
-    expect(h).toMatch(/type="radio" name="contract" checked=""[^>]*\/>kv/)
+    expect(h).toMatch(/type="radio" name="contract" checked=""[^>]*\/>Deploy a new Open key–value store/) // a new one, not an existing contract
+    expect(h).not.toMatch(/type="radio" name="contract" checked=""[^>]*\/>kv/)
     expect(h).toMatch(/type="radio" name="duration" checked=""[^>]*\/>1 hour/)
     expect(h).not.toMatch(/<button[^>]*disabled[^>]*>Approve</)
     expect(h).not.toContain('already a member')
@@ -124,6 +130,20 @@ describe('the approval page', () => {
     expect(none).toContain('No contract on this chain matches OpenKeyValueStore.')
     expect(none).toMatch(/<button[^>]*disabled[^>]*>Approve</)
     expect(form({ loaded: loaded({ options: [] }) })).not.toContain('kv<')
+  })
+
+  test('only existing contracts match: none is chosen until clicked, so Approve waits', () => {
+    const h = form({ deployName: undefined })
+    expect(h).toContain('kv')
+    expect(h).not.toMatch(/name="contract" checked=""/)
+    expect(h).toMatch(/<button[^>]*disabled[^>]*>Approve</)
+  })
+
+  test('the chains\' read cancelled: Cancelled. and Try again, not "None of your chains"', () => {
+    const h = form({ chains: undefined, chain: undefined, loaded: undefined, onRetry: noop })
+    expect(h).toContain('Cancelled.')
+    expect(h).toContain('>Try again<')
+    expect(h).not.toContain('None of your chains')
   })
 
   test('no chain with identity; still reading', () => {

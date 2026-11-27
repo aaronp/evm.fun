@@ -1,5 +1,5 @@
 // welive.here: a test site that asks the Chain app for a session on an OpenKeyValueStore, then uses only its own key.
-import { encodeFunctionData, decodeFunctionResult, type Abi, type Address } from 'viem'
+import { encodeFunctionData, decodeFunctionResult, type Abi, type Address, type Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { abiHash, type SessionRefused, type SessionReply, type SessionRequest } from '../../packages/node/src/sessions'
 import { NodeClient } from '../../packages/node/src/client'
@@ -62,15 +62,17 @@ function main() {
   }
   const val = (id: string) => ($(id) as HTMLInputElement).value
 
-  $('set').onclick = run(async (s, c) => {
-    const nonce = await c.nonce(s.chain)
-    const raw = await account.signTransaction({
-      type: 'eip1559', chainId: 31337, nonce, to: s.contract, gas: 500_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n,
-      data: encodeFunctionData({ abi, functionName: 'set', args: [val('k'), val('v')] }),
-    })
+  /** Sign `data` to `to` with the session key alone and submit it on the session's chain. */
+  const send = async (s: SessionReply, c: NodeClient, to: Address, data: Hex) => {
+    const raw = await account.signTransaction({ type: 'eip1559', chainId: 31337, nonce: await c.nonce(s.chain), to, gas: 500_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n, data })
     const r = (await c.submit(s.chain, [raw])).results[0]
-    return r.result === 'refused' ? `refused: ${r.reason}` : r.reverted ? `reverted: ${r.reverted}` : `set in block ${r.block}`
-  })
+    return r.result === 'refused' ? `refused: ${r.reason}` : r.reverted ? `reverted: ${r.reverted}` : `sent in block ${r.block}`
+  }
+  $('set').onclick = run((s, c) => send(s, c, s.contract, encodeFunctionData({ abi, functionName: 'set', args: [val('k'), val('v')] })))
+  // for the browser check, from the console: `welive.write('0x…')` sends a tx to any contract with the session key (data defaults to set("a","1"))
+  ;(window as unknown as { welive: unknown }).welive = {
+    write: (to: Address, data: Hex = encodeFunctionData({ abi, functionName: 'set', args: ['a', '1'] })) => run((s, c) => send(s, c, to, data))(),
+  }
   $('get').onclick = run(async (s, c) => {
     const out = await c.call(s.chain, s.contract, encodeFunctionData({ abi, functionName: 'get', args: [val('k')] }))
     return JSON.stringify(decodeFunctionResult({ abi, functionName: 'get', data: out }))

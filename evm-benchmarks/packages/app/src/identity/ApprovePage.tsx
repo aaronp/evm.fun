@@ -32,12 +32,12 @@ const fact = (k: string, v: string, mono = false) => (
 
 /**
  * The approval screen, data injected: `request` undefined → waiting. `chains` (with identity on) and `loaded` (for
- * `chain`) undefined while read. `onApprove` gets the choice (no `contract`: deploy a new `deployName`); while it runs
+ * `chain`) undefined while read; `onRetry` set when the chains' read was cancelled. `onApprove` gets the choice (no `contract`: deploy a new `deployName`); while it runs
  * `busy`, and its failure shows inline as `error`.
  */
 export function ApproveForm(p: {
   request?: SessionRequest; origin?: string; chains?: { id: string; name: string }[]; chain?: string; loaded?: Loaded; deployName?: string
-  busy?: boolean; error?: string; onChain(id: string): void; onApprove(c: Chosen): void; onRefuse(): void
+  busy?: boolean; error?: string; onChain(id: string): void; onApprove(c: Chosen): void; onRefuse(): void; onRetry?(): void
 }) {
   const r = p.request
   const choices = durations(r?.ttl ?? 0)
@@ -49,7 +49,8 @@ export function ApproveForm(p: {
   const busy = !!p.busy
   const opts = p.loaded?.options ?? []
   const valid = (k?: string) => k !== undefined && (k === 'deploy' ? !!p.deployName : opts.some((c) => c.address === k))
-  const pick = valid(picked) ? picked : opts[0]?.address ?? (p.deployName ? 'deploy' : undefined)
+  // an existing contract only by an explicit click: the default is a new one, or nothing
+  const pick = valid(picked) ? picked : p.deployName ? 'deploy' : undefined
   const secs = seconds ?? choices.find((d) => d.default)!.seconds
   const ok = !busy && !!p.chain && !!p.loaded && !p.loaded.error && pick !== undefined && (read || write)
   const approveIt = () => p.onApprove({ contract: pick === 'deploy' ? undefined : pick as Address, read, write, chainWrite, seconds: secs })
@@ -65,7 +66,9 @@ export function ApproveForm(p: {
             {fact('Asks for', `${r.want.name} · ${short(r.want.abiHash)}`)}
             {fact('For', ttlLabel(r.ttl))}
           </div>
-          {!p.chains ? muted('Reading your chains…')
+          {p.onRetry ? <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{muted('Cancelled.')}
+              <button type="button" onClick={p.onRetry} className="hov" style={S.secondary()}>Try again</button></div>
+            : !p.chains ? muted('Reading your chains…')
             : !p.chains.length ? muted('None of your chains has identity set up. Set it up on a chain’s page first.')
             : <label style={S.label}>Chain
                 <select value={p.chain} disabled={busy} onChange={(e) => p.onChain(e.target.value)} style={S.input}>
@@ -78,7 +81,7 @@ export function ApproveForm(p: {
                 {p.loaded.member && <p role="alert" style={{ margin: 0, padding: 12, borderRadius: 10, background: '#FFFAEB', border: '1px solid #FEDF89', color: '#93370D', fontSize: 13, lineHeight: 1.5 }}>
                   This key is already a member of this chain, so it can do what a member can, whatever the session allows.
                 </p>}
-                {pick === undefined ? muted(`No contract on this chain matches ${r.want.name}.`)
+                {!opts.length && !p.deployName ? muted(`No contract on this chain matches ${r.want.name}.`)
                   : <fieldset style={field}>
                       <legend style={legend}>Contract</legend>
                       {opts.map((c) => <label key={c.address} style={check}>
@@ -144,20 +147,25 @@ export function ApprovePage() {
   const r = box.request
 
   // cloud chains with identity on, read one at a time (one passphrase prompt), once there's a request
-  const [chains, setChains] = useState<{ ws: Workspace; list: { id: string; name: string }[] }>()
+  // (a cancelled passphrase stops the read, to be retried)
+  const [chains, setChains] = useState<{ ws: Workspace; list?: { id: string; name: string }[] }>()
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     if (!ws || !r) return
     let live = true
+    setChains(undefined)
     ;(async () => {
       const list = []
       for (const c of ws.chains().filter((c) => c.id !== 'root' && (c.status === 'deployed' || c.status === 'shared')).sort((a, b) => a.createdAt - b.createdAt)) {
-        if ((await ws.identity(c.id).catch(() => null))?.on) list.push({ id: c.id, name: c.name })
+        const v = await ws.identity(c.id).catch((e) => { if (cancelled(e)) throw e; return null })
+        if (v && v !== 'unsupported' && v.on) list.push({ id: c.id, name: c.name })
       }
-      if (live) setChains({ ws, list })
-    })()
+      return list
+    })().then((list) => { if (live) setChains({ ws, list }) }, () => { if (live) setChains({ ws }) })
     return () => { live = false }
-  }, [ws, r])
+  }, [ws, r, tries])
   const list = chains?.ws === ws ? chains.list : undefined
+  const retry = chains?.ws === ws && !chains.list ? () => setTries((n) => n + 1) : undefined
   const [picked, setPicked] = useState<string>()
   const chain = list?.find((c) => c.id === picked)?.id ?? list?.[0]?.id
 
@@ -208,7 +216,7 @@ export function ApprovePage() {
   return (
     <>
       <ApproveForm request={r} origin={box.origin} chains={list} chain={chain} loaded={shown} deployName={item?.name}
-        busy={busy} error={error} onChain={setPicked} onApprove={onApprove} onRefuse={() => { send(refusal(now.current, REFUSED)); window.close() }} />
+        busy={busy} error={error} onChain={setPicked} onRetry={retry} onApprove={onApprove} onRefuse={() => { send(refusal(now.current, REFUSED)); window.close() }} />
       {s.prompt && <UnlockDialog key={s.prompt.seq} {...s.prompt} onSubmit={s.submitPassphrase} onCancel={s.cancelPassphrase} />}
     </>
   )

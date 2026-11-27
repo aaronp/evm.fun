@@ -179,7 +179,7 @@ Alias probing: the `404` and `403` messages differ, so a signed caller can learn
 
 ADR-0027 amends "the chain ACL checks the submitting key only". When the chain's `ChainAccess` has `canCall` and `sessions()` is set, a signer that isn't a writer is checked per tx (`src/acl.ts`, `src/service.ts`):
 
-- **Submit.** A creation is refused per tx (`invalid`): `<signer> can't deploy contracts on this chain`. Any other tx is mined only if `canCall(signer, to, true, now)`; otherwise `invalid`: `<signer> can't write to <to> on this chain`. Granted txs in the same submit are still mined. A resent tx the key already holds is gated too.
+- **Submit.** A creation is refused per tx (`invalid`): `<signer> can't deploy contracts on this chain`. Any other tx is mined only if `canCall(signer, to, true, now)`; otherwise `invalid`: `<signer> can't write to <to> on this chain`. A tx with an authorization list (7702) from a non-writer is refused (`invalid`): `<signer> can't send authorizations on this chain`. Granted txs in the same submit are still mined. A resent tx the key already holds is gated too.
 - **`POST /chains/<id>/call`** `{ to, data }` runs `eth_call` as the signer when `canCall(signer, to, false, now)` (members too). `200 { result }`; `403 <signer> can't read <to> on this chain`; `400 to must be an address`, `400 data must be hex`; a revert is `422 { "error": "<reason>" }`.
 - `GET state`, `blocks`, `subscribe`, `nodes` and the chain info stay members-only: a session key gets 403.
 - `now` is the worker's clock (`now()` in `router.ts`), so a session that expired with no block since is refused. A ChainAccess with no `canCall`, or `sessions()` zero, behaves as before.
