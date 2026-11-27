@@ -216,6 +216,33 @@ ChainAccess (7); Profile (8); KeyGroups (9).
 7. welive.here then signs its writes with its key. ChainAccess checks that its session is live and that its
    SessionACL grants write on that contract.
 
+## Root, rotation and recovery (in design)
+
+The next step after slice 1: a brand-new deployment starts with only `ROOT_ADMIN_KEY`. You set up root's Profile, add
+a key of your own, rotate the root key out, and then create and deploy a new chain (an access code, as today) with
+the new key.
+
+**Decided:**
+- **A chain's admin is its `me` KeyGroup.** ChainAccess, Onboarding's code issuers and the worker's "who may list
+  codes" check all ask whether a key is in `me`. One list instead of three, and the worker's `ROOT_ADMIN` setting
+  stops being the authority once root has a `me`.
+- **A `recovery` KeyGroup** (e.g. a paper key kept offline) can reset `me`: replace its keys and threshold. Any `me`
+  key can remove another (a lost device); recovery is the backstop if a stolen key takes `me` over.
+- **An approval threshold** (like KERI's `kt`): how many keys of a group must sign. It starts at 1 and is raised as
+  devices are added. It belongs in policy, as the general way to say "how many keys are required".
+
+**Proposals:**
+- Only `recovery` changes `recovery`; otherwise a thief holding `me` replaces it first. This is our version of KERI's
+  pre-rotated next keys (later, recovery could be published only as a hash until it's used).
+- A session dies with its approver: `Session.allows` also checks that `approvedBy` is still in `me`, so removing a
+  stolen key (or a reset) ends every session it approved.
+- A threshold can't exceed the group's key count; a removal that would drop below it is refused.
+- Thresholds above 1 work by propose and confirm on chain: one key proposes the change, others confirm it from their
+  own devices, and it runs at the threshold. Each confirm is an ordinary signed transaction, so the worker still
+  checks one signer per request. At threshold 1 a proposal runs at once.
+- Per-action rules later (e.g. `canTransferFrom`) get a new ChainAccess function then, rather than a selector argument
+  on `canCall` now: old chains keep their ChainAccess, so the worker would need a fallback for an unused argument.
+
 ## Open questions
 
 1. **Where scope is enforced.**
@@ -329,8 +356,12 @@ by accident.)
 signed with that key.
 
 **…I lose my only device?** Then you lose the only key in your reserved identity, and with it control of your
-Profile. A second key there (another device, or a key held on another site) is the recovery path. Whether to require
-one before you can do much is open.
+Profile. A second key there (another device, or a key held on another site) is one recovery path; the `recovery`
+KeyGroup, e.g. a paper key, is the other (see Root, rotation and recovery).
+
+**…someone steals one of my devices?** Remove its key from any other `me` key; its sessions end with it. If the thief
+gets there first and removes your keys, your `recovery` key resets `me`. Raising the threshold above 1 stops one
+stolen key acting alone.
 
 **…welive.here turns out to be malicious, or its key leaks?** Its session is limited to its SessionACL, ideally
 read/write on just its own contract, and it expires. You can revoke the session, and remove its key from any
