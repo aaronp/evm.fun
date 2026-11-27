@@ -1167,6 +1167,23 @@ Fifth step of the Chain workspace app: an API is a built-in `HttpApi` contract t
 - [ ] Checked in a browser (`make dev-services`, `make app`, `bunx serve --cors examples/market`): install KeyValueStore locally, Add API, set a key twice, Try it on `values/:key` shows the second value, add a contact as caller, deploy, the same route answers from the cloud for that contact (curl with a signed request is out of scope)
 ```
 
+### Root born with me (rotation, multi-device) (t-151 step 7)
+- id: t-162
+- parent: t-151
+- tags: contracts, identity, node, app, size-L
+- history:
+  - Doing @ 2026-11-27T21:00:00Z by Claude
+
+```md
+Seventh step of the Chain workspace app: a fresh root is created with its `me` KeyGroup, Profile, Session and Onboarding, and `me` is root's ChainAccess admin, so every device whose key is in `me` can sign in to root, issue codes and deploy. `KeyGroup.allows`/`members`, `ChainAccess.isAdmin`/`admins`, bootstrap's root identity block, `GET codes` following `isAdmin`, the keys card on root. `Aliases.onlyAdmin` also follows `isAdmin`, so `me` keys can register names (chains created before this keep their old Aliases). After rotation the removed key's submit to root is refused per tx (sessions are on for root), not a 403. In the app, removing this device's own key re-reads the chain's access, so the chain page then shows the can't-read state. ADR-0028, risks R90–R93. Design: `docs/superpowers/specs/2026-11-27-root-identity-design.md`.
+```
+
+```dod
+- [x] Contracts, bootstrap, worker, workspace and app built and tested
+- [x] ADR-0028, READMEs and risks R90–R93 written
+- [ ] Checked in a browser (Aaron): `make clear-local`, `make dev-services`, `make app`; (1) import `ROOT_ADMIN_KEY` in the app and open root: its keys card lists "root admin"; (2) in a second browser profile, generate a key and copy its address; add it to root's keys from the first; (3) in the second profile, open root: it syncs, and the Onboarding page lists and issues codes; (4) remove the root key from the second profile (or the first): the first profile, signed in as the root key, is refused; the second still works; (5) from the second profile, issue a code and deploy a new chain with it
+```
+
 ### Sessions, slice 1: welive.here writes to your chain (t-151 step 6)
 - id: t-161
 - parent: t-151

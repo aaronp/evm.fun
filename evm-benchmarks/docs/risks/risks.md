@@ -1626,3 +1626,67 @@ Remove takes the key's chain roles but not the sessions it approved: they stay v
 |---|---|---|
 | Revoke on the Sessions card | Corrective | Strong |
 | Choose short durations when approving | Preventive | Partial |
+
+## R90 · A stolen me key can remove the others
+- impact:
+- likelihood:
+- target:
+- appetite:
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Any key in `me` can remove the rest (review finding D4). Recovery and thresholds come in the next step.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Keep keys on devices you control | Preventive | Partial |
+
+## R91 · Removing the last key you hold locks you out of a chain
+- impact:
+- likelihood:
+- target:
+- appetite:
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+`me` may still have keys, on devices you no longer have. The app warns before you remove this device's own key.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The warning; recovery in the next step | Preventive | Partial |
+
+## R92 · Sessions outlive the key that approved them
+- impact:
+- likelihood:
+- target:
+- appetite:
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+A session approved by a key later removed from `me` stays valid until it expires or is revoked (review finding S3). The fix, `allows` checking `approvedBy` is still in `me`, comes with the security step.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Revoke on the Sessions card | Preventive | Partial |
+
+## R93 · An admin that is not a KeyGroup locks the admin functions
+- impact:
+- likelihood:
+- target:
+- appetite:
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+`isAdmin` calls the admin address on every request. If `admin` is set to a contract that isn't a KeyGroup, or one that reverts, its members are refused. Only `setAdmin` to a KeyGroup is supported.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Bootstrap is the only place that sets it | Preventive | Partial |

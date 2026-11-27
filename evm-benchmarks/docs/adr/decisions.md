@@ -1566,3 +1566,48 @@ Claude's calls: refusals name the signer and the contract (a refused session key
 - Expiry is the worker's clock, so chain history can't show when a session stopped working (risk R83).
 - Not in this slice: `live` ACLs, other key groups, self-sessions, the redirect flow, other algorithms (`docs/identity.md`).
 - Risks R82 to R89.
+
+---
+id: ADR-0028
+title: "Root is born with me: a KeyGroup can be a chain's admin"
+status: accepted
+date: 2026-11-27
+tags: architecture, chains, access, identity
+decision: root-born-with-me
+---
+
+## Goal
+Start from one key, rotate it out, and have every device whose key is in `me` sign in to root, issue codes and deploy.
+
+## Hypothesis
+If a ChainAccess admin may be a KeyGroup, root can be born with `me` as its admin and the worker needs no admin list of its own.
+
+## People
+- Aaron, who deploys root and signs in from several devices
+- The worker operator, who must not need to know who root's admins are
+
+## Criteria
+- many devices: each key in `me` has the admin's rights
+- old chains unchanged: a plain-key admin behaves as today
+- simple: the fewest new moving parts
+
+## Solution: root is born with me
+Bootstrap creates root with its usual two setup txs, then in one more block deploys `me` (KeyGroup), Profile, Session and Onboarding (issuers `me`), registers them in Aliases, sets sessions, and `setAdmin(me)` last. `ChainAccess.isAdmin(a)` is `a == admin` or `admin` is a KeyGroup with `a` as member; `onlyAdmin`, `canRead`, `canWrite` and `canDeploy` use it, so a key added to `me` is a writer, deployer and reader with no role of its own. `GET codes` follows `isAdmin` (on a ChainAccess without it, `admin()`). The worker's `ROOT_ADMIN` now only authorises creating root when there is none. Bootstrap reads only `GET /health`, so reruns after rotation send nothing.
+
+Pros:
+- Adding or removing a key in `me` is the whole of granting or taking away admin
+- No AllowList, no worker admin check
+
+Cons:
+- Every request calls into the KeyGroup; one that reverts makes the chain refuse its members (risk R93)
+
+## Decision
+root-born-with-me. Claude's calls: the selector argument for `canCall` proposed in `docs/identity.md` is dropped; `Aliases.onlyAdmin` also follows `isAdmin` so `me` keys can register names.
+
+## Consequences
+- Amends ADR-0025 only in who counts as admin; its signer-only gate is unchanged. ADR-0027's session gate is unchanged.
+- Chains and a root created before this keep a plain-key admin and their old Aliases; the new shape comes with a fresh deploy.
+- After rotation the removed key's submit to root is refused per tx (sessions are on for root), not a 403.
+- Not in this step: policy, thresholds, recovery, new chains born with `me` (`docs/identity.md`).
+- Risks R90 to R93.
+- approver: Aaron

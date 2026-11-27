@@ -64,7 +64,7 @@ CORS allows `https://mychain.dev`, `https://aaronp.github.io` and `http://localh
 
 ## Local services
 
-`make dev-services` starts the worker with `wrangler dev` on `http://127.0.0.1:8799` (state in `.run/node-state`, pid and log in `.run/`), generates `.env.local` with a `ROOT_ADMIN_KEY` if missing and creates the root chain. `make dev-services-status` and `make dev-services-stop` report and stop it. `make e2e-node` runs `scripts/e2e.ts` against it (issue a code, deploy, and every refusal); it starts the worker if needed and stops it only if it started it. Only the root admin's address reaches the worker (`--var ROOT_ADMIN:<address>`).
+`make dev-services` starts the worker with `wrangler dev` on `http://127.0.0.1:8799` (state in `.run/node-state`, pid and log in `.run/`), generates `.env.local` with a `ROOT_ADMIN_KEY` if there is no root yet and creates the root chain with its identity (`me`, Profile, Session, Onboarding; `me` is the admin). A rerun only reads `/health`, so it is safe after the root key is removed from `me`. `make dev-services-status` and `make dev-services-stop` report and stop it. `make e2e-node` runs `scripts/e2e.ts` against it (issue a code, deploy, and every refusal); it starts the worker if needed and stops it only if it started it. Only the root admin's address reaches the worker (`--var ROOT_ADMIN:<address>`), and it only authorises creating root; listing codes follows root's `isAdmin`.
 
 ## Deploying (live)
 
