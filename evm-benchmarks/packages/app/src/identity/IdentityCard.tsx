@@ -68,7 +68,10 @@ export function IdentityCard(p: { local?: boolean; identity?: IdentityView | nul
 
 export const loseAccess = (chain: string) => `This device will lose access to ${chain}. Remove its key?`
 /** Removing this device's own key: the confirm's text, and what confirming does. */
-export const ownKeyConfirm = (chain: string, me: Address, onRemove: (key: Address) => Promise<void>) => ({ intro: loseAccess(chain), onConfirm: () => onRemove(me) })
+export const stopsApproving = (chain: string) => `This device's key will stop approving sessions on ${chain}. Remove it?`
+/** `groupAdmin`: the chain's admin is the `me` group, so removing the key loses chain access; unknown (undefined) warns as if it is. */
+export const ownKeyConfirm = (chain: string, me: Address, onRemove: (key: Address) => Promise<void>, groupAdmin?: boolean) =>
+  ({ intro: groupAdmin === false ? stopsApproving(chain) : loseAccess(chain), onConfirm: () => onRemove(me) })
 
 /**
  * The You page's keys on chain `chain` (its `me` KeyGroup): `identity` undefined until read (`onLoad` reads it, which
@@ -76,7 +79,7 @@ export const ownKeyConfirm = (chain: string, me: Address, onRemove: (key: Addres
  * own key asks first, and the last key can't be removed. `onAdd`/`onRemove` reject with the message to show.
  */
 export function ChainKeysCard(p: {
-  chain: string; local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; me?: Address; onLoad?(): void
+  chain: string; local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; me?: Address; groupAdmin?: boolean; onLoad?(): void
   onAdd(raw: string, name: string): Promise<void>; onRemove(key: Address): Promise<void>
 }) {
   const [name, setName] = useState('')
@@ -124,8 +127,8 @@ export function ChainKeysCard(p: {
           </>}
       {alert(error)}
       {confirm && p.me && (
-        <Modal title="Remove this device’s key?" intro={ownKeyConfirm(p.chain, p.me, p.onRemove).intro}
-          cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, p.onRemove).onConfirm, () => setConfirm(false))} onClose={() => setConfirm(false)} />
+        <Modal title="Remove this device’s key?" intro={ownKeyConfirm(p.chain, p.me, p.onRemove, p.groupAdmin).intro}
+          cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, p.onRemove, p.groupAdmin).onConfirm, () => setConfirm(false))} onClose={() => setConfirm(false)} />
       )}
     </section>
   )

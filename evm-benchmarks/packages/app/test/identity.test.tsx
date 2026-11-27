@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server'
 import { OLD_CHAIN, siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView } from '@evmb/workspace'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
-import { ChainKeysCard, IdentityCard, loseAccess, ownKeyConfirm } from '../src/identity/IdentityCard'
+import { ChainKeysCard, IdentityCard, loseAccess, ownKeyConfirm, stopsApproving } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
 import { approvedSites, offersChainKeys, rememberSite, siteFor, stillSelected } from '../src/identity/view'
 
@@ -141,6 +141,10 @@ describe('your keys on a chain', () => {
     expect(c.intro).toBe(loseAccess('root'))
     await c.onConfirm()
     expect(removed).toEqual([ME])
+    expect(ownKeyConfirm('root', ME, done, true).intro).toBe('This device will lose access to root. Remove its key?')
+    expect(ownKeyConfirm('Ledger', ME, done, undefined).intro).toBe(loseAccess('Ledger'))
+    expect(ownKeyConfirm('Ledger', ME, done, false).intro).toBe("This device's key will stop approving sessions on Ledger. Remove it?")
+    expect(stopsApproving('Ledger')).toBe(ownKeyConfirm('Ledger', ME, done, false).intro)
   })
 
   test('after the removal the re-read is refused: the alert shows, no key list or Remove', () => {

@@ -1,6 +1,6 @@
 # Identity, Profiles and Sessions
 
-Status: slice 1 is built, and root is born with `me` (plan 30, [`superpowers/specs/2026-11-27-root-identity-design.md`](superpowers/specs/2026-11-27-root-identity-design.md)) (plan 29: `KeyGroup`, `Profile`, `Session`, the worker gate and the approval page; spec [`superpowers/specs/2026-11-27-sessions-design.md`](superpowers/specs/2026-11-27-sessions-design.md)). The rest is working notes, built up together, not yet a design. Marked **(proposal)** where it's Claude's suggestion,
+Status: slice 1 is built (plan 29: `KeyGroup`, `Profile`, `Session`, the worker gate and the approval page; spec [`superpowers/specs/2026-11-27-sessions-design.md`](superpowers/specs/2026-11-27-sessions-design.md)); root is born with `me` (plan 30, [`superpowers/specs/2026-11-27-root-identity-design.md`](superpowers/specs/2026-11-27-root-identity-design.md)). The rest is working notes, built up together, not yet a design. Marked **(proposal)** where it's Claude's suggestion,
 not an agreed decision.
 
 ## Why

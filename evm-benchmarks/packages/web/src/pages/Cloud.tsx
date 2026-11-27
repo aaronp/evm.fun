@@ -5,7 +5,7 @@ import { NodeClient } from '@evmb/node/src/client'
 import { useApp } from '../state'
 import { useAppBar } from '../state/appBar'
 import { accounts } from '../store/accounts'
-import { clientFor, DEFAULT_NODE_URL, getSyncInterval, nodeUrl, setNodeUrl, setSyncInterval, type SyncInterval } from '../cloud/node'
+import { clientFor, isRootAdmin, DEFAULT_NODE_URL, getSyncInterval, nodeUrl, setNodeUrl, setSyncInterval, type SyncInterval } from '../cloud/node'
 import { heldCodeFor, joinPrefill, stripCode } from '../cloud/join'
 import { JoinForm } from '../components/cloud/JoinForm'
 import { Segmented } from '../ui/segmented'
@@ -42,7 +42,13 @@ export function Cloud() {
     return () => { on = false }
   }, [url, tick])
   const root = health && 'root' in health ? health.root : null
-  const isAdmin = !!root && !!acct && root.admin.toLowerCase() === acct.address.toLowerCase()
+  const [isAdmin, setIsAdmin] = useState(false)
+  useEffect(() => {
+    let on = true
+    setIsAdmin(false)
+    if (root && acct) clientFor(acct).nodes('root').then((v) => on && setIsAdmin(isRootAdmin(v, acct.address)), () => {}) // not a member: 403, not admin
+    return () => { on = false }
+  }, [!!root, acct?.address, url, tick]) // eslint-disable-line react-hooks/exhaustive-deps
   const client = useMemo(() => (isAdmin ? clientFor(acct) : undefined), [isAdmin, acct?.address, url]) // eslint-disable-line react-hooks/exhaustive-deps
   const signer = useMemo(() => acct && privateKeyToAccount(acct.privateKey), [acct?.address]) // eslint-disable-line react-hooks/exhaustive-deps
   const deployed = chains.filter((c) => c.deployed && !c.follows) // deployed before deploys converted: they convert when opened

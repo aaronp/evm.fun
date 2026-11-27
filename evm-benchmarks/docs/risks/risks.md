@@ -1619,7 +1619,7 @@ If the approval popup unloads (`beforeunload`) while `approve` is in flight, the
 - driver: Claude
 - approver: Aaron
 
-Remove takes the key's chain roles but not the sessions it approved: they stay valid until expiry or Revoke on the Sessions card.
+Remove takes the key's chain roles but not the sessions it approved: they stay valid until expiry or Revoke on the Sessions card. The same holds for sessions on root (review finding S3). The fix, `allows` checking that `approvedBy` is still in `me`, comes with the security step.
 
 ### Controls
 | Control | Type | Effectiveness |
@@ -1628,10 +1628,10 @@ Remove takes the key's chain roles but not the sessions it approved: they stay v
 | Choose short durations when approving | Preventive | Partial |
 
 ## R90 · A stolen me key can remove the others
-- impact:
-- likelihood:
-- target:
-- appetite:
+- impact: 4
+- likelihood: 2
+- target: 2x2
+- appetite: 4
 - category: Security
 - driver: Claude
 - approver: Aaron
@@ -1644,10 +1644,10 @@ Any key in `me` can remove the rest (review finding D4). Recovery and thresholds
 | Keep keys on devices you control | Preventive | Partial |
 
 ## R91 · Removing the last key you hold locks you out of a chain
-- impact:
-- likelihood:
-- target:
-- appetite:
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
 - category: Security
 - driver: Claude
 - approver: Aaron
@@ -1659,27 +1659,11 @@ Any key in `me` can remove the rest (review finding D4). Recovery and thresholds
 |---|---|---|
 | The warning; recovery in the next step | Preventive | Partial |
 
-## R92 · Sessions outlive the key that approved them
-- impact:
-- likelihood:
-- target:
-- appetite:
-- category: Security
-- driver: Claude
-- approver: Aaron
-
-A session approved by a key later removed from `me` stays valid until it expires or is revoked (review finding S3). The fix, `allows` checking `approvedBy` is still in `me`, comes with the security step.
-
-### Controls
-| Control | Type | Effectiveness |
-|---|---|---|
-| Revoke on the Sessions card | Preventive | Partial |
-
 ## R93 · An admin that is not a KeyGroup locks the admin functions
-- impact:
-- likelihood:
-- target:
-- appetite:
+- impact: 3
+- likelihood: 1
+- target: 2x2
+- appetite: 4
 - category: Security
 - driver: Claude
 - approver: Aaron
@@ -1689,4 +1673,4 @@ A session approved by a key later removed from `me` stays valid until it expires
 ### Controls
 | Control | Type | Effectiveness |
 |---|---|---|
-| Bootstrap is the only place that sets it | Preventive | Partial |
+| Only `setAdmin` to a KeyGroup is supported; any admin (any `me` key) can call it | Preventive | Partial |

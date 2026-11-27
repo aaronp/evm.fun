@@ -137,6 +137,11 @@ export function App() {
     if (stillSelected({ id, ws: w }, selectedNow.current)) loadIdentity(w, id)
   }
   // after removing this device's own key: re-read the chain's access, so its page shows the (now refused) read, not a stale view
+  // whether the chain's ChainAccess admin is its `me` KeyGroup (undefined until both are read)
+  const groupAdmin = (id: string) => {
+    const v = identOf(id)?.v, a = shared?.id === id ? shared.view?.admin : undefined
+    return v && typeof v === 'object' && a ? a.toLowerCase() === v.keyGroup.toLowerCase() : undefined
+  }
   const rereadAccess = (w: Workspace, id: string) => w.access(id).then((view) => setAccess((a) => (a?.id === id && a.ws === w ? { ...a, view } : a)))
     .catch((e) => setAccess((a) => (a?.id === id && a.ws === w ? { id, ws: w, error: openRefusalCopy(text(e)) } : a)))
   // every access view read so far, per Workspace (key), for the Has access to cards (Contacts never reads one itself)
@@ -313,6 +318,7 @@ export function App() {
               onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)}
               chainKeys={chain && offersChainKeys(chain.status, inCloud) && (
                 <ChainKeysCard key={chain.id} chain={chain.name} local={chain.status === 'local'} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
+                  groupAdmin={groupAdmin(chain.id)}
                   onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
                   onAdd={(raw, name) => identityChange(chain.id)((w) => w.addKey(chain.id, raw, name))}
                   onRemove={(key) => identityChange(chain.id)((w) => w.removeKey(chain.id, key)).then(() => (key.toLowerCase() === s.me?.toLowerCase() ? rereadAccess(ws!, chain.id) : undefined))} />)} />

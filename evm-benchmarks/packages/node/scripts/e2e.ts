@@ -39,7 +39,8 @@ try {
   const h = await anon.health().catch((e) => { throw new Error(`worker not reachable at ${URL_}: ${e.message}`) })
   check(h.ok && !!h.root, `health: root chain exists, head #${h.root?.head}`)
   const root = h.root!
-  check(root.admin.toLowerCase() === admin.address.toLowerCase(), 'root admin is ROOT_ADMIN_KEY from .env.local')
+  // root's admin is the `me` KeyGroup, so ask the worker: GET codes (admin-only) is 200 for ROOT_ADMIN_KEY
+  check(await as(admin).codes().then(() => true, () => false), 'ROOT_ADMIN_KEY is root admin (GET codes ok)')
 
   // ---- admin issues codes ----
   const issue = async (code: string, ttl: number, uses: number) =>

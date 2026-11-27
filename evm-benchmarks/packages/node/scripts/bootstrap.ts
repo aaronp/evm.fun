@@ -23,7 +23,7 @@ export function ensureKey(file: string): { key: Hex; generated: boolean } {
   const key = generatePrivateKey()
   writeFileSync(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}ROOT_ADMIN_KEY=${key}\n`)
   chmodSync(file, 0o600)
-  console.log(`ROOT_ADMIN_KEY generated, saved to ${basename(file)}. Import this key in evm.fun (Accounts → Import) to issue codes.`)
+  console.log(`ROOT_ADMIN_KEY generated, saved to ${basename(file)}. To issue codes, import this key in the app (mychain.dev app: profile menu → import the key), open root, and add your devices under Your keys.`)
   return { key, generated: true }
 }
 
