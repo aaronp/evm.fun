@@ -125,7 +125,7 @@ export function App() {
       .catch((e) => (cancelled(e) ? setIdent((x) => (mine(x) ? undefined : x)) : set({ error: openRefusalCopy(text(e)) })))
   }
   const accessRead = shared?.view !== undefined
-  useEffect(() => { if (ws && cloudId && cloudId !== 'root' && accessRead) loadIdentity(ws, cloudId) }, [ws, cloudId, accessRead])
+  useEffect(() => { if (ws && cloudId && accessRead) loadIdentity(ws, cloudId) }, [ws, cloudId, accessRead])
   const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
   // set up identity, add or remove a key, revoke a session: then re-read it all (rejects with the message to show)
   // (only while that chain and key are still selected: a slow write mustn't reset the newly selected chain's identity)
@@ -308,7 +308,7 @@ export function App() {
               onSave={(c) => reload(() => ws!.saveContact(c))} onSaveGroup={(g) => reload(() => ws!.saveGroup(g))} onFetch={() => reload(() => ws!.fetchKeys(pickedContact.id))}
               onDelete={() => reload(() => ws!.removeContact(pickedContact.id)).then(() => removed(pickedContact.name))}
               onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)}
-              chainKeys={chain && chain.id !== 'root' && (chain.status === 'local' || inCloud) && (
+              chainKeys={chain && (chain.status === 'local' || inCloud) && (
                 <ChainKeysCard key={chain.id} chain={chain.name} local={chain.status === 'local'} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
                   onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
                   onAdd={(raw, name) => identityChange(chain.id)((w) => w.addKey(chain.id, raw, name))}

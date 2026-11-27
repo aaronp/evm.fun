@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server'
 import { OLD_CHAIN, siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView } from '@evmb/workspace'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
-import { ChainKeysCard, IdentityCard } from '../src/identity/IdentityCard'
+import { ChainKeysCard, IdentityCard, loseAccess } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
 import { approvedSites, rememberSite, siteFor, stillSelected } from '../src/identity/view'
 
@@ -63,6 +63,11 @@ describe('identity card', () => {
     expect(detail(chain(), { identity: { v: null }, onSetupIdentity: done })).not.toContain('Sessions')
     expect(detail(chain({ status: 'local' }), { onSetupIdentity: done })).toContain('Identity needs a cloud chain.')
     expect(detail(chain({ id: 'root', status: 'shared' }), { identity: { v: null }, onSetupIdentity: done })).not.toContain('Identity')
+    // root with identity: Sessions shows; Set up and Who has access never do
+    const root = detail(chain({ id: 'root', status: 'shared' }), { identity: { v: ident([ME, PHONE]), sessions: [] }, onSetupIdentity: done, onRevokeSession: done })
+    expect(root).toContain('No sessions yet')
+    expect(root).not.toContain('Set up identity')
+    expect(root).not.toContain('Who has access')
     delete g.location
   })
 })
@@ -127,6 +132,14 @@ describe('your keys on a chain', () => {
       chainKeys={<ChainKeysCard chain="Ledger" identity={ident()} me={ME} onAdd={done} onRemove={done} />} />)
     expect(you('me', 'self')).toContain('Your keys on Ledger')
     expect(you('p1', 'person')).not.toContain('Your keys on Ledger')
+  })
+
+  test('removing this device’s own key asks first, with the chain named; once re-read without it there is no Remove and no error', () => {
+    expect(loseAccess('root')).toBe('This device will lose access to root. Remove its key?')
+    const gone = html(<ChainKeysCard chain="root" identity={ident([PHONE])} me={ME} onAdd={done} onRemove={done} />)
+    expect(gone).toContain('Your keys on root')
+    expect(gone).not.toContain('>Remove<')
+    expect(gone).not.toContain('role="alert"')
   })
 
   test('not read yet, not set up, local, and not one of the keys', () => {

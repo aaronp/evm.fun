@@ -71,6 +71,8 @@ export function IdentityCard(p: { local?: boolean; identity?: IdentityView | nul
  * may ask for the passphrase), null when not set up. One of the keys can Add key and Remove; Remove of this device's
  * own key asks first, and the last key can't be removed. `onAdd`/`onRemove` reject with the message to show.
  */
+export const loseAccess = (chain: string) => `This device will lose access to ${chain}. Remove its key?`
+
 export function ChainKeysCard(p: {
   chain: string; local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; me?: Address; onLoad?(): void
   onAdd(raw: string, name: string): Promise<void>; onRemove(key: Address): Promise<void>
@@ -120,7 +122,7 @@ export function ChainKeysCard(p: {
           </>}
       {alert(error)}
       {confirm && p.me && (
-        <Modal title="Remove this device’s key?" intro={`This device can no longer approve sessions on ${p.chain}, or change its keys.`}
+        <Modal title="Remove this device’s key?" intro={loseAccess(p.chain)}
           cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => remove(p.me!)} onClose={() => setConfirm(false)} />
       )}
     </section>

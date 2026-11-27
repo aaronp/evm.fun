@@ -122,7 +122,7 @@ export function ChainDetail(p: {
         && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} />}
       {c.id !== 'root' && p.onSetupIdentity && (c.status === 'local' || ((deployed || shared) && p.access))
         && <IdentityCard local={c.status === 'local'} identity={p.identity?.v} error={p.identity?.error} admin={p.access?.me === 'admin'} onSetup={p.onSetupIdentity} />}
-      {c.id !== 'root' && typeof p.identity?.v === 'object' && p.identity.v?.on && p.onRevokeSession
+      {typeof p.identity?.v === 'object' && p.identity.v?.on && p.onRevokeSession
         && <SessionsCard sessions={p.identity.sessions} sites={approvedSites()} now={Date.now()} canRevoke={p.identity.v.keys.some((k) => k.key.toLowerCase() === p.me?.toLowerCase())} onRevoke={p.onRevokeSession} />}
     </div>
   )
