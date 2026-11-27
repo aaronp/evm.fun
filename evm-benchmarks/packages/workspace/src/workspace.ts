@@ -5,11 +5,11 @@ import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, k
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyStore } from '@evmb/keys'
-import { Aliases, HttpApi, Onboarding } from '@evmb/contracts'
-import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, issueTx, liveSync, mined, parseMapping, redeemTx, revokeTx, serveApi, setupTxs, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
+import { Aliases, ChainAccess, HttpApi, KeyGroup, Onboarding, Profile, Session } from '@evmb/contracts'
+import { CHAIN_ID_RE, Follower, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, issueTx, liveSync, mined, parseMapping, redeemTx, revokeTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
-import { SELF_ID, checkDeleteContact, parseKeyList, type Contact, type Group } from './contacts'
+import { SELF_ID, checkDeleteContact, keyAddress, parseKeyList, type Contact, type Group } from './contacts'
 import { formatRecipe, sha256Hex, validName } from './recipes'
 import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
 
@@ -24,6 +24,12 @@ export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; 
 export type ApiView = { target: Address; routes: string; admin: Address; editors: Address[]; callers: Address[] }
 type Alias = { name: string; target: Address; recipe: string; params: string; access: Address }
 export type EventView = { name: string; args: Record<string, unknown>; block: number; tx: Hex }
+export type KeyView = { key: Address; algorithm: string; name: string; signingUrl: string; addedAt: number }
+/** A chain's identity: its `me` KeyGroup, Profile and Session; `on` when ChainAccess points at that Session. */
+export type IdentityView = { keyGroup: Address; profile: Address; sessions: Address; on: boolean; keys: KeyView[] }
+export type SessionView = { key: Address; siteHash: Hex; expiry: number; chainWrite: boolean; grants: { target: Address; name?: string; read: boolean; write: boolean }[]; approvedBy: Address; approvedAt: number; revoked: boolean }
+type Grant = { target: Address; read: boolean; write: boolean }
+type Call = { to: Address; abi: Abi; fn: string; args: unknown[] }
 type Options = {
   workerUrl: string; keys: KeyStore; me: Address; storage: WorkspaceStorage; wasm: NodeConfig['wasm']
   /** where followers keep their copies (keyed by chain id); none: each follower boots from the cloud */
@@ -387,6 +393,107 @@ export class Workspace {
       : await this.cloudLogs(id, address)) as Log[]
     return parseEventLogs({ abi, logs }).reverse().slice(0, limit)
       .map((l) => ({ name: l.eventName as string, args: l.args as Record<string, unknown>, block: Number(l.blockNumber), tx: l.transactionHash! }))
+  }
+
+  /** Cloud chain `id`'s identity: null on a local chain, or until Aliases has `me`, `profile` and `sessions`. */
+  async identity(id: string): Promise<IdentityView | null> { return (await this.lookup(id))?.v ?? null }
+
+  /**
+   * Set up identity on cloud chain `id` (the admin's): install a `me` KeyGroup with my key named `deviceName`, a Profile of it
+   * and a Session of that (each skipped when its alias is there, so an interrupted setup resumes), then point ChainAccess at the Session.
+   */
+  async setupIdentity(id: string, deviceName: string): Promise<IdentityView> {
+    if ((await this.record(id))?.status === 'local') throw new Error('Identity needs a cloud chain.')
+    const cs = await this.contracts(id)
+    const at = async (name: string, k: { abi: Abi; bytecode: Hex }, recipe: string, args: unknown[]) => cs.find((c) => c.name === name)?.address
+      ?? (await this.install(id, { name, abi: k.abi, bytecode: k.bytecode, args, recipe: formatRecipe({ kind: 'builtin', id: recipe, sha256: await sha256Hex(hexToBytes(k.bytecode)) }) })).address
+    const me = await at('me', KeyGroup, 'key-group', [this.o.me, 'secp256k1', deviceName, ''])
+    const profile = await at('profile', Profile, 'profile', [me])
+    const sessions = await at('sessions', Session, 'sessions', [profile])
+    const { v, access } = await this.identityOf(id)
+    if (!v.on) await this.calls(id, 'Turn on sessions', [{ to: access, abi: ChainAccess.abi, fn: 'setSessions', args: [sessions] }])
+    return { ...v, on: true }
+  }
+
+  /** Add the key `raw` (an address or 0x04 public key) to `me` as `name`, and make it a writer and deployer (admin only). */
+  async addKey(id: string, raw: string, name: string): Promise<void> {
+    const key = keyAddress(raw)
+    if (!key) throw new Error('bad key')
+    const { v, access } = await this.identityOf(id)
+    await this.calls(id, `Add ${name} to your keys`, [
+      { to: v.keyGroup, abi: KeyGroup.abi, fn: 'add', args: [key, 'secp256k1', name, ''] },
+      { to: access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] },
+    ])
+  }
+
+  /** Remove `key` from `me` and take its writer (and deployer) role. */
+  async removeKey(id: string, key: Address): Promise<void> {
+    const { v, access } = await this.identityOf(id)
+    await this.calls(id, `Remove ${short(key)} from your keys`, [
+      { to: v.keyGroup, abi: KeyGroup.abi, fn: 'remove', args: [key] },
+      { to: access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] },
+    ])
+  }
+
+  /** Every session on chain `id`, its grants named from Aliases where they can be. */
+  async sessions(id: string): Promise<SessionView[]> {
+    const { v, cs } = await this.identityOf(id)
+    type Info = Omit<SessionView, 'expiry' | 'approvedAt'> & { expiry: bigint; approvedAt: bigint }
+    const all = await this.onChain(await this.record(id), (f) => call<Info[]>(f, this.o.me, v.sessions, Session.abi, 'all'))
+    return all.map((s) => ({
+      ...s, expiry: Number(s.expiry), approvedAt: Number(s.approvedAt),
+      grants: s.grants.map((g) => ({ ...g, name: cs.find((c) => same(c.address, g.target))?.name })),
+    }))
+  }
+
+  /** Approve session key `a.key` for the site `a.origin` until `a.expiry` (seconds); a revert throws its reason (`key belongs to another site`). */
+  async approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: Grant[] }): Promise<void> {
+    const { v } = await this.identityOf(id)
+    await this.calls(id, `Approve a session for ${a.origin}`, [{ to: v.sessions, abi: Session.abi, fn: 'approve', args: [a.key, siteHash(a.origin, a.key), BigInt(a.expiry), a.chainWrite, a.grants] }])
+  }
+
+  async revokeSession(id: string, key: Address): Promise<void> {
+    const { v } = await this.identityOf(id)
+    await this.calls(id, `Revoke session ${short(key)}`, [{ to: v.sessions, abi: Session.abi, fn: 'revoke', args: [key] }])
+  }
+
+  /** The node URL a site sends chain `id`'s requests to: this workspace's worker. */
+  nodeUrl(_id: string): string { return this.o.workerUrl }
+
+  /** `identity(id)` with the chain's ChainAccess and contracts; a local chain throws `Identity needs a cloud chain.` */
+  private async lookup(id: string, local = false): Promise<{ v: IdentityView; access: Address; cs: ContractView[] } | null> {
+    const c = await this.record(id)
+    if (c?.status === 'local') { if (local) throw new Error('Identity needs a cloud chain.'); return null }
+    const cs = await this.contracts(id)
+    const [keyGroup, profile, sessions] = ['me', 'profile', 'sessions'].map((n) => cs.find((x) => x.name === n)?.address)
+    if (!keyGroup || !profile || !sessions) return null
+    const { access } = await cloud(this.client(`Read ${id}`).info(id))
+    return this.onChain(c, async (f) => {
+      const [keys, on] = await Promise.all([
+        call<(Omit<KeyView, 'addedAt'> & { addedAt: bigint })[]>(f, this.o.me, keyGroup, KeyGroup.abi, 'keys'),
+        call<Address>(f, this.o.me, access, ChainAccess.abi, 'sessions'),
+      ])
+      return { v: { keyGroup, profile, sessions, on: same(on, sessions), keys: keys.map((k) => ({ ...k, addedAt: Number(k.addedAt) })) }, access, cs }
+    })
+  }
+
+  private async identityOf(id: string) {
+    const r = await this.lookup(id, true)
+    if (!r) throw new Error('no identity on this chain')
+    return r
+  }
+
+  /** `calls` to cloud chain `id` in one submit, after the txs on `id` before it; each simulated first, so a revert throws its reason before signing. */
+  private calls(id: string, purpose: string, calls: Call[]): Promise<void> {
+    return this.serial(async () => {
+      const data = calls.map((x) => encodeFunctionData({ abi: x.abi, functionName: x.fn, args: x.args } as never))
+      await this.onChain(await this.record(id), async (f) => { for (const [i, x] of calls.entries()) await simulate(f, this.o.me, x.to, data[i]!, x.abi) })
+      const client = this.client(purpose)
+      const nonce = await client.nonce(id)
+      const txs: Hex[] = []
+      for (const [i, x] of calls.entries()) txs.push(await client.account!.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: data[i]!, gas: 10_000_000n }))
+      mined(await client.submit(id, txs))
+    }, id)
   }
 
   /** This browser's drafts (every key's), newest first. */
