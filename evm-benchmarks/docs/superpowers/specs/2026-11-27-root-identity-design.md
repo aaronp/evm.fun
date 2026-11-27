@@ -102,10 +102,13 @@ On a worker with no root, with `ROOT_ADMIN_KEY`:
    - register them in root's Aliases as `me`, `profile`, `sessions`, `onboarding`, with the same recipes the app's
      Set up identity uses, so the app sees them as its own;
    - `ChainAccess.setSessions(sessions)`, then `ChainAccess.setAdmin(me)` last.
-3. Each step is skipped when already done (an alias present, `sessions()` set), so an interrupted run resumes.
-   **Claude's call:** bootstrap is finished when ChainAccess's admin is the `me` alias's address; then it only reads
-   and reports, sends nothing and needs no rights. This is what makes reruns after rotation safe. An existing root
-   with an AllowList (admin a plain key, `onboarding` registered) is reported as such and left alone.
+3. Step 2 is one submit (one block), with `onboarding` registered just before `setAdmin(me)`. **Claude's call:**
+   bootstrap reads only `GET /health` to decide, so it needs no rights on root:
+   - no root: create it, then step 2;
+   - root, no `onboarding`: step 2 (a fresh root whose identity block never landed);
+   - root and `onboarding`: done, send nothing. Report `admin` (the `me` group, or on an old root the plain key).
+   This is what makes reruns after rotation safe. A block whose txs partly reverted fails loudly (`mined()` throws);
+   locally, `make clear-local` starts again.
 4. `ROOT_ADMIN_KEY` is generated into the env file only when there is no root yet; with a root, a missing key is
    fine (bootstrap only reads).
 
@@ -163,8 +166,8 @@ have theirs; nothing reads it except through Onboarding.)
   non-member doesn't; a removed key loses all of it; a plain-key admin unchanged); KeyGroup `allows`; Onboarding with
   `me` as issuers.
 - Worker tests: `GET codes` for a `me` key, for a removed key (403) and on a plain-key-admin root; a session key on a
-  chain with the old ChainAccess still works; bootstrap on an empty worker produces the aliases and admin above, an
-  interrupted run resumes, and a rerun after the root key is removed sends nothing.
+  chain with the old ChainAccess still works; bootstrap on an empty worker produces the aliases and admin above, a
+  root with no `onboarding` gets its identity block, and a rerun after the root key is removed sends nothing.
 - App render tests: the keys card on root, Add key without the deployer role on a group-admin chain, the
   remove-own-key warning.
 - **Browser check** (local):
