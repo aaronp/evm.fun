@@ -231,7 +231,7 @@ export class ChainHost implements ChainHandleLike {
         // access isn't secret: a joining device needs it to build its claim before it can read the chain
         return { status: 200, body: { nonce: await s.nonceOf(signer), access: s.access } }
       default: // GET codes
-        if (signer !== this.cfg.rootAdmin.toLowerCase()) throw new ServiceError(403, 'only the root admin can list codes')
+        if (!(await s.acl.isAdmin(signer as Address))) throw new ServiceError(403, 'only the root admin can list codes')
         return { status: 200, body: await s.codes() }
     }
   }

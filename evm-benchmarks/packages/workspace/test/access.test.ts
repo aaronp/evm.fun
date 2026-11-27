@@ -103,11 +103,11 @@ describe('chain access', () => {
     expect((await (await open(W.a.address)).access(other)).members).toEqual([{ address: A.a.address, role: 'writer' }])
   })
 
-  test('contracts on root lists onboarding', async () => {
+  test('contracts on root lists its identity and onboarding', async () => {
     const r = await open(admin.address)
     const list = await r.contracts('root')
-    expect(list).toHaveLength(1)
-    expect(list[0]).toMatchObject({ name: 'onboarding', address: (await new NodeClient(w.url).health()).root!.onboarding! })
+    expect(list.map((c) => c.name)).toEqual(['me', 'profile', 'sessions', 'onboarding'])
+    expect(list[3]).toMatchObject({ address: (await new NodeClient(w.url).health()).root!.onboarding! })
     await r.dispose()
   })
 

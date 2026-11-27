@@ -414,13 +414,14 @@ export class ChainService {
   /** The access list (admin, writers, readers; each once, with its highest role) joined with the devices' cursors. */
   async nodes(): Promise<NodesView> {
     const head = summary(this.store.head()) // before the awaits, so a block landing meanwhile never overstates `behind`
-    const [admin, { write, read, deploy, deployRole, readOpen }] = await Promise.all([this.call(ChainAccess.abi, 'admin') as Promise<Address>, this.acl.list()])
-    const writers = write.filter((a) => a !== admin), readers = read.filter((a) => !write.includes(a))
+    const [admin, { write, read, deploy, deployRole, readOpen, admins }] = await Promise.all([this.call(ChainAccess.abi, 'admin') as Promise<Address>, this.acl.list()])
+    // a KeyGroup admin: its keys are the admin members, the group's own address isn't a member
+    const writers = write.filter((a) => a !== admin && !admins.includes(a)), readers = read.filter((a) => !write.includes(a))
     const dep = new Set(deploy.map((d) => d.toLowerCase()))
     const cursors = new Map(this.sql.exec('SELECT * FROM cursors').map((r) => [r.address as string, r]))
     const members: Member[] = []
     const seen = new Set<string>()
-    for (const [role, list] of [['admin', [admin]], ['writer', writers], ['reader', readers]] as const)
+    for (const [role, list] of [['admin', admins], ['writer', writers], ['reader', readers]] as const)
       for (const address of list) {
         const key = address.toLowerCase()
         if (seen.has(key)) continue

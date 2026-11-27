@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { keccak256, pad, toBytes, type Abi, type Address } from 'viem'
-import { AllowList, ChainAccess } from '@evmb/contracts'
+import { keccak256, toBytes, type Abi, type Address } from 'viem'
+import { ChainAccess, KeyGroup } from '@evmb/contracts'
 import { privateKeyToAccount } from 'viem/accounts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore } from '@evmb/node'
@@ -8,8 +8,8 @@ import { MemoryWorkspaceStorage, Workspace, normalizeCode } from '../src'
 import { admin, adminKey, startWorker, wasm } from './harness'
 
 const sueKey = keccak256(toBytes('o-sue')), sue = privateKeyToAccount(sueKey)
-const carlKey = keccak256(toBytes('o-carl')), carl = privateKeyToAccount(carlKey) // in the AllowList, reads root, can't write it
-const wendyKey = keccak256(toBytes('o-wendy')), wendy = privateKeyToAccount(wendyKey) // writes root, not in the AllowList
+const carlKey = keccak256(toBytes('o-carl')), carl = privateKeyToAccount(carlKey) // a key of root's `me`: an issuer
+const wendyKey = keccak256(toBytes('o-wendy')), wendy = privateKeyToAccount(wendyKey) // writes root, not in `me`
 let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
@@ -20,8 +20,7 @@ beforeAll(async () => {
   w = await startWorker()
   await keys.importKey(adminKey)
   for (const k of [sueKey, carlKey, wendyKey]) await keys.importKey(k)
-  await w.adminCall(w.allowList, AllowList.abi as Abi, 'add', [{ kind: 1, value: pad(carl.address) }])
-  await w.adminCall(w.access, ChainAccess.abi as Abi, 'addReader', [carl.address])
+  await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [carl.address, 'secp256k1', 'carl', ''])
   await w.adminCall(w.access, ChainAccess.abi as Abi, 'addWriter', [wendy.address])
 })
 afterAll(() => w.stop())
@@ -32,8 +31,8 @@ describe('Workspace onboarding', () => {
     expect(await (await open(sue.address)).isIssuer()).toBe(false)
   })
 
-  test('a key in the AllowList that can read but not write root → not an issuer', async () => {
-    expect(await (await open(carl.address)).isIssuer()).toBe(false)
+  test('a key added to root\'s me → an issuer', async () => {
+    expect(await (await open(carl.address)).isIssuer()).toBe(true)
   })
 
   test('a root writer who isn\'t an issuer → issueCode throws "issuers only", nothing sent', async () => {
@@ -107,7 +106,8 @@ describe('Workspace onboarding', () => {
 
   test('a non-issuer\'s issueCode → throws (root refuses the tx)', async () => {
     const s = await open(sue.address)
-    await expect(s.issueCode({ code: 'SUESOWN', label: 'mine', validFor: '1h', uses: 1 })).rejects.toThrow('is not a writer on this chain')
+    // root has sessions on, so a non-writer's tx is refused per tx
+    await expect(s.issueCode({ code: 'SUESOWN', label: 'mine', validFor: '1h', uses: 1 })).rejects.toThrow(`can't write to ${w.onb.toLowerCase()} on this chain`)
   })
 
   test('vouch by the admin deploys; vouch by a non-issuer → "Only issuers can vouch"', async () => {

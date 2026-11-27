@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { keccak256, toBytes, type Address } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
-import { NodeClient, NodeError, ensureOnboarding, setupTxs } from '@evmb/node'
+import { NodeClient, NodeError, ensureRootIdentity, setupTxs } from '@evmb/node'
 import { ensureKey, freshDump, wasm } from '../../node/scripts/bootstrap'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
 
@@ -32,7 +32,7 @@ const sueStorage = new MemoryWorkspaceStorage()
 const open = (me: Address, storage = new MemoryWorkspaceStorage()) => Workspace.open({ workerUrl: URL_, keys, me, storage, wasm })
 
 try {
-  await ensureOnboarding(new NodeClient(URL_, admin), admin)
+  await ensureRootIdentity(new NodeClient(URL_, admin), admin)
   await keys.importKey(adminKey)
   await keys.importKey(sueKey)
   const a = await open(admin.address)
