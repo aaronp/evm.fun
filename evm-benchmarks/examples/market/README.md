@@ -26,3 +26,5 @@ Try it: `bunx serve --cors examples/market`, then paste `http://localhost:3000/i
 `OpenKeyValueStore.routes.json`: `values/:key` → `get`, `keys` → `keys`.
 
 To serve it over HTTP: Add API on the installed KeyValueStore's page starts from this file, then `GET /chains/<chain>/api/<api>/values/<key>` answers `{"result": "…"}` for the API's callers.
+
+`OpenKeyValueStore.sol` is the marketplace entry `open-kv` (`Open key–value store`, Storage, v0.1). It is what the welive.here page asks the approval page to deploy.

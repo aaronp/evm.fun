@@ -1495,3 +1495,66 @@ Claude's call: refusals say why (`no such code`, `code expired`, `code used up`,
 - Keys in the browser are encrypted at rest with a passphrase (risk R63).
 - Not in this step: Users, Usernames, Policy, Groups, passkeys, moving evm.fun onto `keys`/`workspace`.
 - Risks R62, R63; R53 noted.
+
+---
+id: ADR-0027
+title: "A session key is checked per contract: the worker gates a non-member's txs by target"
+status: accepted
+date: 2026-11-27
+tags: architecture, chains, access, sessions
+decision: gate-by-target
+---
+
+## Goal
+Let a site that isn't a chain member read and write one contract on your chain, with a key of its own, until the session expires or you revoke it, and nothing else.
+
+## Hypothesis
+If the chain's own ChainAccess answers "may this key touch this contract", the worker can enforce sessions without a second ACL, and a session key can never reach more than its grants name.
+
+## People
+- Chain owners, who approve a site's session with one of their keys
+- Sites such as welive.here, which hold a session key and nothing else
+- The worker operator, who must not let a session key widen what it can reach
+
+## Criteria
+- per contract: a session reaches only the contracts it was granted
+- one ACL: the grants live in chain state, not in worker SQL
+- old chains unchanged: a ChainAccess without sessions behaves exactly as before
+- simple: the fewest new moving parts
+
+## Solution: ChainAccess.canCall, checked per tx for non-members
+ADR-0025's rule ("the chain ACL checks the submitting key only") is amended for a signer that isn't a writer. When the chain's `ChainAccess` has `canCall` and `sessions()` is set, the worker decodes each tx of a submit from that signer: a creation is refused (`<signer> can't deploy contracts on this chain`), and any other tx is mined only if `canCall(signer, tx.to, true, now)`, otherwise refused per tx (`invalid`, `<signer> can't write to <to> on this chain`). A new `POST /chains/<id>/call { to, data }` runs `eth_call` as the signer when `canCall(signer, to, false, now)`; members can use it too. `GET state`, `blocks`, `subscribe` and `nodes` stay members-only, so a session never widens chain-wide reads. `now` is the worker's clock, not the head block's timestamp.
+Pros:
+- One place to look (ChainAccess, which names the Session contract); the grants are on chain and revocable
+- A writer's path is unchanged, and a chain without `canCall` (or with `sessions()` zero) behaves exactly as today
+- A session that expired with no block since is still refused
+
+Cons:
+- The worker now decodes txs for session signers, so a bug there opens the chain (risk R82)
+
+## Solution: the session key is made a chain writer
+| criterion | score |
+| --- | --- |
+| per contract | 1 |
+| one ACL | 3 |
+| old chains unchanged | 4 |
+| simple | 4 |
+
+Pros:
+- No worker change
+
+Cons:
+- A writer can write to every contract on the chain, so a site could reach anything
+- Revoking means removing a chain role as well as ending the session
+
+## Decision
+gate-by-target. Decided with Aaron (2026-11-27): the gate owns per-contract read and write; a contract's own ACL covers only logic the gate can't. Your own devices stay chain members as today; `me` keys are made writers and deployers by Add key (they are members, not sessions).
+
+Claude's calls: refusals name the signer and the contract (a refused session key learns nothing it couldn't try); the new marketplace entry `open-kv` has no writer list of its own, since the chain decides.
+
+## Consequences
+- `Session.allows` is true only when the session is not revoked, `at < expiry`, a grant for the target has the flag, and for a write `chain-write` is on. A resent tx the key already holds is gated too, and EIP-7702 txs are gated.
+- A session key that is also a member is just a member: membership wins.
+- Expiry is the worker's clock, so chain history can't show when a session stopped working (risk R83).
+- Not in this slice: `live` ACLs, other key groups, self-sessions, the redirect flow, other algorithms (`docs/identity.md`).
+- Risks R82 to R89.

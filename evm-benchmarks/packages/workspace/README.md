@@ -39,3 +39,14 @@ An API is the built-in `HttpApi` contract installed under a name; its Aliases pa
 - `setApiRoutes(id, name, routes)`: `setRoutes` as a tx; refused before signing with the parse error (over 8 KiB, a `:param` its fn lacks) or `editors only`. The signer needs chain Write to send it (risk R80).
 - `setApiRole(id, name, who, 'editor' | 'caller', on)`: `setEditor` / `setCaller`; `admin only`.
 - `callApi(id, name, path, query = '')` (`path` must already be URL-encoded, its segments percent-encoded as the app's `requestPath` builds it; `query` without `?`): `{ status, body }` as the worker would answer, as me. A local chain is served by `serveApi` on its dump; a cloud chain by the worker (signed `GET`).
+
+## Identity and sessions
+
+Cloud chains only (a local chain throws `Identity needs a cloud chain.`). Aliases names: `me` (KeyGroup), `profile`, `sessions`; built-in recipes `key-group`, `profile`, `sessions`.
+
+- `identity(id)`: `{ keyGroup, profile, sessions, on, keys }`, or null until Aliases has the three names.
+- `setupIdentity(id, deviceName)`: installs `me` (this key named `deviceName`), `profile` and `sessions`, skipping names already there so an interrupted setup resumes, then `ChainAccess.setSessions`. Admin only.
+- `addKey(id, raw, name)` adds an address or `0x04` public key to `me` and `addDeployer`s it (so it is a writer too); `removeKey(id, key)` removes it and `removeWriter`s it. A key that approved sessions leaves them valid until they expire or are revoked (risk R89). Refusals: `bad key`, `members only`, `key exists`, `last key`.
+- `sessions(id)`: every session with its grants named from Aliases. `approveSession(id, { key, origin, expiry, chainWrite, grants })` (the site hash is computed from `origin` and `key`; a revert such as `key belongs to another site` throws its reason), `revokeSession(id, key)`.
+- `nodeUrl(id)`: the worker URL a site sends the chain's requests to.
+- Pure helpers re-exported from `@evmb/node`: `abiHash`, `siteHash`, `parseSessionRequest`, `MAX_SESSION_S`.

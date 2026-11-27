@@ -3,12 +3,12 @@
   "title": "Risks",
   "subtitle": "evm-benchmarks risks",
   "status": {
-    "label": "67 outside appetite",
+    "label": "75 outside appetite",
     "tone": "bad",
     "url": "https://aaronp.github.io/risk-register/?src=docs/risks/risks.md"
   },
   "heading": {
-    "primary": "80",
+    "primary": "88",
     "label": "open risks"
   },
   "legend": [
@@ -35,13 +35,13 @@
   ],
   "report": {
     "low": 16,
-    "medium": 58,
-    "high": 6,
+    "medium": 64,
+    "high": 8,
     "critical": 0
   },
   "source": {
     "label": "docs/risks/risks.md",
     "url": "https://aaronp.github.io/risk-register/?src=docs/risks/risks.md"
   },
-  "updated": "2026-11-26"
+  "updated": "2026-11-27"
 }

@@ -1493,3 +1493,136 @@ The API route answers `no such API`, `<name> isn't an API` and `not a caller of 
 |---|---|---|
 | A signed request is needed (a key) | Preventive | Weak |
 | Names are not secrets; use hard-to-guess names when it matters | Preventive | Weak |
+
+## R82 · The session gate decodes txs, so a bug there opens the chain
+- impact: 5
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+A non-member's submit is checked tx by tx (target and creation) in the worker. A bug in that decode, or a tx shape it doesn't see, lets a session key write where it wasn't granted. A resend of a tx the key already holds and EIP-7702 txs were such gaps and are now gated.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Tests: ungranted target, creation, read-only grant, expired, revoked, chain-write off, mixed submit, member unaffected | Preventive | Strong |
+| Reads stay members-only; a session never widens them | Preventive | Partial |
+
+## R83 · Session expiry is the worker's clock, not chain time
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+`canCall` is asked with the worker's `now()`, so the chain's own history can't show when a session stopped working, and a worker with a wrong clock lets one live too long or die early.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Expiry checked against the request time, not the head block | Preventive | Partial |
+| Revoke ends a session at once | Corrective | Strong |
+
+## R84 · siteHash is guessable
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+`siteHash = keccak256(abi.encode(origin, key))` hides the site only from casual reading: origins are guessable, so anyone who can read the Session contract can test a candidate site.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The Sessions card matches origins the browser has approved | Detective | Partial |
+| Per-site keys, so a hash binds one key | Preventive | Weak |
+
+## R85 · Popups are blocked unless opened from a click
+- impact: 2
+- likelihood: 4
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+A site that opens the approval page outside a click gets no window, so the user sees nothing. welive.here opens it from the Connect click.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Open the approval page from a click | Preventive | Strong |
+
+## R86 · A session key that is also a member is just a member
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Membership wins: a key that is a chain writer can write anywhere, whatever its session says, and a revoke doesn't remove it.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The approval page warns when the key is already a member | Detective | Partial |
+| Remove the key's chain role in Who has access | Corrective | Strong |
+
+## R87 · The worker's CORS list excludes real external sites
+- impact: 3
+- likelihood: 4
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+`ORIGINS` in `router.ts` allows only mychain.dev, aaronp.github.io and localhost, so a real site such as welive.here can't call the worker yet; only the local test page on localhost works.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Extend ORIGINS before a real site connects (it is a list the operator sets, not per-chain) | Corrective | Strong |
+
+## R88 · An unload during an in-flight approve can report refused for a live session
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+If the approval popup unloads (`beforeunload`) while `approve` is in flight, the site gets `Closed without approving.` although the session is live. The site reconnects and finds it.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Reconnecting sends a fresh request for the same key; re-approve with the same site is allowed | Corrective | Partial |
+
+## R89 · Removing a key from me leaves its sessions valid
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Remove takes the key's chain roles but not the sessions it approved: they stay valid until expiry or Revoke on the Sessions card.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Revoke on the Sessions card | Corrective | Strong |
+| Choose short durations when approving | Preventive | Partial |

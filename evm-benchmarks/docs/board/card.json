@@ -3,11 +3,11 @@
   "title": "evm.fun",
   "subtitle": "Kanban board",
   "status": {
-    "label": "86 open",
+    "label": "87 open",
     "tone": "neutral"
   },
   "heading": {
-    "primary": "3/89",
+    "primary": "3/90",
     "label": "tasks done"
   },
   "legend": [
@@ -35,12 +35,12 @@
   "report": {
     "Backlog": 64,
     "Next": 12,
-    "Doing": 10,
+    "Doing": 11,
     "Done": 3
   },
   "source": {
     "label": "docs/board/board.md",
     "url": "https://aaronp.github.io/agile/?src=docs/board/board.md"
   },
-  "updated": "2026-11-26"
+  "updated": "2026-11-27"
 }

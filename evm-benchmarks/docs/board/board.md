@@ -1167,6 +1167,23 @@ Fifth step of the Chain workspace app: an API is a built-in `HttpApi` contract t
 - [ ] Checked in a browser (`make dev-services`, `make app`, `bunx serve --cors examples/market`): install KeyValueStore locally, Add API, set a key twice, Try it on `values/:key` shows the second value, add a contact as caller, deploy, the same route answers from the cloud for that contact (curl with a signed request is out of scope)
 ```
 
+### Sessions, slice 1: welive.here writes to your chain (t-151 step 6)
+- id: t-161
+- parent: t-151
+- tags: contracts, identity, web, size-L
+- history:
+  - Doing @ 2026-11-27T18:00:00Z by Claude
+
+```md
+Sixth step of the Chain workspace app: a site that isn't you gets a session key and reads and writes one contract on your chain until it expires or you revoke it. `KeyGroup`, `Profile` and `Session` contracts, `ChainAccess.canCall`, the worker's per-contract gate and `POST call`, workspace identity methods, the app's Set up identity, Your keys, Sessions card and approval page, the `open-kv` marketplace entry and the `examples/welive` test page. ADR-0027, risks R82–R89. Design: `docs/superpowers/specs/2026-11-27-sessions-design.md`; model: `docs/identity.md`.
+```
+
+```dod
+- [x] Contracts, gate, workspace, app, `open-kv` and welive built and tested
+- [x] ADR-0027, READMEs and risks R82–R89 written
+- [ ] Checked in a browser (`make dev-services`, `make app`, `bun examples/welive/serve.ts`): set up identity on a local cloud chain; open welive on http://localhost:5180 and Connect; approve deploying an Open key–value store; Set a key twice and Get it (the second value); from the page's console a write to another contract is refused; Revoke the session, then Set is refused
+```
+
 ### Followers: streaming instead of polling
 - id: t-144
 - parent: t-112

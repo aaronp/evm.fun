@@ -1,6 +1,6 @@
 # Identity, Profiles and Sessions
 
-Status: working notes, built up together. Not yet a design. Marked **(proposal)** where it's Claude's suggestion,
+Status: slice 1 is built (plan 29: `KeyGroup`, `Profile`, `Session`, the worker gate and the approval page; spec [`superpowers/specs/2026-11-27-sessions-design.md`](superpowers/specs/2026-11-27-sessions-design.md)). The rest is working notes, built up together, not yet a design. Marked **(proposal)** where it's Claude's suggestion,
 not an agreed decision.
 
 ## Why

@@ -174,3 +174,14 @@ Mapping (the `routes()` text, at most 8 KiB, validated by `parseMapping` in `src
 JSON out: bigints as decimal strings, bytes as `0x` hex, structs as objects keyed by output names (an array when unnamed); one output is that value, several are an object by names (an array when unnamed).
 
 Alias probing: the `404` and `403` messages differ, so a signed caller can learn which API names exist on a chain (risk R81).
+
+# Sessions: the per-contract gate (plan 29, t-151)
+
+ADR-0027 amends "the chain ACL checks the submitting key only". When the chain's `ChainAccess` has `canCall` and `sessions()` is set, a signer that isn't a writer is checked per tx (`src/acl.ts`, `src/service.ts`):
+
+- **Submit.** A creation is refused per tx (`invalid`): `<signer> can't deploy contracts on this chain`. Any other tx is mined only if `canCall(signer, to, true, now)`; otherwise `invalid`: `<signer> can't write to <to> on this chain`. Granted txs in the same submit are still mined. A resent tx the key already holds is gated too.
+- **`POST /chains/<id>/call`** `{ to, data }` runs `eth_call` as the signer when `canCall(signer, to, false, now)` (members too). `200 { result }`; `403 <signer> can't read <to> on this chain`; `400 to must be an address`, `400 data must be hex`; a revert is `422 { "error": "<reason>" }`.
+- `GET state`, `blocks`, `subscribe`, `nodes` and the chain info stay members-only: a session key gets 403.
+- `now` is the worker's clock (`now()` in `router.ts`), so a session that expired with no block since is refused. A ChainAccess with no `canCall`, or `sessions()` zero, behaves as before.
+- `NodeClient.call(chain, to, data)` signs the call. `src/sessions.ts` is pure: the message types (`evmb:session-request`, `evmb:session`, `evmb:session-refused`, version 1), `parseSessionRequest`, `abiHash(abi)` (keccak256 of the sorted function signatures joined by `\n`), `siteHash(origin, key)`, `MAX_SESSION_S`.
+- CORS (`ORIGINS` in `router.ts`) still allows only mychain.dev, aaronp.github.io and localhost, so a real external site can't call the worker yet (risk R87).
