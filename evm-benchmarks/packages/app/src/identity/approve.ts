@@ -6,12 +6,17 @@ import { MAX_SESSION_S, abiHash, parseSessionRequest, type ContractView, type Se
 export type Inbox = { origin?: string; request?: SessionRequest; seen: Set<string> }
 type Post<M> = { message: M; targetOrigin: string }
 
+/** An http(s) origin exactly as the browser forms one; not 'null' (sandboxed, file://) or another scheme, which can't be replied to or named. */
+const webOrigin = (o: string) => {
+  try { const u = new URL(o); return (u.protocol === 'http:' || u.protocol === 'https:') && u.origin === o } catch { return false }
+}
+
 /**
  * `box` with `ev`'s request recorded (and its origin as the site), or `box` itself when `ev` isn't from `opener`, isn't
- * a v1 request, repeats an id, or comes after the first request.
+ * a v1 request, isn't from an http(s) origin, repeats an id, or comes after the first request.
  */
 export function receive(box: Inbox, ev: { source: unknown; origin: string; data: unknown }, opener: unknown): Inbox {
-  if (opener == null || ev.source !== opener) return box
+  if (opener == null || ev.source !== opener || !webOrigin(ev.origin)) return box
   const r = parseSessionRequest(ev.data)
   if (!r || box.seen.has(r.id)) return box
   const seen = new Set(box.seen).add(r.id)

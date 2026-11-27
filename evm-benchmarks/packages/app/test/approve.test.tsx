@@ -31,6 +31,10 @@ describe('the request', () => {
     expect(receive(fresh, ev(req(), null), null)).toBe(fresh) // no opener at all
     expect(receive(fresh, ev({ ...req(), v: 2 }), opener)).toBe(fresh)
     expect(receive(fresh, ev('hello'), opener)).toBe(fresh)
+    // only http(s) origins: an opaque or other-scheme origin can't be replied to or bound
+    for (const o of ['null', 'file://', 'chrome-extension://x', 'http://localhost:5180/', 'javascript:x']) expect(receive(fresh, ev(req(), opener, o), opener)).toBe(fresh)
+    expect(receive(fresh, ev(req(), opener, 'http://localhost:5180'), opener).origin).toBe('http://localhost:5180')
+    expect(receive(fresh, ev(req(), opener, 'https://welive.here'), opener).origin).toBe('https://welive.here')
     // the same id again, even from another origin: ignored
     const again = receive(box, ev(req({ key: OTHER }), opener, 'http://evil.test'), opener)
     expect(again.origin).toBe(SITE)
