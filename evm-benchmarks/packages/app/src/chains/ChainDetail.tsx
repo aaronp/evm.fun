@@ -1,8 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
-import type { AccessView, ChainRecord, Contact, Group, Ref, Role } from '@evmb/workspace'
+import type { AccessView, ChainRecord, Contact, Group, IdentityView, Ref, Role, SessionView } from '@evmb/workspace'
 import { C, FONT, R, S, short } from '../theme'
 import { AccessSection } from './AccessSection'
+import { IdentityCard } from '../identity/IdentityCard'
+import { SessionsCard } from '../identity/SessionsCard'
+import { approvedSites } from '../identity/view'
 import { MY_ACCESS, STATUS, ago, badge, byOther, glyph, initials, roleLabel } from './view'
 
 const card = { display: 'flex', flexDirection: 'column', gap: 16, padding: 24, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const
@@ -24,6 +27,8 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  * `onForget` removes it from this browser. It isn't followed.
  * A cloud chain (not root) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
  * removes an address, rejecting with the message to show; `onGrant` gives a contact or group (from `contacts`/`groups`) a role.
+ * After it, Identity (a local chain's says it needs the cloud; a cloud chain's once its access is read) and, once set
+ * up, Sessions: `identity` as read (`v` undefined while unknown, null when not set up); `onSetupIdentity`/`onRevokeSession` reject with the message to show.
  */
 export function ChainDetail(p: {
   chain: ChainRecord; me?: string; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
@@ -31,6 +36,8 @@ export function ChainDetail(p: {
   role?: Role; readable?: boolean; error?: string; onForget?(): void
   access?: AccessView; onAccess?(address: string, role?: 'read' | 'write'): Promise<void>
   contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>
+  identity?: { v?: IdentityView | null; sessions?: SessionView[]; error?: string }
+  onSetupIdentity?(deviceName: string): Promise<void>; onRevokeSession?(key: Address): Promise<void>
 }) {
   const c = p.chain
   const deployed = c.status === 'deployed'
@@ -113,6 +120,10 @@ export function ChainDetail(p: {
 
       {(deployed || shared) && c.id !== 'root' && p.access?.me === 'admin' && p.onAccess
         && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} />}
+      {c.id !== 'root' && p.onSetupIdentity && (c.status === 'local' || ((deployed || shared) && p.access))
+        && <IdentityCard local={c.status === 'local'} identity={p.identity?.v} error={p.identity?.error} admin={p.access?.me === 'admin'} onSetup={p.onSetupIdentity} />}
+      {c.id !== 'root' && p.identity?.v?.on && p.onRevokeSession
+        && <SessionsCard sessions={p.identity.sessions} sites={approvedSites()} now={Date.now()} canRevoke={p.identity.v.keys.some((k) => k.key.toLowerCase() === p.me?.toLowerCase())} onRevoke={p.onRevokeSession} />}
     </div>
   )
 }

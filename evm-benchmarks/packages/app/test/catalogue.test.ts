@@ -34,7 +34,7 @@ describe('market', () => {
     expect(parseIndex({ contracts: [{ id: 'x', name: 'X', source: 'x.sol' }] })[0]!.version).toBe('')
   })
   test('loadIndex rejects on 404 and non-JSON; loadSource resolves against the index url', async () => {
-    expect((await loadIndex(URL_, fetcher(site))).length).toBe(1)
+    expect((await loadIndex(URL_, fetcher(site))).map((e) => e.id)).toEqual(['kv', 'open-kv'])
     await expect(loadIndex(URL_, fetcher({}))).rejects.toThrow()
     await expect(loadIndex(URL_, fetcher({ [URL_]: '<html>' }))).rejects.toThrow('bad marketplace index')
     const [e] = parseIndex(JSON.parse(indexText))
@@ -55,7 +55,7 @@ describe('catalogue', () => {
     const all = items(es, URL_)
     expect(all.slice(0, builtins.length)).toEqual(builtins)
     expect(builtins[0]!.note).toBe('Owner starts as you; hand it over with transferOwnership.')
-    expect(all.slice(builtins.length).map((i) => [i.id, i.type, i.publisher])).toEqual([['kv', 'Storage', 'Community'], ['z', 'Custom', 'Community']])
+    expect(all.slice(builtins.length).map((i) => [i.id, i.type, i.publisher])).toEqual([['kv', 'Storage', 'Community'], ['open-kv', 'Storage', 'Community'], ['z', 'Custom', 'Community']])
   })
   test('onChain', () => {
     const [token, onboarding] = builtins as [typeof builtins[0], typeof builtins[0]]

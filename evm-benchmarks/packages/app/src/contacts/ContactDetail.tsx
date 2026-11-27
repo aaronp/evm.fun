@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import type { Address } from 'viem'
 import { SELF_ID, checkContactName, checkKey, effectiveKeys, groupsOf, keyListJson, type Contact, type Group } from '@evmb/workspace'
 import { Modal } from '../shell/Modal'
@@ -76,12 +76,13 @@ export function DeleteButton(p: { name: string; onDelete(): Promise<void> }) {
 /**
  * The prototype's person pane (personVm), for a person, a device or You. Each change saves the whole contact (or a
  * group, for join/leave); handlers reject with the message to show. You also lists the keys held in this browser
- * (`held`) first, with an editable label kept in `heldLabels`, and has Generate key, Import key… and Copy my keys.
+ * (`held`) first, with an editable label kept in `heldLabels`, and has Generate key, Import key… and Copy my keys;
+ * then `chainKeys` (the selected chain's `me` keys).
  */
 export function ContactDetail(p: {
   contact: Contact; contacts: Contact[]; groups: Group[]; held: Address[]; access?: Access[]
   onSave(c: Contact): Promise<void>; onSaveGroup(g: Group): Promise<void>; onDelete(): Promise<void>; onFetch(): Promise<void>
-  onOpenChain(id: string): void; onNotice(n: Notice): void; onGenerate?(): void; onImport?(): void
+  onOpenChain(id: string): void; onNotice(n: Notice): void; onGenerate?(): void; onImport?(): void; chainKeys?: ReactNode
 }) {
   const c = p.contact
   const self = c.id === SELF_ID
@@ -245,6 +246,7 @@ export function ContactDetail(p: {
         )}
       </section>
 
+      {self && p.chainKeys}
       <AccessCard access={p.access} onOpenChain={p.onOpenChain} />
     </div>
   )

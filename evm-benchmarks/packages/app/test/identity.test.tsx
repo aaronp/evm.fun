@@ -1,0 +1,124 @@
+import { describe, expect, test } from 'bun:test'
+import { renderToString } from 'react-dom/server'
+import { siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView } from '@evmb/workspace'
+import { ChainDetail } from '../src/chains/ChainDetail'
+import { ContactDetail } from '../src/contacts/ContactDetail'
+import { ChainKeysCard, IdentityCard } from '../src/identity/IdentityCard'
+import { SessionsCard } from '../src/identity/SessionsCard'
+import { approvedSites, rememberSite, siteFor } from '../src/identity/view'
+
+const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
+const noop = () => {}
+const done = async () => {}
+const ME = '0xAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAa' as const
+const PHONE = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' as const
+const KEY = '0xcccccccccccccccccccccccccccccccccccccccc' as const
+const KV = '0xdddddddddddddddddddddddddddddddddddddddd' as const
+const NOW = 1_800_000_000_000
+const ident = (keys = [ME, PHONE]): IdentityView => ({
+  keyGroup: '0x1000000000000000000000000000000000000001', profile: '0x1000000000000000000000000000000000000002', sessions: '0x1000000000000000000000000000000000000003', on: true,
+  keys: keys.map((key, i) => ({ key, algorithm: 'secp256k1', name: i ? 'Phone' : 'Laptop', signingUrl: '', addedAt: 0 })),
+})
+const session = (o: Partial<SessionView> = {}): SessionView => ({
+  key: KEY, siteHash: siteHash('http://localhost:5180', KEY), expiry: NOW / 1000 + 3600, chainWrite: true,
+  grants: [{ target: KV, name: 'notes', read: true, write: true }], approvedBy: ME, approvedAt: 0, revoked: false, ...o,
+})
+const chain = (o: Partial<ChainRecord> = {}): ChainRecord =>
+  ({ id: '4b9a2c1e-7d3f-4e8a-9b0c-1d2e3f4a5b6c', name: 'Ledger', desc: '', createdAt: 0, status: 'deployed', deployedAt: 0, ...o })
+const access = (me: AccessView['me'] = 'admin'): AccessView => ({ admin: ME, members: [], me })
+
+describe('identity card', () => {
+  test('no identity: the admin can set it up; a non-admin sees it disabled with the reason', () => {
+    const admin = html(<IdentityCard identity={null} admin onSetup={done} />)
+    expect(admin).toContain('Set up identity')
+    expect(admin).toContain('This device’s name')
+    expect(admin).not.toMatch(/<button[^>]*disabled[^>]*>Set up identity/)
+    const other = html(<IdentityCard identity={null} admin={false} onSetup={done} />)
+    expect(other).toMatch(/<button[^>]*disabled[^>]*>Set up identity/)
+    expect(other).toContain('Only the chain’s admin can set up identity.')
+  })
+
+  test('set up: Identity set up and the key count; a local chain needs the cloud', () => {
+    const h = html(<IdentityCard identity={ident()} admin onSetup={done} />)
+    expect(h).toContain('Identity set up')
+    expect(h).toContain('2 keys')
+    expect(h).not.toContain('>Set up identity<')
+    expect(html(<IdentityCard local admin onSetup={done} />)).toContain('Identity needs a cloud chain.')
+  })
+
+  test('on the chain detail after Who has access, with Sessions when set up; local shows the cloud message', () => {
+    const g = globalThis as { location?: unknown }
+    g.location = { origin: 'http://localhost:5174', pathname: '/' }
+    const detail = (c: ChainRecord, o: object = {}) => html(<ChainDetail chain={c} me={ME} access={access()} onAccess={done} onSave={done} onDeploy={noop} onRetry={noop} {...o} />)
+    const h = detail(chain(), { identity: { v: ident(), sessions: [] }, onSetupIdentity: done, onRevokeSession: done })
+    expect(h.indexOf('Who has access')).toBeLessThan(h.indexOf('Identity set up'))
+    expect(h.indexOf('Identity set up')).toBeLessThan(h.indexOf('No sessions yet'))
+    expect(detail(chain(), { identity: { v: null }, onSetupIdentity: done })).not.toContain('Sessions')
+    expect(detail(chain({ status: 'local' }), { onSetupIdentity: done })).toContain('Identity needs a cloud chain.')
+    expect(detail(chain({ id: 'root', status: 'shared' }), { identity: { v: null }, onSetupIdentity: done })).not.toContain('Identity')
+    delete g.location
+  })
+})
+
+describe('sessions card', () => {
+  test('No sessions yet', () => {
+    expect(html(<SessionsCard sessions={[]} sites={[]} now={NOW} canRevoke onRevoke={done} />)).toContain('No sessions yet')
+  })
+
+  test('a row: the site from siteFor (else unknown site), the short key, grants by name, expiry or expired, Revoke', () => {
+    const h = html(<SessionsCard sessions={[session()]} sites={['http://other:1', 'http://localhost:5180']} now={NOW} canRevoke onRevoke={done} />)
+    for (const t of ['http://localhost:5180', '0xcccc…cccc', 'notes (read, write)', 'until ', '>Revoke<']) expect(h).toContain(t)
+    expect(h).not.toContain('expired')
+    const old = html(<SessionsCard sessions={[session({ expiry: NOW / 1000 - 1, grants: [{ target: KV, read: true, write: false }] })]} sites={[]} now={NOW} canRevoke onRevoke={done} />)
+    for (const t of ['unknown site', 'expired', '0xdddd…dddd (read)']) expect(old).toContain(t)
+    const revoked = html(<SessionsCard sessions={[session({ revoked: true })]} sites={[]} now={NOW} canRevoke onRevoke={done} />)
+    expect(revoked).toContain('Revoked')
+    expect(revoked).not.toContain('>Revoke<')
+    expect(html(<SessionsCard sessions={[session()]} sites={[]} now={NOW} canRevoke={false} onRevoke={done} />)).not.toContain('>Revoke<')
+  })
+
+  test('siteFor matches on siteHash; sites need storage and survive its absence', () => {
+    expect(siteFor(session(), ['http://localhost:5180'])).toBe('http://localhost:5180')
+    expect(siteFor(session(), ['http://localhost:5181'])).toBeUndefined()
+    // another key's session for the same origin isn't this site's
+    expect(siteFor(session({ key: PHONE }), ['http://localhost:5180'])).toBeUndefined()
+    expect(approvedSites()).toEqual([])
+    rememberSite('http://x') // no localStorage here: a no-op, no throw
+    const g = globalThis as { localStorage?: unknown }
+    const m = new Map<string, string>()
+    g.localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }
+    rememberSite('http://a'); rememberSite('http://b'); rememberSite('http://a')
+    expect(approvedSites()).toEqual(['http://a', 'http://b'])
+    m.set('evmb-app-sites', '{bad')
+    expect(approvedSites()).toEqual([])
+    delete g.localStorage
+  })
+})
+
+describe('your keys on a chain', () => {
+  test('lists the me keys with Add key and Remove; this device is marked; one key: Remove disabled', () => {
+    const h = html(<ChainKeysCard chain="Ledger" identity={ident()} me={ME} onAdd={done} onRemove={done} />)
+    for (const t of ['Your keys on Ledger', 'Laptop', 'Phone', '0xAaAa…AaAa', '0xbbbb…bbbb', 'This device', '>Add key<']) expect(h).toContain(t)
+    expect(h.match(/>Remove</g)?.length).toBe(2)
+    const one = html(<ChainKeysCard chain="Ledger" identity={ident([ME])} me={ME} onAdd={done} onRemove={done} />)
+    expect(one).toMatch(/<button[^>]*disabled[^>]*>Remove</)
+  })
+
+  test('the You page shows them; another contact doesn’t', () => {
+    const contact = (id: string, kind: 'self' | 'person') => ({ id, kind, name: id, color: '#107569', source: 'manual' as const, keys: [], url: '', urlKeys: [] })
+    const you = (id: string, kind: 'self' | 'person') => html(<ContactDetail contact={contact(id, kind)} contacts={[]} groups={[]} held={[ME]} onSave={done} onSaveGroup={done} onDelete={done} onFetch={done} onOpenChain={noop} onNotice={noop}
+      chainKeys={<ChainKeysCard chain="Ledger" identity={ident()} me={ME} onAdd={done} onRemove={done} />} />)
+    expect(you('me', 'self')).toContain('Your keys on Ledger')
+    expect(you('p1', 'person')).not.toContain('Your keys on Ledger')
+  })
+
+  test('not read yet, not set up, local, and not one of the keys', () => {
+    expect(html(<ChainKeysCard chain="Ledger" me={ME} onLoad={noop} onAdd={done} onRemove={done} />)).toContain('>Show keys<')
+    expect(html(<ChainKeysCard chain="Ledger" identity={null} me={ME} onAdd={done} onRemove={done} />)).toContain('Identity isn’t set up on Ledger.')
+    expect(html(<ChainKeysCard chain="Ledger" local me={ME} onAdd={done} onRemove={done} />)).toContain('Identity needs a cloud chain.')
+    const other = html(<ChainKeysCard chain="Ledger" identity={ident([PHONE])} me={ME} onAdd={done} onRemove={done} />)
+    expect(other).toContain('0xbbbb…bbbb')
+    expect(other).not.toContain('>Add key<')
+    expect(other).not.toContain('>Remove<')
+  })
+})

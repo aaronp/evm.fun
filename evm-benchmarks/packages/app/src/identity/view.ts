@@ -1,0 +1,30 @@
+import { siteHash, type SessionView } from '@evmb/workspace'
+
+const SITES = 'evmb-app-sites'
+
+/** The origins this browser has approved sessions for (newest last); [] when storage is unavailable. */
+export function approvedSites(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(SITES) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch { return [] }
+}
+
+/** Add `origin` to `approvedSites()`, once. */
+export function rememberSite(origin: string): void {
+  const sites = approvedSites()
+  if (sites.includes(origin)) return
+  try { localStorage.setItem(SITES, JSON.stringify([...sites, origin])) } catch {}
+}
+
+/** The origin in `sites` whose `siteHash(origin, s.key)` is the session's. */
+export const siteFor = (s: SessionView, sites: string[]): string | undefined =>
+  sites.find((o) => siteHash(o, s.key).toLowerCase() === s.siteHash.toLowerCase())
+
+/** A session's expiry as shown: `expired` when past (seconds vs `now` ms). */
+export const expiryLabel = (expiry: number, now: number) =>
+  expiry * 1000 <= now ? 'expired' : `until ${new Date(expiry * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
+
+/** A grant as shown: the contract's name (else its short address) and what it may do. */
+export const grantLabel = (g: SessionView['grants'][number], short: (a: string) => string) =>
+  `${g.name ?? short(g.target)} (${[g.read && 'read', g.write && 'write'].filter(Boolean).join(', ') || 'none'})`

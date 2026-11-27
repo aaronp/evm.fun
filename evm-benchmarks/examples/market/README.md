@@ -21,4 +21,8 @@ Try it: `bunx serve --cors examples/market`, then paste `http://localhost:3000/i
 
 `KeyValueStore.routes.json`: `values/:key` → `get`, `keys` → `keys`, `writers` → `writers`.
 
+`OpenKeyValueStore.sol` (`open-kv`): the same `set`, `get`, `remove`, `keys` and events, with no writer list of its own: who may write is the chain's access (or a session's grant).
+
+`OpenKeyValueStore.routes.json`: `values/:key` → `get`, `keys` → `keys`.
+
 To serve it over HTTP: Add API on the installed KeyValueStore's page starts from this file, then `GET /chains/<chain>/api/<api>/values/<key>` answers `{"result": "…"}` for the API's callers.

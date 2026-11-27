@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type Install, type Ref, type Workspace } from '@evmb/workspace'
+import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
 import { compileInWorker } from '@evmb/solc'
 import { routesOr } from './apis/view'
 import { AppBar } from './shell/AppBar'
@@ -18,6 +18,7 @@ import { OpenChainModal } from './chains/OpenChainModal'
 import { ContactDetail } from './contacts/ContactDetail'
 import { ContactsList } from './contacts/ContactsList'
 import { GroupDetail } from './contacts/GroupDetail'
+import { ChainKeysCard } from './identity/IdentityCard'
 import { NewContactModal } from './contacts/NewContactModal'
 import { NewGroupModal } from './contacts/NewGroupModal'
 import { accessOf, grantRef } from './contacts/access'
@@ -111,6 +112,22 @@ export function App() {
     return () => { live = false }
   }, [ws, cloudId])
   const shared = access && access.id === cloudId && access.ws === ws ? access : undefined
+  // the selected chain's identity and (once on) sessions, per chain and Workspace (key): read after its access view on
+  // the chain page (so no prompt of its own), or on the You page's Show keys; a read for another chain or key is dropped
+  const [ident, setIdent] = useState<{ id: string; ws: Workspace; v?: IdentityView | null; sessions?: SessionView[]; error?: string }>()
+  const loadIdentity = (w: Workspace, id: string) => {
+    const mine = (x?: { id: string; ws: Workspace }) => x?.id === id && x.ws === w
+    const set = (o: { v?: IdentityView | null; sessions?: SessionView[]; error?: string }) => setIdent((x) => (mine(x) ? { id, ws: w, ...o } : x))
+    setIdent({ id, ws: w })
+    // a cancelled passphrase forgets the read, so Show keys offers it again
+    w.identity(id).then(async (v) => { set({ v }); if (v?.on) set({ v, sessions: await w.sessions(id) }) })
+      .catch((e) => (cancelled(e) ? setIdent((x) => (mine(x) ? undefined : x)) : set({ error: openRefusalCopy(text(e)) })))
+  }
+  const accessRead = shared?.view !== undefined
+  useEffect(() => { if (ws && cloudId && cloudId !== 'root' && accessRead) loadIdentity(ws, cloudId) }, [ws, cloudId, accessRead])
+  const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
+  // set up identity, add or remove a key, revoke a session: then re-read it all (rejects with the message to show)
+  const identityChange = (id: string) => async (fn: (w: Workspace) => Promise<unknown>) => { const w = ws!; await fn(w); loadIdentity(w, id) }
   // every access view read so far, per Workspace (key), for the Has access to cards (Contacts never reads one itself)
   // a read or grant that finishes after a key switch (w is no longer ws) is dropped, so it can't clear or pollute the new key's views
   const [seen, setSeen] = useState<{ ws: Workspace; views: Map<string, AccessView> }>()
@@ -282,7 +299,12 @@ export function App() {
           ? <ContactDetail key={pickedContact.id} contact={pickedContact} contacts={people.contacts} groups={people.groups} held={s.held} access={accessOf({ kind: 'contact', id: pickedContact.id }, views, people.contacts, people.groups, s.held)}
               onSave={(c) => reload(() => ws!.saveContact(c))} onSaveGroup={(g) => reload(() => ws!.saveGroup(g))} onFetch={() => reload(() => ws!.fetchKeys(pickedContact.id))}
               onDelete={() => reload(() => ws!.removeContact(pickedContact.id)).then(() => removed(pickedContact.name))}
-              onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)} />
+              onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)}
+              chainKeys={chain && chain.id !== 'root' && (chain.status === 'local' || inCloud) && (
+                <ChainKeysCard key={chain.id} chain={chain.name} local={chain.status === 'local'} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
+                  onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
+                  onAdd={(raw, name) => identityChange(chain.id)((w) => w.addKey(chain.id, raw, name))}
+                  onRemove={(key) => identityChange(chain.id)((w) => w.removeKey(chain.id, key))} />)} />
           : pickedGroup
           ? <GroupDetail key={pickedGroup.id} group={pickedGroup} contacts={people.contacts} groups={people.groups} held={s.held} access={accessOf({ kind: 'group', id: pickedGroup.id }, views, people.contacts, people.groups, s.held)}
               onSave={(g) => reload(() => ws!.saveGroup(g))} onDelete={() => reload(() => ws!.removeGroup(pickedGroup.id)).then(() => removed(pickedGroup.name))} onOpenChain={pick} />
@@ -291,7 +313,9 @@ export function App() {
           ? <ChainDetail key={chain.id} chain={chain} me={s.me} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)} follow={(id) => ws!.follow(id)}
               role={shared?.view?.me} readable={shared?.readable} error={shared?.error} onForget={() => forget(chain.id)}
               access={shared?.view} onAccess={changeAccessOf(chain.id)}
-              contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)} />
+              contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)}
+              identity={identOf(chain.id)} onSetupIdentity={(name) => identityChange(chain.id)((w) => w.setupIdentity(chain.id, name))}
+              onRevokeSession={(key) => identityChange(chain.id)((w) => w.revokeSession(chain.id, key))} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
         {section === 'contracts' && (shown?.kind === 'deploy'
           ? <DeployPage key={chain!.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} market={market} onMarketUrl={market.setUrl}

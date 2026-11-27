@@ -67,3 +67,20 @@ describe('KeyValueStore', () => {
     expect(m.functions).toEqual(['get', 'keys', 'writers'].map((n) => abi.find((x) => x.name === n)))
   })
 })
+
+describe('OpenKeyValueStore', () => {
+  test('the open-kv entry compiles, has no writer list, and its routes match the compiled ABI', async () => {
+    const entry = JSON.parse(readFileSync(join(market, 'index.json'), 'utf8')).contracts.find((c: any) => c.id === 'open-kv')
+    expect(entry).toEqual({
+      id: 'open-kv', name: 'Open key–value store', type: 'Storage', version: 'v0.1', contract: 'OpenKeyValueStore',
+      source: 'OpenKeyValueStore.sol', routes: 'OpenKeyValueStore.routes.json', desc: 'String keys and values; who may write is left to the chain.',
+    })
+    const r = await compileFile(solc, entry.source, readFileSync(join(market, entry.source), 'utf8'), async () => null)
+    expect(r.errors.filter(e => e.severity === 'error')).toEqual([])
+    const abi = r.contracts.find(c => c.name === entry.contract)!.abi as any[]
+    expect(abi.filter((x) => x.type === 'function').map((x) => x.name).sort()).toEqual(['get', 'keys', 'remove', 'set'])
+    const m = parseMapping(readFileSync(join(market, entry.routes), 'utf8'))
+    expect(m.routes).toEqual([{ path: 'values/:key', fn: 'get' }, { path: 'keys', fn: 'keys' }])
+    expect(m.functions).toEqual(['get', 'keys'].map((n) => abi.find((x) => x.name === n)))
+  })
+})
