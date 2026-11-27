@@ -19,7 +19,7 @@ import { ContactDetail } from './contacts/ContactDetail'
 import { ContactsList } from './contacts/ContactsList'
 import { GroupDetail } from './contacts/GroupDetail'
 import { ChainKeysCard } from './identity/IdentityCard'
-import { stillSelected } from './identity/view'
+import { offersChainKeys, stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
 import { NewGroupModal } from './contacts/NewGroupModal'
 import { accessOf, grantRef } from './contacts/access'
@@ -136,6 +136,9 @@ export function App() {
     await fn(w)
     if (stillSelected({ id, ws: w }, selectedNow.current)) loadIdentity(w, id)
   }
+  // after removing this device's own key: re-read the chain's access, so its page shows the (now refused) read, not a stale view
+  const rereadAccess = (w: Workspace, id: string) => w.access(id).then((view) => setAccess((a) => (a?.id === id && a.ws === w ? { ...a, view } : a)))
+    .catch((e) => setAccess((a) => (a?.id === id && a.ws === w ? { id, ws: w, error: openRefusalCopy(text(e)) } : a)))
   // every access view read so far, per Workspace (key), for the Has access to cards (Contacts never reads one itself)
   // a read or grant that finishes after a key switch (w is no longer ws) is dropped, so it can't clear or pollute the new key's views
   const [seen, setSeen] = useState<{ ws: Workspace; views: Map<string, AccessView> }>()
@@ -308,11 +311,11 @@ export function App() {
               onSave={(c) => reload(() => ws!.saveContact(c))} onSaveGroup={(g) => reload(() => ws!.saveGroup(g))} onFetch={() => reload(() => ws!.fetchKeys(pickedContact.id))}
               onDelete={() => reload(() => ws!.removeContact(pickedContact.id)).then(() => removed(pickedContact.name))}
               onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)}
-              chainKeys={chain && (chain.status === 'local' || inCloud) && (
+              chainKeys={chain && offersChainKeys(chain.status, inCloud) && (
                 <ChainKeysCard key={chain.id} chain={chain.name} local={chain.status === 'local'} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
                   onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
                   onAdd={(raw, name) => identityChange(chain.id)((w) => w.addKey(chain.id, raw, name))}
-                  onRemove={(key) => identityChange(chain.id)((w) => w.removeKey(chain.id, key))} />)} />
+                  onRemove={(key) => identityChange(chain.id)((w) => w.removeKey(chain.id, key)).then(() => (key.toLowerCase() === s.me?.toLowerCase() ? rereadAccess(ws!, chain.id) : undefined))} />)} />
           : pickedGroup
           ? <GroupDetail key={pickedGroup.id} group={pickedGroup} contacts={people.contacts} groups={people.groups} held={s.held} access={accessOf({ kind: 'group', id: pickedGroup.id }, views, people.contacts, people.groups, s.held)}
               onSave={(g) => reload(() => ws!.saveGroup(g))} onDelete={() => reload(() => ws!.removeGroup(pickedGroup.id)).then(() => removed(pickedGroup.name))} onOpenChain={pick} />

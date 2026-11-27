@@ -3,9 +3,9 @@ import { renderToString } from 'react-dom/server'
 import { OLD_CHAIN, siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView } from '@evmb/workspace'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
-import { ChainKeysCard, IdentityCard, loseAccess } from '../src/identity/IdentityCard'
+import { ChainKeysCard, IdentityCard, loseAccess, ownKeyConfirm } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
-import { approvedSites, rememberSite, siteFor, stillSelected } from '../src/identity/view'
+import { approvedSites, offersChainKeys, rememberSite, siteFor, stillSelected } from '../src/identity/view'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
@@ -134,12 +134,28 @@ describe('your keys on a chain', () => {
     expect(you('p1', 'person')).not.toContain('Your keys on Ledger')
   })
 
-  test('removing this device’s own key asks first, with the chain named; once re-read without it there is no Remove and no error', () => {
+  test('removing this device’s own key: the confirm names the chain and confirming removes it', async () => {
     expect(loseAccess('root')).toBe('This device will lose access to root. Remove its key?')
-    const gone = html(<ChainKeysCard chain="root" identity={ident([PHONE])} me={ME} onAdd={done} onRemove={done} />)
-    expect(gone).toContain('Your keys on root')
+    const removed: string[] = []
+    const c = ownKeyConfirm('root', ME, async (k) => { removed.push(k) })
+    expect(c.intro).toBe(loseAccess('root'))
+    await c.onConfirm()
+    expect(removed).toEqual([ME])
+  })
+
+  test('after the removal the re-read is refused: the alert shows, no key list or Remove', () => {
+    const gone = html(<ChainKeysCard chain="root" error="Your key can’t read that chain. Ask its owner to add you." me={ME} onAdd={done} onRemove={done} />)
+    expect(gone).toContain('Your key can’t read that chain. Ask its owner to add you.')
     expect(gone).not.toContain('>Remove<')
-    expect(gone).not.toContain('role="alert"')
+    expect(gone).not.toContain('This device')
+    expect(gone).not.toContain('Add key')
+  })
+
+  test('the You page offers keys on a local or cloud chain, root included', () => {
+    expect(offersChainKeys('shared', true)).toBe(true)
+    expect(offersChainKeys('deployed', true)).toBe(true)
+    expect(offersChainKeys('local', false)).toBe(true)
+    expect(offersChainKeys('error' as never, false)).toBe(false)
   })
 
   test('not read yet, not set up, local, and not one of the keys', () => {
