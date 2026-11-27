@@ -135,6 +135,8 @@ export class NodeClient {
   nodes(chainId: string) { return this.req<NodesView>('GET', `/chains/${chainId}/nodes`) }
   join(chainId: string, claim: Hex) { return this.req<{ head: BlockSummary; role: 'reader' | 'writer' }>('POST', `/chains/${chainId}/join`, { claim }) }
   submit(chainId: string, txs: Hex[]) { return this.req<SubmitResult>('POST', `/chains/${chainId}/submit`, { txs }) }
+  /** POST /chains/:id/call: eth_call `data` to `to` as the signer; throws NodeError with the worker's error text. */
+  async call(chainId: string, to: Address, data: Hex): Promise<Hex> { return (await this.req<{ result: Hex }>('POST', `/chains/${chainId}/call`, { to, data })).result }
   createChain(r: CreateChainRequest) { return this.req<CreateChainResult>('POST', '/chains', r) }
   /** GET /chains/:id/api/<api>/<path>?<query> (signed): the worker's answer as is, whatever its status. */
   async getApi(chainId: string, api: string, path: string, query = '') {

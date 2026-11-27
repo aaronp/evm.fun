@@ -172,7 +172,8 @@ export class ChainService {
 
   /**
    * Mine `txs` (one block, or two when a tx is funded by an earlier one; see ChainNode.apply) and answer each in order: a tx already on chain answers its block (a resend is
-   * idempotent), the rest are mined or refused by the node. The signer must be a writer; tx senders are not checked.
+   * idempotent), the rest are mined or refused by the node. The signer must be a writer, or a session key whose session grants each
+   * tx's target (refused per tx otherwise); tx senders are not checked.
    */
   submit(signer: string, txs: Hex[], timestamp: number): Promise<SubmitResult> {
     return this.#write(() => this.#submit(signer, txs, timestamp))
@@ -189,11 +190,27 @@ export class ChainService {
     if (!txs.every((t) => isHex(t))) throw new ServiceError(400, 'bad tx: txs must be hex strings')
     // only the submitting key is checked; what a tx's own sender may do is up to the contracts
     const a = signer.toLowerCase()
-    if (!(await this.canWrite(a))) throw new ServiceError(403, `${a} is not a writer on this chain`)
+    const writer = await this.canWrite(a)
+    // not a writer: a session key, if sessions are on, may send txs to the targets its session grants (worker clock `timestamp`)
+    if (!writer && !(await this.acl.sessions())) throw new ServiceError(403, `${a} is not a writer on this chain`)
     const hashes = txs.map((t) => keccak256(t))
     let fresh = txs.filter((_, i) => this.store.blockOf(hashes[i]!) === undefined)
-    // a creation needs deploy: refused alone, the rest of the batch goes on. The role is read once per request.
+    // a refused tx is refused alone, the rest of the batch goes on
     const refusals = new Map<Hex, string>()
+    if (!writer) {
+      const grants = new Map<string, Promise<boolean | null>>() // one canCall per target per request
+      for (const t of fresh) {
+        let to: Address | undefined
+        try { to = parseTransaction(t).to ?? undefined } catch (e) { refusals.set(keccak256(t), `bad tx: ${msg(e)}`); continue }
+        // a creation is refused before any Session is asked: a session never deploys
+        if (!to) { refusals.set(keccak256(t), `${a} can't deploy contracts on this chain`); continue }
+        const k = to.toLowerCase()
+        if (!grants.has(k)) grants.set(k, this.acl.canCall(a as Address, to, true, timestamp))
+        if ((await grants.get(k)) !== true) refusals.set(keccak256(t), `${a} can't write to ${k} on this chain`)
+      }
+      fresh = fresh.filter((t) => !refusals.has(keccak256(t)))
+    }
+    // a creation needs deploy. The role is read once per request.
     if (fresh.some(isCreation) && !(await this.acl.canDeploy(a as Address))) {
       for (const t of fresh) if (isCreation(t)) refusals.set(keccak256(t), `${a} can't deploy contracts on this chain`)
       fresh = fresh.filter((t) => !isCreation(t))
@@ -216,6 +233,14 @@ export class ChainService {
         return { hash, result: 'refused', code: /^nonce too (low|high)/.test(reason) ? 'nonce' : 'invalid', reason }
       })),
     }
+  }
+
+  /** POST call: eth_call `data` to `to` as `signer`, if its session grants reading `to` at the worker's clock `at` (sessions off: if it reads the chain). */
+  async callAs(signer: string, to: Address, data: Hex, at: number): Promise<Hex> {
+    const a = signer.toLowerCase() as Address
+    const ok = (await this.acl.canCall(a, to, false, at)) ?? (await this.canRead(a))
+    if (!ok) throw new ServiceError(403, `${a} can't read ${to.toLowerCase()} on this chain`)
+    return this.readAs(a, to, data).catch((e) => { throw e instanceof ApiError ? new ServiceError(e.status, e.message) : e })
   }
 
   /**

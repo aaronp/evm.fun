@@ -1,7 +1,7 @@
 // HTTP routing for the chain worker, independent of Durable Objects.
 // `handle` does CORS and finds the chain; each chain is a `ChainHost` (one Durable Object in the worker, or an
 // in-process object in tests) that authenticates, keeps its own single-use request nonces, and runs its ChainService.
-import type { Address, Hex } from 'viem'
+import { isAddress, isHex, type Address, type Hex } from 'viem'
 import type { SerializedState } from 'webevm'
 import { recoverSigner, SKEW_S } from './auth'
 import type { Sql } from './sql'
@@ -179,7 +179,7 @@ export class ChainHost implements ChainHandleLike {
     const isRoot = id === 'root'
     await this.#ready(id)
     const isApi = r.method === 'GET' && rest[0] === 'api' && rest.length >= 3
-    const known = url.pathname === '/chains' ? isRoot && r.method === 'POST' : isApi || ['GET ', 'POST submit', 'GET nonce', 'GET state', 'GET blocks', 'GET subscribe', 'GET nodes', 'POST join', ...(isRoot ? ['GET codes'] : [])].includes(route)
+    const known = url.pathname === '/chains' ? isRoot && r.method === 'POST' : isApi || ['GET ', 'POST submit', 'POST call', 'GET nonce', 'GET state', 'GET blocks', 'GET subscribe', 'GET nodes', 'POST join', ...(isRoot ? ['GET codes'] : [])].includes(route)
     if (!known) return { status: 404, body: { error: 'not found' } }
     if (url.pathname !== '/chains' && !this.service) return { status: 404, body: { error: 'no such chain' } }
     const signer = await this.#auth(r)
@@ -197,6 +197,12 @@ export class ChainHost implements ChainHandleLike {
         if (!Array.isArray(txs) || !txs.length) throw new ServiceError(400, 'txs must be a non-empty array')
         if (txs.length > MAX_SUBMIT_TXS) throw new ServiceError(400, `at most ${MAX_SUBMIT_TXS} txs per submit`)
         return { status: 200, body: await s.submit(signer, txs, now()) }
+      }
+      case 'POST call': { // a read of one contract: by a session key granted it, or (sessions off) a chain reader
+        const { to, data } = parse<{ to: Address; data: Hex }>(r.body)
+        if (typeof to !== 'string' || !isAddress(to, { strict: false })) throw new ServiceError(400, 'to must be an address')
+        if (typeof data !== 'string' || !isHex(data, { strict: true })) throw new ServiceError(400, 'data must be hex')
+        return { status: 200, body: { result: await s.callAs(signer, to, data, now()) } }
       }
       case 'GET state':
         await this.#reader(s, signer)
