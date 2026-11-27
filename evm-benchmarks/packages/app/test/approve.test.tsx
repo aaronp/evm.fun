@@ -1,0 +1,140 @@
+import { describe, expect, test } from 'bun:test'
+import { renderToString } from 'react-dom/server'
+import type { Abi } from 'viem'
+import { abiHash, type ContractView, type SessionRequest } from '@evmb/workspace'
+import { ApproveForm, type Loaded } from '../src/identity/ApprovePage'
+import { approve, candidates, durations, receive, refusal, reply, ttlLabel, type Inbox } from '../src/identity/approve'
+
+const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
+const noop = () => {}
+const SITE = 'http://localhost:5180'
+const KEY = '0xcccccccccccccccccccccccccccccccccccccccc' as const
+const KV = '0xdddddddddddddddddddddddddddddddddddddddd' as const
+const OTHER = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' as const
+const fn = (name: string, type = 'string'): Abi[number] => ({ type: 'function', name, inputs: [{ name: 'k', type }], outputs: [], stateMutability: 'nonpayable' })
+const KV_ABI: Abi = [fn('set'), fn('get')]
+const req = (o: Partial<SessionRequest> = {}): SessionRequest =>
+  ({ type: 'evmb:session-request', v: 1, id: 'r1', key: KEY, want: { name: 'OpenKeyValueStore', abiHash: abiHash(KV_ABI), market: 'open-kv' }, ttl: 3600, ...o })
+const opener = {}
+const empty = (): Inbox => ({ seen: new Set() })
+const ev = (data: unknown, source: unknown = opener, origin = SITE) => ({ source, origin, data })
+const contract = (name: string, address: `0x${string}`): ContractView => ({ name, address, recipe: '', params: '', access: OTHER })
+const got = (): Inbox => receive(empty(), ev(req()), opener)
+
+describe('the request', () => {
+  test('taken only from the opener, well formed, once per id; records the origin', () => {
+    const box = got()
+    expect(box.origin).toBe(SITE)
+    expect(box.request?.id).toBe('r1')
+    const fresh = empty()
+    expect(receive(fresh, ev(req(), {}), opener)).toBe(fresh) // another window
+    expect(receive(fresh, ev(req(), null), null)).toBe(fresh) // no opener at all
+    expect(receive(fresh, ev({ ...req(), v: 2 }), opener)).toBe(fresh)
+    expect(receive(fresh, ev('hello'), opener)).toBe(fresh)
+    // the same id again, even from another origin: ignored
+    const again = receive(box, ev(req({ key: OTHER }), opener, 'http://evil.test'), opener)
+    expect(again.origin).toBe(SITE)
+    expect(again.request?.key).toBe(KEY)
+    // a second, distinct request: ignored too
+    const second = receive(box, ev(req({ id: 'r2', key: OTHER }), opener, 'http://evil.test'), opener)
+    expect(second.origin).toBe(SITE)
+    expect(second.request?.id).toBe('r1')
+  })
+
+  test('replies go to the recorded origin only, never *', () => {
+    const r = reply(got(), { node: 'http://w', chain: 'c1', contract: KV, expiry: 99, chainWrite: true })
+    expect(r).toEqual({ targetOrigin: SITE, message: { type: 'evmb:session', v: 1, id: 'r1', node: 'http://w', chain: 'c1', contract: KV, expiry: 99, chainWrite: true } })
+    expect(refusal(got(), 'Refused.')).toEqual({ targetOrigin: SITE, message: { type: 'evmb:session-refused', v: 1, id: 'r1', reason: 'Refused.' } })
+    expect(() => refusal(empty(), 'x')).toThrow('no request')
+  })
+})
+
+describe('choices', () => {
+  test('durations: the smallest ≥ ttl, capped at 30 days', () => {
+    expect(durations(3600).map((d) => d.label)).toEqual(['1 hour', '1 day', '7 days', '30 days'])
+    const def = (ttl: number) => durations(ttl).find((d) => d.default)?.label
+    expect(def(3600)).toBe('1 hour')
+    expect(def(2 * 86400)).toBe('7 days')
+    expect(def(90 * 86400)).toBe('30 days')
+    expect(durations(90 * 86400).filter((d) => d.default).length).toBe(1)
+    expect([ttlLabel(3600), ttlLabel(2 * 86400), ttlLabel(90)]).toEqual(['1 hour', '2 days', '90 seconds'])
+  })
+
+  test('candidates: only contracts whose ABI hash matches', () => {
+    const abis: Record<string, Abi> = { [KV]: [fn('get'), fn('set')], [OTHER]: [fn('set'), fn('get', 'uint256')] }
+    const cs = [contract('kv', KV), contract('other', OTHER), contract('unknown', '0x1111111111111111111111111111111111111111')]
+    expect(candidates(req().want, cs, (c) => abis[c.address]).map((c) => c.name)).toEqual(['kv'])
+  })
+})
+
+describe('approve', () => {
+  const choice = { chain: 'c1', node: 'http://w', contract: async () => KV, read: true, write: false, chainWrite: true, seconds: 3600 }
+  test('approves, remembers the site, then posts the session to the origin', async () => {
+    const calls: unknown[] = [], posts: unknown[] = [], sites: string[] = []
+    await approve(got(), choice, { approveSession: async (...a) => void calls.push(a), remember: (o) => void sites.push(o), post: (r) => void posts.push(r), now: () => 1_000_000 })
+    expect(calls).toEqual([['c1', { key: KEY, origin: SITE, expiry: 4600, chainWrite: true, grants: [{ target: KV, read: true, write: false }] }]])
+    expect(sites).toEqual([SITE])
+    expect(posts).toEqual([{ targetOrigin: SITE, message: { type: 'evmb:session', v: 1, id: 'r1', node: 'http://w', chain: 'c1', contract: KV, expiry: 4600, chainWrite: true } }])
+  })
+
+  test('a revert (key belongs to another site) rejects with it and posts nothing', async () => {
+    const posts: unknown[] = [], sites: string[] = []
+    const run = approve(got(), choice, { approveSession: async () => { throw new Error('key belongs to another site') }, remember: (o) => void sites.push(o), post: (r) => void posts.push(r), now: () => 0 })
+    await expect(run).rejects.toThrow('key belongs to another site')
+    expect(posts).toEqual([])
+    expect(sites).toEqual([])
+    // a failed deploy: no approve either
+    let approved = false
+    await approve(got(), { ...choice, contract: async () => { throw new Error('compile failed') } }, { approveSession: async () => { approved = true }, remember: noop, post: (r) => void posts.push(r), now: () => 0 }).catch(noop)
+    expect(approved).toBe(false)
+    expect(posts).toEqual([])
+  })
+})
+
+describe('the approval page', () => {
+  const loaded = (o: Partial<Loaded> = {}): Loaded => ({ options: [contract('kv', KV)], member: false, ...o })
+  const form = (o: Partial<Parameters<typeof ApproveForm>[0]> = {}) =>
+    html(<ApproveForm request={req()} origin={SITE} chains={[{ id: 'c1', name: 'Ledger' }, { id: 'c2', name: 'Notes' }]} chain="c1" loaded={loaded()} deployName="Open key–value store"
+      onChain={noop} onApprove={noop} onRefuse={noop} {...o} />)
+
+  test('waiting', () => {
+    const h = html(<ApproveForm onChain={noop} onApprove={noop} onRefuse={noop} />)
+    expect(h).toContain('Waiting for a request…')
+    expect(h).not.toContain('>Approve<')
+  })
+
+  test('a request: the site, key, want and ttl; chains, contracts, permissions, durations, Approve and Refuse', () => {
+    const h = form()
+    for (const t of [SITE, '0xcccc…cccc', 'OpenKeyValueStore', '1 hour', '>Ledger<', '>Notes<', 'kv', '0xdddd…dddd', 'Deploy a new Open key–value store',
+      'Read', 'Write', 'chain-write', '1 day', '7 days', '30 days', '>Approve<', '>Refuse<']) expect(h).toContain(t)
+    expect(h.match(/type="checkbox" checked=""/g)?.length).toBe(3) // read, write and chain-write start on
+    expect(h).toMatch(/type="radio" name="contract" checked=""[^>]*\/>kv/)
+    expect(h).toMatch(/type="radio" name="duration" checked=""[^>]*\/>1 hour/)
+    expect(h).not.toMatch(/<button[^>]*disabled[^>]*>Approve</)
+    expect(h).not.toContain('already a member')
+  })
+
+  test('no match: deploy is the choice; no market entry either: nothing to approve', () => {
+    expect(form({ loaded: loaded({ options: [] }) })).toMatch(/name="contract" checked=""[^>]*\/>Deploy a new Open key–value store/)
+    const none = form({ loaded: loaded({ options: [] }), deployName: undefined })
+    expect(none).toContain('No contract on this chain matches OpenKeyValueStore.')
+    expect(none).toMatch(/<button[^>]*disabled[^>]*>Approve</)
+    expect(form({ loaded: loaded({ options: [] }) })).not.toContain('kv<')
+  })
+
+  test('no chain with identity; still reading', () => {
+    expect(form({ chains: [], chain: undefined, loaded: undefined })).toContain('None of your chains has identity set up.')
+    expect(form({ chains: undefined, chain: undefined, loaded: undefined })).toContain('Reading your chains…')
+    expect(form({ loaded: undefined })).toContain('Reading contracts…')
+  })
+
+  test('the key is already a member: a warning', () => {
+    expect(form({ loaded: loaded({ member: true }) })).toContain('This key is already a member of this chain')
+  })
+
+  test('a failed approve shows its reason inline', () => {
+    const h = form({ error: 'key belongs to another site' })
+    expect(h).toMatch(/role="alert"[^>]*>key belongs to another site</)
+    expect(form({ busy: true })).toMatch(/<button[^>]*disabled[^>]*>Refuse</)
+  })
+})
