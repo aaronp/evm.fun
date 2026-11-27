@@ -14,7 +14,7 @@ import KV from './fixtures/OpenKeyValueStore.json'
 import v2 from './ChainAccess.v2.json'
 
 const acct = (n: string) => privateKeyToAccount(keccak256(toBytes(n)))
-const A = acct('ses-admin'), S = acct('ses-key'), S2 = acct('ses-key-nowrite'), S3 = acct('ses-key-revoked'), W = acct('ses-writer')
+const X = acct('ses-stranger'), A = acct('ses-admin'), S = acct('ses-key'), S2 = acct('ses-key-nowrite'), S3 = acct('ses-key-revoked'), W = acct('ses-writer')
 const lc = (a: string) => a.toLowerCase()
 const kvAbi = KV.abi as Abi
 const txBase = { type: 'eip1559', maxFeePerGas: 0n, maxPriorityFeePerGas: 0n, chainId: 31337, gas: 5_000_000n } as const
@@ -70,7 +70,7 @@ const refused = (reason: string) => ({ result: 'refused', code: 'invalid', reaso
 
 describe('sessions on', () => {
   const c = chain('ses')
-  let access: Address, ses: Address, T1: Address, T2: Address, T3: Address, expiry: number
+  let access: Address, ses: Address, T1: Address, T2: Address, T3: Address, expiry: number, revertedTx: Hex
   const approve = (key: LocalAccount, chainWrite: boolean, grants: { target: Address; read: boolean; write: boolean }[], exp = expiry) =>
     c.asA(ses, c.fn(Session.abi, 'approve', [key.address, siteHash('http://localhost:5180', key.address), BigInt(exp), chainWrite, grants]))
 
@@ -89,6 +89,19 @@ describe('sessions on', () => {
     await approve(S, true, grants)
     await approve(S2, false, grants)
     await approve(S3, true, grants)
+    // a mined tx that reverted with a reason, on a target no session is granted
+    revertedTx = await c.sign(A, ses, c.fn(Session.abi, 'revoke', [X.address]))
+    expect(await c.submit(A, [revertedTx])).toMatchObject([{ result: 'mined', reverted: 'no such session' }])
+  })
+
+  test("a stranger's resend of a mined, reverted tx is refused: no block, no revert reason", async () => {
+    expect(await c.submit(X, [revertedTx])).toEqual([{ hash: keccak256(revertedTx), ...refused(`${lc(X.address)} can't write to ${lc(ses)} on this chain`) }] as never)
+  })
+
+  test('a session tx carrying a 7702 authorization is refused', async () => {
+    const authorization = await S.signAuthorization({ contractAddress: T1, chainId: 31337, nonce: (await c.host.service!.nonceOf(S.address)) + 1 })
+    const t = await S.signTransaction({ ...txBase, type: 'eip7702', nonce: await c.host.service!.nonceOf(S.address), to: T1, data: set('z', '1'), authorizationList: [authorization] })
+    expect(await c.submit(S, [t])).toMatchObject([refused(`${lc(S.address)} can't send authorizations on this chain`)])
   })
 
   test('a session key writes to a granted target', async () => {
@@ -153,6 +166,8 @@ describe('sessions on', () => {
     setSystemTime(new Date((expiry + 1) * 1000))
     expect(await c.submit(S, [await c.sign(S, T1, set('e', '6'))])).toMatchObject([refused(`${lc(S.address)} can't write to ${lc(T1)} on this chain`)])
     expect((await c.call(S, T1, get('k'))).status).toBe(403)
+    // an expired key's resend of a mined, reverted tx: refused, no revert reason
+    expect(await c.submit(S, [revertedTx])).toEqual([{ hash: keccak256(revertedTx), ...refused(`${lc(S.address)} can't write to ${lc(ses)} on this chain`) }] as never)
     expect(c.host.service!.head().number).toBe(head)
   })
 })

@@ -198,10 +198,14 @@ export class ChainService {
     // a refused tx is refused alone, the rest of the batch goes on
     const refusals = new Map<Hex, string>()
     if (!writer) {
+      // every tx, fresh or already mined: a resend must not tell a non-writer its block or its revert reason
       const grants = new Map<string, Promise<boolean | null>>() // one canCall per target per request
-      for (const t of fresh) {
-        let to: Address | undefined
-        try { to = parseTransaction(t).to ?? undefined } catch (e) { refusals.set(keccak256(t), `bad tx: ${msg(e)}`); continue }
+      for (const t of txs) {
+        let tx: ReturnType<typeof parseTransaction>
+        try { tx = parseTransaction(t) } catch (e) { refusals.set(keccak256(t), `bad tx: ${msg(e)}`); continue }
+        // 7702 authorizations set code and nonces on other accounts: outside any grant (as claim and redeem refuse them)
+        if ('authorizationList' in tx) { refusals.set(keccak256(t), `${a} can't send authorizations on this chain`); continue }
+        const to = tx.to ?? undefined
         // a creation is refused before any Session is asked: a session never deploys
         if (!to) { refusals.set(keccak256(t), `${a} can't deploy contracts on this chain`); continue }
         const k = to.toLowerCase()
@@ -226,7 +230,8 @@ export class ChainService {
       head: summary(this.node.head()),
       // looked up after the block, so a tx sent twice in one request answers mined for both copies
       results: await Promise.all(hashes.map(async (hash, i): Promise<TxResult> => {
-        const block = this.store.blockOf(hash)
+        // refusals first: a non-writer's refused resend of a mined tx stays refused (a writer's refusals are never mined txs)
+        const block = refusals.has(hash) ? undefined : this.store.blockOf(hash)
         if (block !== undefined) return status(hash, block) === 0 ? { hash, result: 'mined', block, reverted: await this.#whyReverted(txs[i]!) } : { hash, result: 'mined', block }
         // classed on the leading clause, as webevm and #admit word it; a decode error may mention "nonce" too
         const reason = errors.get(hash) ?? 'not in the mined block'
