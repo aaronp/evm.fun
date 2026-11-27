@@ -12,6 +12,9 @@ import AliasesJson from './artifacts/Aliases.json'
 import AllowListJson from './artifacts/AllowList.json'
 import OnboardingJson from './artifacts/Onboarding.json'
 import HttpApiJson from './artifacts/HttpApi.json'
+import KeyGroupJson from './artifacts/KeyGroup.json'
+import ProfileJson from './artifacts/Profile.json'
+import SessionJson from './artifacts/Session.json'
 
 export type Contract = {abi: Abi; bytecode: Hex}
 export const MintableToken = MintableTokenJson as Contract
@@ -27,3 +30,6 @@ export const Aliases = AliasesJson as Contract
 export const AllowList = AllowListJson as Contract
 export const Onboarding = OnboardingJson as Contract
 export const HttpApi = HttpApiJson as Contract
+export const KeyGroup = KeyGroupJson as Contract
+export const Profile = ProfileJson as Contract
+export const Session = SessionJson as Contract
