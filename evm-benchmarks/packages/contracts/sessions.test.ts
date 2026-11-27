@@ -124,3 +124,11 @@ test('Session: approve, allows, re-approve, revoke', () => setup(async ({send, r
   const all = await read(session, Session.abi, 'all')
   expect(all.map((x: any) => x.key)).toEqual([C.address])
 }), 60_000)
+
+test('KeyGroup: allows is isMember; members lists the key addresses', () => setup(async ({send, read, kg}) => {
+  expect(await read(kg, KeyGroup.abi, 'allows', [A.address, '0x' + '00'.repeat(16), zero])).toBe(true)
+  expect(await read(kg, KeyGroup.abi, 'allows', [B.address, '0x' + '00'.repeat(16), zero])).toBe(false)
+  expect(await read(kg, KeyGroup.abi, 'members')).toEqual([A.address])
+  await send(A, kg, KeyGroup.abi, 'add', [B.address, 'secp256k1', 'phone', ''])
+  expect(await read(kg, KeyGroup.abi, 'members')).toEqual([A.address, B.address])
+}), 60_000)

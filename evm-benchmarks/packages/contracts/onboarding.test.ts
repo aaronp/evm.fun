@@ -2,7 +2,7 @@ import {expect, test} from 'bun:test'
 import {createNode} from 'webevm'
 import {createPublicClient, createWalletClient, custom, decodeErrorResult, encodeDeployData, getAddress, keccak256, pad, toHex, type Address} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {AllowList, Onboarding} from './index.ts'
+import {AllowList, KeyGroup, Onboarding} from './index.ts'
 
 const admin = privateKeyToAccount(`0x${'11'.repeat(32)}`)
 const joiner = privateKeyToAccount(`0x${'22'.repeat(32)}`)
@@ -60,7 +60,7 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>, blockEnv: {time
     blockEnv.timestamp += s
     await pub.waitForTransactionReceipt({hash: await wallet(admin).sendTransaction({to: admin.address, chain: null} as any)})
   }
-  return {pub, list, onb, al, ob, alWhy, obWhy, alRead, obRead, blockEnv, now, advance}
+  return {pub, deploy, send, reasonOf, list, onb, al, ob, alWhy, obWhy, alRead, obRead, blockEnv, now, advance}
 }
 
 const code = 'LETSUEIN'
@@ -204,4 +204,11 @@ test('codes() and grants() list status (usesLeft, revoked, grant chainIds)', () 
     [outsider.address, chainB, issuedAt + 10n],
   ])
   expect(await obRead('grants', [h2])).toEqual([])
+}), 60_000)
+
+test('Onboarding with a KeyGroup as issuers: a member issues, a non-member reverts "issuers only"', () => setup(async ({deploy, send, reasonOf, now}) => {
+  const kg = await deploy(KeyGroup as any, [admin.address, 'secp256k1', 'me', ''])
+  const onb = await deploy(Onboarding, [kg])
+  expect((await send(admin, onb, Onboarding.abi, 'issue', [hash, 'sue', now() + 3600n, 1])).status).toBe('success')
+  expect(await reasonOf(joiner, onb, Onboarding.abi, 'issue', [keccak256(toHex('OTHER')), 'x', now() + 3600n, 1])).toBe('issuers only')
 }), 60_000)
