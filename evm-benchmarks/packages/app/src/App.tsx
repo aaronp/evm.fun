@@ -19,6 +19,7 @@ import { ContactDetail } from './contacts/ContactDetail'
 import { ContactsList } from './contacts/ContactsList'
 import { GroupDetail } from './contacts/GroupDetail'
 import { ChainKeysCard } from './identity/IdentityCard'
+import { stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
 import { NewGroupModal } from './contacts/NewGroupModal'
 import { accessOf, grantRef } from './contacts/access'
@@ -127,7 +128,14 @@ export function App() {
   useEffect(() => { if (ws && cloudId && cloudId !== 'root' && accessRead) loadIdentity(ws, cloudId) }, [ws, cloudId, accessRead])
   const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
   // set up identity, add or remove a key, revoke a session: then re-read it all (rejects with the message to show)
-  const identityChange = (id: string) => async (fn: (w: Workspace) => Promise<unknown>) => { const w = ws!; await fn(w); loadIdentity(w, id) }
+  // (only while that chain and key are still selected: a slow write mustn't reset the newly selected chain's identity)
+  const selectedNow = useRef<{ id?: string; ws?: Workspace }>({})
+  selectedNow.current = { id: chain?.id, ws }
+  const identityChange = (id: string) => async (fn: (w: Workspace) => Promise<unknown>) => {
+    const w = ws!
+    await fn(w)
+    if (stillSelected({ id, ws: w }, selectedNow.current)) loadIdentity(w, id)
+  }
   // every access view read so far, per Workspace (key), for the Has access to cards (Contacts never reads one itself)
   // a read or grant that finishes after a key switch (w is no longer ws) is dropped, so it can't clear or pollute the new key's views
   const [seen, setSeen] = useState<{ ws: Workspace; views: Map<string, AccessView> }>()

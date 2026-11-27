@@ -5,7 +5,7 @@ import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
 import { ChainKeysCard, IdentityCard } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
-import { approvedSites, rememberSite, siteFor } from '../src/identity/view'
+import { approvedSites, rememberSite, siteFor, stillSelected } from '../src/identity/view'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
@@ -92,6 +92,16 @@ describe('sessions card', () => {
     m.set('evmb-app-sites', '{bad')
     expect(approvedSites()).toEqual([])
     delete g.localStorage
+  })
+})
+
+describe('a write\'s reload', () => {
+  test('applies only while the same chain and key are selected', () => {
+    const a = {}, b = {}
+    expect(stillSelected({ id: 'x', ws: a }, { id: 'x', ws: a })).toBe(true)
+    expect(stillSelected({ id: 'x', ws: a }, { id: 'y', ws: a })).toBe(false)
+    expect(stillSelected({ id: 'x', ws: a }, { id: 'x', ws: b })).toBe(false)
+    expect(stillSelected({ id: 'x', ws: a }, {})).toBe(false)
   })
 })
 

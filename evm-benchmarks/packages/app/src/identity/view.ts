@@ -28,3 +28,6 @@ export const expiryLabel = (expiry: number, now: number) =>
 /** A grant as shown: the contract's name (else its short address) and what it may do. */
 export const grantLabel = (g: SessionView['grants'][number], short: (a: string) => string) =>
   `${g.name ?? short(g.target)} (${[g.read && 'read', g.write && 'write'].filter(Boolean).join(', ') || 'none'})`
+
+/** Whether a write's reload (for chain `write.id`, by Workspace `write.ws`) still applies: that chain and key are still the selected ones. */
+export const stillSelected = <W>(write: { id: string; ws: W }, now: { id?: string; ws?: W }) => write.id === now.id && write.ws === now.ws
