@@ -92,12 +92,15 @@ describe('ensureRootIdentity', () => {
     expect(Array.isArray(await w.as(B).codes())).toBe(true)
     mined(await send(B, me, encodeFunctionData({ abi: KeyGroup.abi, functionName: 'isMember', args: [B.address] })))
     mined(await send(B, undefined, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [B.address, 'secp256k1', 'x', ''] } as never)))
+    // B, a key of me, registers an alias on root (Aliases asks ChainAccess.isAdmin)
+    mined(await send(B, w.svc().aliases, encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: ['b-alias', me, '', '', '0x0000000000000000000000000000000000000000'] })))
   })
 
   test('GET nodes as B: admin is me, the admin members are exactly [B]', async () => {
     const v = await w.as(B).nodes('root')
     expect(lc(v.admin)).toBe(lc(me))
     expect(v.members.filter((m) => m.role === 'admin').map((m) => m.address)).toEqual([getAddress(B.address)])
+    expect(v.members.find((m) => m.role === 'admin')!.deploy).toBe(true)
     expect(v.members.some((m) => lc(m.address) === lc(me))).toBe(false)
   })
 })

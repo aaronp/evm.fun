@@ -220,3 +220,22 @@ test('a non-KeyGroup admin: isAdmin false, admins is [admin], no revert', () => 
   expect(await read('canWrite', [joiner.address])).toBe(false)
   expect(await read('admins')).toEqual([getAddress(aliases)])
 }), 60_000)
+
+test('Aliases on a KeyGroup-admin ChainAccess: a member registers and removes, a non-member gets admin only', () => setup(async ({send, acc, deploy, pub, aliases, access}) => {
+  const kg = await deploy(KeyGroup, [admin.address, 'secp256k1', 'laptop', ''])
+  await acc(admin, 'setAdmin', [kg])
+  const args = ['demo', access, 'recipe', '{}', '0x0000000000000000000000000000000000000000']
+  expect((await send(admin, aliases, Aliases.abi, 'register', args)).status).toBe('success')
+  expect((await send(joiner, aliases, Aliases.abi, 'register', args)).status).toBe('reverted')
+  await expect(pub.simulateContract({account: joiner, address: aliases, abi: Aliases.abi, functionName: 'register', args} as any)).rejects.toThrow('admin only')
+  expect((await send(admin, aliases, Aliases.abi, 'remove', ['demo'])).status).toBe('success')
+}), 60_000)
+
+test('Aliases paired with an older ChainAccess (no isAdmin): its plain admin registers, others get admin only', () => setup(async ({send, deploy, pub}) => {
+  const v3 = (await import('../node/test/ChainAccess.v3.json')).default as {abi: any; bytecode: `0x${string}`}
+  const old = await deploy(v3, [])
+  const al = await deploy(Aliases, [old])
+  const args = ['demo', old, 'recipe', '{}', '0x0000000000000000000000000000000000000000']
+  expect((await send(admin, al, Aliases.abi, 'register', args)).status).toBe('success')
+  await expect(pub.simulateContract({account: joiner, address: al, abi: Aliases.abi, functionName: 'register', args} as any)).rejects.toThrow('admin only')
+}), 60_000)

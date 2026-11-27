@@ -428,8 +428,8 @@ export class ChainService {
         seen.add(key)
         const c = cursors.get(key)
         members.push(c
-          ? { address, role, deploy: dep.has(key), ...(c.name == null ? {} : { name: c.name as string }), block: Number(c.block), behind: Math.max(0, head.number - Number(c.block)), seenAt: Number(c.seenAt) }
-          : { address, role, deploy: dep.has(key) })
+          ? { address, role, deploy: role === 'admin' || dep.has(key), ...(c.name == null ? {} : { name: c.name as string }), block: Number(c.block), behind: Math.max(0, head.number - Number(c.block)), seenAt: Number(c.seenAt) }
+          : { address, role, deploy: role === 'admin' || dep.has(key) })
       }
     return { head, admin, readOpen, deployRole, members }
   }

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-interface IAdmin { function admin() external view returns (address); }
+interface IAdmin { function admin() external view returns (address); function isAdmin(address a) external view returns (bool); }
 
 /// View-alias registry, deployed normally with the chain's ChainAccess address.
 /// name -> { contract, recipe id, recipe params, access contract (0 = the chain's ChainAccess) }.
-/// Admin is whoever is admin of the chain's ChainAccess, so there is one admin key per chain.
+/// Admin is whoever is admin of the chain's ChainAccess (ChainAccess.isAdmin, or admin() on an older one).
 contract Aliases {
     address public immutable access;
     struct Alias { string name; address target; string recipe; string params; address access; }
@@ -17,7 +17,11 @@ contract Aliases {
     event Registered(string name, address indexed target, string recipe, address access);
     event Removed(string name);
 
-    modifier onlyAdmin() { require(msg.sender == IAdmin(access).admin(), "admin only"); _; }
+    /// ChainAccess.isAdmin (a key of a KeyGroup admin); an older ChainAccess without it: its admin() key
+    modifier onlyAdmin() { require(_isAdmin(msg.sender), "admin only"); _; }
+    function _isAdmin(address a) private view returns (bool) {
+        try IAdmin(access).isAdmin(a) returns (bool ok) { return ok; } catch { return a == IAdmin(access).admin(); }
+    }
 
     /// friendly lowercase names: [a-z0-9-], 1..32 chars; "access-controls" is built in
     function validName(string memory n) public pure returns (bool) {

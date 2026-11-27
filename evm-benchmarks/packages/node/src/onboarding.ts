@@ -35,6 +35,7 @@ export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccou
   const root = (await client.health()).root
   if (!root) throw new Error('no root chain yet')
   if (root.onboarding) return { admin: root.admin as Address, onboarding: root.onboarding }
+  // ponytail: on a root whose ChainAccess predates isAdmin (no onboarding yet), setAdmin(me) would lock the root key out; bootstrap can't reach that state today
   const [nonce, { aliases }] = [await client.nonce('root'), await client.info('root')]
   const at = (k: number) => getContractAddress({ from: rootKey.address, nonce: BigInt(nonce + k) })
   const [me, profile, sessions, onboarding] = [at(0), at(1), at(2), at(3)]
