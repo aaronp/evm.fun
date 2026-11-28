@@ -502,12 +502,17 @@ export class Workspace {
 
   /** `p`'s `act(…, sig)` from `me`, then `role`, in one submit. Inside serial(…, p.chain). */
   private async sendAct(p: PendingAction, sig: Hex, role?: { to: Address; data: Hex }): Promise<void> {
-    const client = this.client(p.purpose)
-    const nonce = await client.nonce(p.chain)
     const data = encodeFunctionData({ abi: KeyGroup.abi, functionName: 'act', args: [p.typedData.message as ActionMessage, sig] } as never)
-    const txs: Hex[] = []
-    for (const [i, x] of [{ to: p.to, data }, ...(role ? [role] : [])].entries()) txs.push(await client.account!.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: x.data, gas: 10_000_000n }))
-    mined(await client.submit(p.chain, txs))
+    await this.submitTxs(p.chain, p.purpose, [{ to: p.to, data }, ...(role ? [role] : [])])
+  }
+
+  /** `txs` from `me` to cloud chain `id` in one submit; a revert throws its reason. Inside serial(…, id). */
+  private async submitTxs(id: string, purpose: string, txs: { to: Address; data: Hex }[]): Promise<void> {
+    const client = this.client(purpose)
+    const nonce = await client.nonce(id)
+    const signed: Hex[] = []
+    for (const [i, x] of txs.entries()) signed.push(await client.account!.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: x.data, gas: 10_000_000n }))
+    mined(await client.submit(id, signed))
   }
 
   /** The node URL a site sends chain `id`'s requests to: this workspace's worker. */
@@ -544,11 +549,7 @@ export class Workspace {
     return this.serial(async () => {
       const data = calls.map((x) => encodeFunctionData({ abi: x.abi, functionName: x.fn, args: x.args } as never))
       await this.onChain(await this.record(id), async (f) => { for (const [i, x] of calls.entries()) await simulate(f, this.o.me, x.to, data[i]!, x.abi) })
-      const client = this.client(purpose)
-      const nonce = await client.nonce(id)
-      const txs: Hex[] = []
-      for (const [i, x] of calls.entries()) txs.push(await client.account!.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: data[i]!, gas: 10_000_000n }))
-      mined(await client.submit(id, txs))
+      await this.submitTxs(id, purpose, calls.map((x, i) => ({ to: x.to, data: data[i]! })))
     }, id)
   }
 
