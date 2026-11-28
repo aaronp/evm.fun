@@ -4,7 +4,7 @@ import { toAccount } from 'viem/accounts'
 import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, toHex, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
-import type { KeyStore } from '@evmb/keys'
+import { keyStoreSigner, type KeyStore, type Signer } from '@evmb/keys'
 import { Aliases, ChainAccess, HttpApi, KeyGroup, Onboarding, Profile, Session } from '@evmb/contracts'
 import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, issueTx, liveSync, mined, parseMapping, redeemTx, revokeTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
@@ -12,6 +12,7 @@ import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } fro
 import { SELF_ID, checkDeleteContact, keyAddress, parseKeyList, type Contact, type Group } from './contacts'
 import { formatRecipe, sha256Hex, validName } from './recipes'
 import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
+import { checkSignature, pendingAction, type ActionMessage, type PendingAction } from './actions'
 
 export type CodeSource = { code: string } | { vouch: true }
 type RootInfo = { onboarding: Address; access: Address }
@@ -36,6 +37,8 @@ type Options = {
   workerUrl: string; keys: KeyStore; me: Address; storage: WorkspaceStorage; wasm: NodeConfig['wasm']
   /** where followers keep their copies (keyed by chain id); none: each follower boots from the cloud */
   followerStore?: FollowerStore
+  /** who signs identity actions (default: `keys`) */
+  signer?: Signer
 }
 
 const CHAIN_ID = 31337
@@ -424,24 +427,23 @@ export class Workspace {
     return { ...v, on: true }
   }
 
-  /** Add the key `raw` (an address or 0x04 public key) to `me` as `name`, and make it a writer and deployer (admin only). */
-  async addKey(id: string, raw: string, name: string): Promise<void> {
+  /**
+   * Add the key `raw` (an address or 0x04 public key) to `me` as `name`, signed by `by` (default: my key), and make it a
+   * writer and deployer (admin only). `by` not held here: its PendingAction, nothing sent.
+   */
+  async addKey(id: string, raw: string, name: string, by?: Address): Promise<PendingAction | void> {
     const key = keyAddress(raw)
     if (!key) throw new Error('bad key')
     const { v, access } = await this.identityOf(id)
-    await this.calls(id, `Add ${name} to your keys`, [
-      { to: v.keyGroup, abi: KeyGroup.abi, fn: 'add', args: [key, 'secp256k1', name, ''] },
-      ...(await this.groupAdmin(id, v.keyGroup) ? [] : [{ to: access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] }]),
-    ])
+    return this.act(id, `Add ${name} to your keys`, by, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'add', args: [key, 'secp256k1', name, ''] },
+      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] })
   }
 
-  /** Remove `key` from `me` and take its writer (and deployer) role. */
-  async removeKey(id: string, key: Address): Promise<void> {
+  /** Remove `key` from `me`, signed by `by` (as addKey), and take its writer (and deployer) role. */
+  async removeKey(id: string, key: Address, by?: Address): Promise<PendingAction | void> {
     const { v, access } = await this.identityOf(id)
-    await this.calls(id, `Remove ${short(key)} from your keys`, [
-      { to: v.keyGroup, abi: KeyGroup.abi, fn: 'remove', args: [key] },
-      ...(await this.groupAdmin(id, v.keyGroup) ? [] : [{ to: access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] }]),
-    ])
+    return this.act(id, `Remove ${short(key)} from your keys`, by, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'remove', args: [key] },
+      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] })
   }
 
   /** Whether ChainAccess's admin is `keyGroup` (root): its members are admins by membership, so no role txs are needed. */
@@ -461,14 +463,51 @@ export class Workspace {
   }
 
   /** Approve session key `a.key` for the site `a.origin` until `a.expiry` (seconds); a revert throws its reason (`key belongs to another site`). */
-  async approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: Grant[] }): Promise<void> {
+  async approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: Grant[] }, by?: Address): Promise<PendingAction | void> {
     const { v } = await this.identityOf(id)
-    await this.calls(id, `Approve a session for ${a.origin}`, [{ to: v.sessions, abi: Session.abi, fn: 'approve', args: [a.key, siteHash(a.origin, a.key), BigInt(a.expiry), a.chainWrite, a.grants] }])
+    return this.act(id, `Approve a session for ${a.origin}`, by, { to: v.sessions, abi: Session.abi, fn: 'approve', args: [a.key, siteHash(a.origin, a.key), BigInt(a.expiry), a.chainWrite, a.grants] })
   }
 
-  async revokeSession(id: string, key: Address): Promise<void> {
+  async revokeSession(id: string, key: Address, by?: Address): Promise<PendingAction | void> {
     const { v } = await this.identityOf(id)
-    await this.calls(id, `Revoke session ${short(key)}`, [{ to: v.sessions, abi: Session.abi, fn: 'revoke', args: [key] }])
+    return this.act(id, `Revoke session ${short(key)}`, by, { to: v.sessions, abi: Session.abi, fn: 'revoke', args: [key] })
+  }
+
+  /** Submit `p` with `sig` (pasted from outside): refused here, nothing sent, unless it's `p.by`'s; a revert throws its reason (`expired`, `nonce used`). */
+  async submitSigned(p: PendingAction, sig: Hex): Promise<void> {
+    if (!await checkSignature(p, sig)) throw new Error(`That signature isn’t from ${short(p.by)}.`)
+    await this.serial(() => this.sendAct(p, sig), p.chain)
+  }
+
+  /**
+   * `x` on chain `id` as an Action signed by `by` (default `me`), simulated as `by` first so a revert throws before signing. Held
+   * here: signed and sent from `me`, with `role` (a ChainAccess call from `me`) after it in the same submit. Not held: the
+   * PendingAction (refused when there's a `role`: only a key this browser holds can sign on a chain whose admin isn't `me`).
+   */
+  private act(id: string, purpose: string, by: Address = this.o.me, x: Call, role?: Call): Promise<PendingAction | void> {
+    const signer = this.o.signer ?? keyStoreSigner(this.o.keys)
+    return this.serial(async () => {
+      const held = await signer.has(by)
+      if (!held && role) throw new Error('Sign with a key this browser holds on this chain.')
+      const encode = (c: Call) => encodeFunctionData({ abi: c.abi, functionName: c.fn, args: c.args } as never)
+      const p = await this.onChain(await this.record(id), async (f) => {
+        await simulate(f, by, x.to, encode(x), x.abi)
+        if (role) await simulate(f, this.o.me, role.to, encode(role), role.abi)
+        return pendingAction(f, id, by, purpose, x.to, x.abi, encode(x))
+      })
+      if (!held) return p
+      await this.sendAct(p, await signer.signTypedData(by, p), role && { to: role.to, data: encode(role) })
+    }, id)
+  }
+
+  /** `p`'s `act(…, sig)` from `me`, then `role`, in one submit. Inside serial(…, p.chain). */
+  private async sendAct(p: PendingAction, sig: Hex, role?: { to: Address; data: Hex }): Promise<void> {
+    const client = this.client(p.purpose)
+    const nonce = await client.nonce(p.chain)
+    const data = encodeFunctionData({ abi: KeyGroup.abi, functionName: 'act', args: [p.typedData.message as ActionMessage, sig] } as never)
+    const txs: Hex[] = []
+    for (const [i, x] of [{ to: p.to, data }, ...(role ? [role] : [])].entries()) txs.push(await client.account!.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: x.data, gas: 10_000_000n }))
+    mined(await client.submit(p.chain, txs))
   }
 
   /** The node URL a site sends chain `id`'s requests to: this workspace's worker. */

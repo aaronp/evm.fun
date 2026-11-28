@@ -75,6 +75,8 @@ describe('identity', () => {
     const a = await open(A.a.address)
     const { profile } = (await a.identity(id))!
     await expect(a.addKey(id, 'nope', 'B')).rejects.toThrow('bad key')
+    // ChainAccess's admin isn't `me` here, so only a held key signs (the role call needs `me`)
+    await expect(a.addKey(id, B.a.publicKey, 'Phone', K.a.address)).rejects.toThrow('Sign with a key this browser holds on this chain.')
     await a.addKey(id, B.a.publicKey, 'Phone')
     expect((await a.identity(id))!.keys.map((k) => [k.key, k.name])).toEqual([[A.a.address, 'Laptop'], [B.a.address, 'Phone']])
     await bWrites(id, profile)
