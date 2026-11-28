@@ -127,14 +127,16 @@ export function App() {
   const accessRead = shared?.view !== undefined
   useEffect(() => { if (ws && cloudId && accessRead) loadIdentity(ws, cloudId) }, [ws, cloudId, accessRead])
   const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
-  // set up identity, add or remove a key, revoke a session: then re-read it all (rejects with the message to show)
+  // set up identity, add or remove a key, revoke a session: then re-read it all (rejects with the message to show); one
+  // that needs a signature (resolves to its PendingAction) sent nothing, so there's nothing to re-read
   // (only while that chain and key are still selected: a slow write mustn't reset the newly selected chain's identity)
   const selectedNow = useRef<{ id?: string; ws?: Workspace }>({})
   selectedNow.current = { id: chain?.id, ws }
-  const identityChange = (id: string) => async (fn: (w: Workspace) => Promise<unknown>) => {
+  const identityChange = (id: string) => async <T,>(fn: (w: Workspace) => Promise<T>): Promise<T> => {
     const w = ws!
-    await fn(w)
-    if (stillSelected({ id, ws: w }, selectedNow.current)) loadIdentity(w, id)
+    const r = await fn(w)
+    if (!r && stillSelected({ id, ws: w }, selectedNow.current)) loadIdentity(w, id)
+    return r
   }
   // after removing this device's own key: re-read the chain's access, so its page shows the (now refused) read, not a stale view
   // whether the chain's ChainAccess admin is its `me` KeyGroup (undefined until both are read)
@@ -318,10 +320,16 @@ export function App() {
               onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)}
               chainKeys={chain && offersChainKeys(chain.status, inCloud) && (
                 <ChainKeysCard key={chain.id} chain={chain.name} local={chain.status === 'local'} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
-                  groupAdmin={groupAdmin(chain.id)}
+                  groupAdmin={groupAdmin(chain.id)} held={s.held}
                   onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
-                  onAdd={(raw, name) => identityChange(chain.id)((w) => w.addKey(chain.id, raw, name))}
-                  onRemove={(key) => identityChange(chain.id)((w) => w.removeKey(chain.id, key)).then(() => (key.toLowerCase() === s.me?.toLowerCase() ? rereadAccess(ws!, chain.id) : undefined))} />)} />
+                  onAdd={(raw, name, by) => identityChange(chain.id)((w) => w.addKey(chain.id, raw, name, by))}
+                  onRemove={async (key, by) => {
+                    const r = await identityChange(chain.id)((w) => w.removeKey(chain.id, key, by))
+                    if (!r && key.toLowerCase() === s.me?.toLowerCase()) await rereadAccess(ws!, chain.id)
+                    return r
+                  }}
+                  // a signed action may have removed this device's own key: re-read access too
+                  onSubmitSigned={(pa, sig) => identityChange(chain.id)((w) => w.submitSigned(pa, sig)).then(() => rereadAccess(ws!, chain.id))} />)} />
           : pickedGroup
           ? <GroupDetail key={pickedGroup.id} group={pickedGroup} contacts={people.contacts} groups={people.groups} held={s.held} access={accessOf({ kind: 'group', id: pickedGroup.id }, views, people.contacts, people.groups, s.held)}
               onSave={(g) => reload(() => ws!.saveGroup(g))} onDelete={() => reload(() => ws!.removeGroup(pickedGroup.id)).then(() => removed(pickedGroup.name))} onOpenChain={pick} />
@@ -332,7 +340,8 @@ export function App() {
               access={shared?.view} onAccess={changeAccessOf(chain.id)}
               contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)}
               identity={identOf(chain.id)} onSetupIdentity={(name) => identityChange(chain.id)((w) => w.setupIdentity(chain.id, name))}
-              onRevokeSession={(key) => identityChange(chain.id)((w) => w.revokeSession(chain.id, key))} />
+              onRevokeSession={(key, by) => identityChange(chain.id)((w) => w.revokeSession(chain.id, key, by))}
+              groupAdmin={groupAdmin(chain.id)} onSubmitSigned={(pa, sig) => identityChange(chain.id)((w) => w.submitSigned(pa, sig))} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
         {section === 'contracts' && (shown?.kind === 'deploy'
           ? <DeployPage key={chain!.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} market={market} onMarketUrl={market.setUrl}

@@ -74,19 +74,19 @@ describe('identity card', () => {
 
 describe('sessions card', () => {
   test('No sessions yet', () => {
-    expect(html(<SessionsCard sessions={[]} sites={[]} now={NOW} canRevoke onRevoke={done} />)).toContain('No sessions yet')
+    expect(html(<SessionsCard sessions={[]} sites={[]} now={NOW} signers={[{ key: ME, name: 'Laptop', held: true }]} onRevoke={done} />)).toContain('No sessions yet')
   })
 
   test('a row: the site from siteFor (else unknown site), the short key, grants by name, expiry or expired, Revoke', () => {
-    const h = html(<SessionsCard sessions={[session()]} sites={['http://other:1', 'http://localhost:5180']} now={NOW} canRevoke onRevoke={done} />)
+    const h = html(<SessionsCard sessions={[session()]} sites={['http://other:1', 'http://localhost:5180']} now={NOW} signers={[{ key: ME, name: 'Laptop', held: true }]} onRevoke={done} />)
     for (const t of ['http://localhost:5180', '0xcccc…cccc', 'notes (read, write)', 'until ', '>Revoke<']) expect(h).toContain(t)
     expect(h).not.toContain('expired')
-    const old = html(<SessionsCard sessions={[session({ expiry: NOW / 1000 - 1, grants: [{ target: KV, read: true, write: false }] })]} sites={[]} now={NOW} canRevoke onRevoke={done} />)
+    const old = html(<SessionsCard sessions={[session({ expiry: NOW / 1000 - 1, grants: [{ target: KV, read: true, write: false }] })]} sites={[]} now={NOW} signers={[{ key: ME, name: 'Laptop', held: true }]} onRevoke={done} />)
     for (const t of ['unknown site', 'expired', '0xdddd…dddd (read)']) expect(old).toContain(t)
-    const revoked = html(<SessionsCard sessions={[session({ revoked: true })]} sites={[]} now={NOW} canRevoke onRevoke={done} />)
+    const revoked = html(<SessionsCard sessions={[session({ revoked: true })]} sites={[]} now={NOW} signers={[{ key: ME, name: 'Laptop', held: true }]} onRevoke={done} />)
     expect(revoked).toContain('Revoked')
     expect(revoked).not.toContain('>Revoke<')
-    expect(html(<SessionsCard sessions={[session()]} sites={[]} now={NOW} canRevoke={false} onRevoke={done} />)).not.toContain('>Revoke<')
+    expect(html(<SessionsCard sessions={[session()]} sites={[]} now={NOW} signers={[]} onRevoke={done} />)).not.toContain('>Revoke<')
   })
 
   test('siteFor matches on siteHash; sites need storage and survive its absence', () => {

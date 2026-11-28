@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import type { Address } from 'viem'
-import { OLD_CHAIN, type IdentityView } from '@evmb/workspace'
+import type { Address, Hex } from 'viem'
+import { OLD_CHAIN, type IdentityView, type PendingAction } from '@evmb/workspace'
 import { plural } from '../chains/view'
 import { Modal } from '../shell/Modal'
 import { cancelled, text } from '../state'
 import { C, FONT, R, S, short } from '../theme'
+import { SignWith, signers, useSign } from './SignDialog'
 
 export const card = { display: 'flex', flexDirection: 'column', gap: 16, padding: 24, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const
 export const h3 = (t: string) => <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{t}</h3>
@@ -70,17 +71,20 @@ export const loseAccess = (chain: string) => `This device will lose access to ${
 /** Removing this device's own key: the confirm's text, and what confirming does. */
 export const stopsApproving = (chain: string) => `This device's key will stop approving sessions on ${chain}. Remove it?`
 /** `groupAdmin`: the chain's admin is the `me` group, so removing the key loses chain access; unknown (undefined) warns as if it is. */
-export const ownKeyConfirm = (chain: string, me: Address, onRemove: (key: Address) => Promise<void>, groupAdmin?: boolean) =>
+export const ownKeyConfirm = (chain: string, me: Address, onRemove: (key: Address) => Promise<unknown>, groupAdmin?: boolean) =>
   ({ intro: groupAdmin === false ? stopsApproving(chain) : loseAccess(chain), onConfirm: () => onRemove(me) })
 
 /**
  * The You page's keys on chain `chain` (its `me` KeyGroup): `identity` undefined until read (`onLoad` reads it, which
  * may ask for the passphrase), null when not set up. One of the keys can Add key and Remove; Remove of this device's
  * own key asks first, and the last key can't be removed. `onAdd`/`onRemove` reject with the message to show.
+ * They're signed by the key chosen under Sign with (`signers`: keys this browser holds, `held`, and the others when
+ * `groupAdmin`); one this browser doesn't hold resolves to a PendingAction, which opens the sign dialog, sent with `onSubmitSigned`.
  */
 export function ChainKeysCard(p: {
   chain: string; local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; me?: Address; groupAdmin?: boolean; onLoad?(): void
-  onAdd(raw: string, name: string): Promise<void>; onRemove(key: Address): Promise<void>
+  held?: Address[]; onAdd(raw: string, name: string, by?: Address): Promise<PendingAction | void>; onRemove(key: Address, by?: Address): Promise<PendingAction | void>
+  onSubmitSigned?(p: PendingAction, sig: Hex): Promise<void>
 }) {
   const [name, setName] = useState('')
   const [raw, setRaw] = useState('')
@@ -88,10 +92,14 @@ export function ChainKeysCard(p: {
   const { busy, error, setError, run } = useRun()
   const keys = (p.identity !== 'unsupported' && p.identity?.keys) || []
   const mine = (a: string) => a.toLowerCase() === p.me?.toLowerCase()
-  const member = keys.some((k) => mine(k.key))
+  const [chosen, setChosen] = useState<Address>()
+  const { sign, dialog } = useSign(p.onSubmitSigned)
+  const options = signers(keys, p.held ?? [], p.me, p.groupAdmin && !!p.onSubmitSigned)
+  const by = (options.find((o) => o.key === chosen) ?? options[0])?.key
+  const member = options.length > 0
   const canAdd = !busy && name.trim() !== '' && raw.trim() !== ''
-  const remove = (key: Address) => run(() => p.onRemove(key), () => setConfirm(false))
-  const add = () => run(() => p.onAdd(raw.trim(), name.trim()).catch((e) => { throw new Error(text(e) === 'bad key' ? 'That isn’t an address or public key.' : text(e)) }), () => { setName(''); setRaw('') })
+  const remove = (key: Address) => sign(p.onRemove(key, by))
+  const add = () => run(() => sign(p.onAdd(raw.trim(), name.trim(), by).catch((e) => { throw new Error(text(e) === 'bad key' ? 'That isn’t an address or public key.' : text(e)) }), () => { setName(''); setRaw('') }))
   return (
     <section aria-label={`Your keys on ${p.chain}`} style={{ ...card, padding: 20, gap: 12 }}>
       <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Your keys on {p.chain}</h3>
@@ -102,6 +110,7 @@ export function ChainKeysCard(p: {
         : p.identity === 'unsupported' ? muted(OLD_CHAIN)
         : <>
             {muted('These keys can approve sessions for sites on this chain.')}
+            <SignWith options={options} value={by} disabled={busy} onChange={setChosen} />
             <div style={rows}>
               {keys.map((k, i) => (
                 <div key={k.key} style={row(i)}>
@@ -110,7 +119,7 @@ export function ChainKeysCard(p: {
                     <span title={k.key} style={{ fontFamily: FONT.mono, fontSize: 12, color: C.muted }}>{short(k.key)}</span>
                   </span>
                   {mine(k.key) && <span style={chip}>This device</span>}
-                  {member && <button type="button" disabled={busy || keys.length === 1} onClick={() => (mine(k.key) ? setConfirm(true) : remove(k.key))}
+                  {member && <button type="button" disabled={busy || keys.length === 1} onClick={() => (mine(k.key) ? setConfirm(true) : run(() => remove(k.key)))}
                     title={keys.length === 1 ? 'A chain keeps at least one key.' : undefined} aria-label={`Remove ${k.name}`} className="hov" style={small(!busy && keys.length > 1)}>Remove</button>}
                 </div>
               ))}
@@ -128,8 +137,9 @@ export function ChainKeysCard(p: {
       {alert(error)}
       {confirm && p.me && (
         <Modal title="Remove this device’s key?" intro={ownKeyConfirm(p.chain, p.me, p.onRemove, p.groupAdmin).intro}
-          cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, p.onRemove, p.groupAdmin).onConfirm, () => setConfirm(false))} onClose={() => setConfirm(false)} />
+          cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, remove, p.groupAdmin).onConfirm, () => setConfirm(false))} onClose={() => setConfirm(false)} />
       )}
+      {dialog}
     </section>
   )
 }

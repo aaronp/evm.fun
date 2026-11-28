@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server'
 import type { Abi } from 'viem'
 import { abiHash, type ContractView, type SessionRequest } from '@evmb/workspace'
 import { ApproveForm, type Loaded } from '../src/identity/ApprovePage'
-import { approve, candidates, durations, receive, refusal, reply, ttlLabel, type Inbox } from '../src/identity/approve'
+import { NOT_HELD, approve, candidates, durations, receive, refusal, reply, ttlLabel, type Inbox } from '../src/identity/approve'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
@@ -97,6 +97,15 @@ describe('approve', () => {
     await approve(got(), { ...choice, contract: async () => { throw new Error('compile failed') } }, { approveSession: async () => { approved = true }, remember: noop, post: (r) => void posts.push(r), now: () => 0 }).catch(noop)
     expect(approved).toBe(false)
     expect(posts).toEqual([])
+  })
+
+  test('a key this browser doesn’t hold (a PendingAction back, nothing sent): refused, not dropped; nothing posted', async () => {
+    const posts: unknown[] = [], sites: string[] = []
+    const run = approve(got(), choice, { approveSession: async () => ({ purpose: 'Approve' }), remember: (o) => void sites.push(o), post: (r) => void posts.push(r), now: () => 0 })
+    await expect(run).rejects.toThrow('This browser doesn’t hold a key in this chain’s identity.')
+    expect(NOT_HELD).toBe('This browser doesn’t hold a key in this chain’s identity.')
+    expect(posts).toEqual([])
+    expect(sites).toEqual([])
   })
 })
 

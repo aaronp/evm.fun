@@ -62,9 +62,12 @@ export function refusal(box: Inbox, reason: string): Post<SessionRefused> {
   return { message: { type: 'evmb:session-refused', v: 1, id, reason }, targetOrigin }
 }
 
+export const NOT_HELD = 'This browser doesn’t hold a key in this chain’s identity.'
+
 export type Choice = { chain: string; node: string; contract(): Promise<Address>; read: boolean; write: boolean; chainWrite: boolean; seconds: number }
 type Deps = {
-  approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: { target: Address; read: boolean; write: boolean }[] }): Promise<void>
+  /** resolves to a PendingAction when this browser doesn't hold the approving key (nothing sent) */
+  approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: { target: Address; read: boolean; write: boolean }[] }): Promise<unknown>
   remember(origin: string): void
   post(r: Post<SessionReply>): void
   /** unix ms */
@@ -77,7 +80,7 @@ export async function approve(box: Inbox, c: Choice, d: Deps): Promise<void> {
   if (!request || !origin) throw new Error('no request')
   const contract = await c.contract()
   const expiry = Math.floor(d.now() / 1000) + c.seconds
-  await d.approveSession(c.chain, { key: request.key, origin, expiry, chainWrite: c.chainWrite, grants: [{ target: contract, read: c.read, write: c.write }] })
+  if (await d.approveSession(c.chain, { key: request.key, origin, expiry, chainWrite: c.chainWrite, grants: [{ target: contract, read: c.read, write: c.write }] })) throw new Error(NOT_HELD)
   d.remember(origin)
   d.post(reply(box, { node: c.node, chain: c.chain, contract, expiry, chainWrite: c.chainWrite }))
 }
