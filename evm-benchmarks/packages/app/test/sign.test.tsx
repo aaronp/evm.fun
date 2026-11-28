@@ -5,7 +5,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import type { IdentityView, PendingAction, SessionView } from '@evmb/workspace'
 import { ChainKeysCard } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
-import { SignDialog, bunScript, castScript, settle, sigError, signers, submitPasted } from '../src/identity/SignDialog'
+import { SignDialog, bunScript, castScript, isPending, settle, sigError, signers, submitPasted } from '../src/identity/SignDialog'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '')
 const esc = (s: string) => renderToString(<pre>{s}</pre>).slice(5, -6)
@@ -69,6 +69,13 @@ describe('Sign with', () => {
 })
 
 describe('an action that needs a signature', () => {
+  test('isPending: a PendingAction is; an IdentityView (Set up identity’s result), undefined or null isn’t', () => {
+    expect(isPending(pending)).toBe(true)
+    expect(isPending(ident([ME]))).toBe(false)
+    expect(isPending(undefined)).toBe(false)
+    expect(isPending(null)).toBe(false)
+  })
+
   test('a PendingAction opens the dialog; a held key’s (nothing returned) just finishes, as today', async () => {
     const opened: PendingAction[] = []
     let finished = 0

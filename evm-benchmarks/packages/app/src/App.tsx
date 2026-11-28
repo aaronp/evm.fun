@@ -19,6 +19,7 @@ import { ContactDetail } from './contacts/ContactDetail'
 import { ContactsList } from './contacts/ContactsList'
 import { GroupDetail } from './contacts/GroupDetail'
 import { ChainKeysCard } from './identity/IdentityCard'
+import { isPending } from './identity/SignDialog'
 import { offersChainKeys, stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
 import { NewGroupModal } from './contacts/NewGroupModal'
@@ -135,7 +136,7 @@ export function App() {
   const identityChange = (id: string) => async <T,>(fn: (w: Workspace) => Promise<T>): Promise<T> => {
     const w = ws!
     const r = await fn(w)
-    if (!r && stillSelected({ id, ws: w }, selectedNow.current)) loadIdentity(w, id)
+    if (!isPending(r) && stillSelected({ id, ws: w }, selectedNow.current)) loadIdentity(w, id)
     return r
   }
   // after removing this device's own key: re-read the chain's access, so its page shows the (now refused) read, not a stale view
@@ -325,7 +326,7 @@ export function App() {
                   onAdd={(raw, name, by) => identityChange(chain.id)((w) => w.addKey(chain.id, raw, name, by))}
                   onRemove={async (key, by) => {
                     const r = await identityChange(chain.id)((w) => w.removeKey(chain.id, key, by))
-                    if (!r && key.toLowerCase() === s.me?.toLowerCase()) await rereadAccess(ws!, chain.id)
+                    if (!isPending(r) && key.toLowerCase() === s.me?.toLowerCase()) await rereadAccess(ws!, chain.id)
                     return r
                   }}
                   // a signed action may have removed this device's own key: re-read access too

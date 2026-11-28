@@ -42,10 +42,13 @@ export function SignWith(p: { options: Signer<{ key: Address; name?: string }>[]
   )
 }
 
+/** Whether an action's result `r` is a PendingAction (nothing was sent), not void or another result (e.g. an IdentityView). */
+export const isPending = (r: unknown): r is PendingAction => typeof r === 'object' && r !== null && 'typedData' in r && 'json' in r
+
 /** `r`'s PendingAction goes to `open`; nothing to sign (a held key sent it): `done`. */
 export async function settle(r: Promise<PendingAction | void>, open: (p: PendingAction) => void, done = () => {}) {
   const p = await r
-  if (p) open(p)
+  if (isPending(p)) open(p)
   else done()
 }
 
