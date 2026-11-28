@@ -1,0 +1,82 @@
+# mychain.dev in the big picture: wallets, chains, apps
+
+Date: 2026-11-28 · Status: draft · Related: [`identity.md`](identity.md), ADRs in [`adr/decisions.md`](adr/decisions.md)
+
+## The three layers
+
+```
+ (c) apps            eyam.fun, welive.here (as an app), mychain.dev's own app
+        │  imports the mychain.dev client library; holds session keys
+        ▼
+ (b) mychain.dev     chains + contracts. Knows public keys and metadata, checks signatures. Never holds a user's key.
+        ▲
+        │  Signer seam: keys() / sign(publicKey, bytes, purpose)
+ (a) wallets         welive.here (better-auth, a key per device), the test wallet, any other
+```
+
+- **(a) Wallets** make and keep private keys, authenticate the user however they like (better-auth, passkey,
+  password), and sign bytes on request. mychain.dev doesn't know how.
+- **(b) mychain.dev** is chains whose contracts are the stored procedures: identity (`KeyGroup`, `Profile`,
+  `Session`), access (`ChainAccess`, policies), data (KeyValueStore and others). Its rule: **authority is a signature
+  by a key some contract lists.** How the signature got here is not its concern.
+- **(c) Apps** use one or more chains (personal, site, team, messaging) through the client library. An app may also
+  be a wallet's front end: **welive.here is both** a wallet and an app (the user's account and personal chain).
+
+## The seams
+
+1. **Signer** (wallet ↔ mychain.dev). `keys(): {publicKey, algorithm, name}[]` and
+   `sign(publicKey, bytes, purpose): signature`. Transports behind it: in-process (the test wallet: today's app key
+   store, generate or import), copy/paste (show the bytes, paste the signature), and later a welive.here popup/iframe
+   over `postMessage`. A key's `signingUrl` in `KeyGroup` says which transport reaches it.
+2. **Signed actions** (mychain.dev ↔ contracts). A wallet signs one typed message (EIP-712) naming a contract call;
+   the contract checks the signer is allowed; anyone may submit it. This is what lets a wallet's key act without the
+   app holding it, and it is the unit that thresholds (`kt`) and the action inbox collect signatures on.
+3. **Session request** (app ↔ mychain.dev). An app makes its own key and asks for a session (`evmb:session-request`,
+   origin from the browser). Once approved, the app signs everyday writes with its session key, no wallet involved.
+4. **Policy reference** (host ↔ chains). A contract on a chain, `(chain, address)`, implementing
+   `IAllows.allows(caller, action, owner)`. The hosting service is configured with references, not rules: "deploy a
+   chain if `(root, deployPolicy)` allows the signer `deploy`". Cross-chain rules (e.g. "members of eyam.fun's
+   `Members` may deploy a personal chain") are evaluated by the host, which can read every chain; a contract can only
+   check its own chain.
+
+## Domains in this repo
+
+| Domain | Packages today | Direction |
+|---|---|---|
+| Execution, blocks, persistence, messaging | `core`, `node` (node, follower, store, sql, live) | Split from the Cloudflare host |
+| Compilation | `solc` | — |
+| Our contracts | `contracts` | Grows signed actions, policies |
+| Marketplace | `app/studio/catalogue` | Its own domain later |
+| Cloud deployment (a consumer) | `node` (worker, router, service) | Keeps only policy references: no `ROOT_ADMIN`, invite codes or root rules |
+| Client library | `workspace` | What apps import; depends on a Signer, not a key store |
+| Wallet | `keys` (the test wallet) | Behind the Signer seam |
+| mychain.dev app | `app`, `web` | — |
+
+## The case study end to end
+
+1. A moderator sets up the **eyam.fun chain**: `Members`, `RequestedUsers`, a moderators group, eyam.fun's data
+   contracts.
+2. A user signs in on eyam.fun and is sent to **welive.here** (with eyam.fun's clientId). welive.here signs them in
+   (better-auth) and has a key for this device.
+3. Knowing the caller is eyam.fun, welive.here applies sensible defaults:
+   - deploys the user's **personal chain** (`me` = their device keys, Profile, Sessions), sponsored by eyam.fun: the
+     host's deploy policy allows it because of eyam.fun's rule;
+   - adds the user to eyam.fun's `RequestedUsers`, named by `(personal chain, me)`, with the welive.here userId as a
+     label only;
+   - approves eyam.fun's session key on the chains it needs.
+4. eyam.fun writes with its session key, as the ACLs allow.
+5. A moderator (in eyam.fun's UI or welive.here's) moves the user from `RequestedUsers` to `Members`.
+6. On welive.here, admins, moderators and users edit their details and permissions away from the defaults.
+
+## Roadmap (each a design, plan and build of its own)
+
+1. **Signed actions and the Signer seam.** A key mychain.dev doesn't hold (welive.here's, via copy/paste) rotates
+   root. Spec: [`superpowers/specs/2026-11-28-signed-actions-design.md`](superpowers/specs/2026-11-28-signed-actions-design.md).
+2. **Policy references for the host.** The worker asks `(root, deployPolicy)` instead of Onboarding codes and
+   `ROOT_ADMIN`; sponsorship as a cross-chain rule.
+3. **welive.here transport.** `sign()` over popup/`postMessage`; signing URLs used.
+4. **Thresholds and the inbox.** `kt` on KeyGroups; a contract that collects signatures on one action.
+5. **The eyam.fun case study.** `Members`/`RequestedUsers`, sign-in via welive.here, the personal chain, sessions.
+6. **Package split.** The Cloudflare host out of `node`; the client library free of the host.
+
+Open: whether a user's on-chain name is `(personal chain, me)` (proposed above) or the userId.
