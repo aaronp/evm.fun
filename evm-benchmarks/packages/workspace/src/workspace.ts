@@ -1,7 +1,7 @@
 // The app layer, UI-free: this device's chains (local webevm chains kept as dumps), deploying one with an
 // onboarding code (or vouched for), retrying an unfinished deploy, following a deployed one, and root's codes.
 import { toAccount } from 'viem/accounts'
-import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, toHex, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyStore } from '@evmb/keys'
@@ -415,9 +415,10 @@ export class Workspace {
     const cs = await this.contracts(id)
     const at = async (name: string, k: { abi: Abi; bytecode: Hex }, recipe: string, args: unknown[]) => cs.find((c) => c.name === name)?.address
       ?? (await this.install(id, { name, abi: k.abi, bytecode: k.bytecode, args, recipe: formatRecipe({ kind: 'builtin', id: recipe, sha256: await sha256Hex(hexToBytes(k.bytecode)) }) })).address
-    const me = await at('me', KeyGroup, 'key-group', [this.o.me, 'secp256k1', deviceName, ''])
+    const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
+    const me = await at('me', KeyGroup, 'key-group', [this.o.me, 'secp256k1', deviceName, '', salt()])
     const profile = await at('profile', Profile, 'profile', [me])
-    const sessions = await at('sessions', Session, 'sessions', [profile])
+    const sessions = await at('sessions', Session, 'sessions', [profile, salt()])
     const { v, access } = await this.identityOf(id)
     if (!v.on) await this.calls(id, 'Turn on sessions', [{ to: access, abi: ChainAccess.abi, fn: 'setSessions', args: [sessions] }])
     return { ...v, on: true }

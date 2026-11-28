@@ -41,17 +41,19 @@ export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccou
   const [me, profile, sessions, onboarding] = [at(0), at(1), at(2), at(3)]
   const deploy = (c: Contract, args: unknown[], k: number) => rootKey.signTransaction({ ...tx, nonce: nonce + k, data: encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args } as never), gas: 5_000_000n })
   const fn = (to: Address, abi: Contract['abi'], functionName: string, args: unknown[], k: number) => call(rootKey, nonce + k, to, encodeFunctionData({ abi, functionName, args } as never))
-  const meArgs = [rootKey.address, 'secp256k1', 'root admin', '']
+  const salt = () => bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
+  const meArgs = [rootKey.address, 'secp256k1', 'root admin', '', salt()]
+  const sessionArgs = [profile, salt()]
   const register = async (name: string, target: Address, id: string, c: Contract, args: unknown[], k: number) =>
     fn(aliases, Aliases.abi, 'register', [name, target, await builtin(id, c), JSON.stringify(args), zeroAddress], k)
   mined(await client.submit('root', [
     await deploy(KeyGroup, meArgs, 0),
     await deploy(Profile, [me], 1),
-    await deploy(Session, [profile], 2),
+    await deploy(Session, sessionArgs, 2),
     await deploy(Onboarding, [me], 3),
     await register('me', me, 'key-group', KeyGroup, meArgs, 4),
     await register('profile', profile, 'profile', Profile, [me], 5),
-    await register('sessions', sessions, 'sessions', Session, [profile], 6),
+    await register('sessions', sessions, 'sessions', Session, sessionArgs, 6),
     await fn(root.access as Address, ChainAccess.abi, 'setSessions', [sessions], 7),
     await fn(aliases, Aliases.abi, 'register', ['onboarding', onboarding, '', '', zeroAddress], 8),
     await fn(root.access as Address, ChainAccess.abi, 'setAdmin', [me], 9),

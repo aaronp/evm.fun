@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+import "./SignedActions.sol";
+
 interface IKeyGroup { function isMember(address a) external view returns (bool); }
 interface IProfile { function me() external view returns (address); }
 
 /// Session keys a Profile approved: each is bound to one site, expires, and may read/write only granted targets.
-/// Writes come only from members of the Profile's `me`.
-contract Session {
+/// Writes come only from members of the Profile's `me`, directly or by a signed `act`.
+contract Session is SignedActions {
     struct Grant { address target; bool read; bool write; }
     struct Info { address key; bytes32 siteHash; uint64 expiry; bool chainWrite; Grant[] grants; address approvedBy; uint64 approvedAt; bool revoked; }
 
@@ -18,8 +20,8 @@ contract Session {
     event Approved(address indexed key, bytes32 siteHash, uint64 expiry);
     event Revoked(address indexed key);
 
-    constructor(address profile_) { profile = profile_; }
-    modifier onlyMe() { require(IKeyGroup(IProfile(profile).me()).isMember(msg.sender), "me only"); _; }
+    constructor(address profile_, bytes32 salt) SignedActions(salt) { profile = profile_; }
+    modifier onlyMe() { require(IKeyGroup(IProfile(profile).me()).isMember(_sender()), "me only"); _; }
 
     /// Re-approving a key replaces its session (and clears revoked), but only for the same site.
     function approve(address key, bytes32 siteHash, uint64 expiry, bool chainWrite, Grant[] calldata grants) external onlyMe {
@@ -34,7 +36,7 @@ contract Session {
         s.chainWrite = chainWrite;
         delete s.grants;
         for (uint256 i = 0; i < grants.length; i++) s.grants.push(grants[i]);
-        s.approvedBy = msg.sender;
+        s.approvedBy = _sender();
         s.approvedAt = uint64(block.timestamp);
         s.revoked = false;
         emit Approved(key, siteHash, expiry);

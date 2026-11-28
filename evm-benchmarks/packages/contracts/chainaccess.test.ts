@@ -162,8 +162,8 @@ test('canCall: chain roles, then a session key on its granted targets only', () 
   const [T1, T3] = [getAddress(`0x${'a1'.repeat(20)}`), getAddress(`0x${'a3'.repeat(20)}`)]
   const t = blockEnv.timestamp
   const canCall = (a: Address, target: Address, write: boolean, at = t + 1n) => read('canCall', [a, target, write, at])
-  const kg = await deploy(KeyGroup, [admin.address, 'secp256k1', 'laptop', ''])
-  const session = await deploy(Session, [await deploy(Profile, [kg])])
+  const kg = await deploy(KeyGroup, [admin.address, 'secp256k1', 'laptop', '', toHex(crypto.getRandomValues(new Uint8Array(32)))])
+  const session = await deploy(Session, [await deploy(Profile, [kg]), toHex(crypto.getRandomValues(new Uint8Array(32)))])
   await send(admin, session, Session.abi, 'approve', [C, keccak256(toHex('site')), t + 100n, true, [{target: T1, read: true, write: true}]])
 
   expect(await read('sessions')).toBe('0x0000000000000000000000000000000000000000')
@@ -194,7 +194,7 @@ test('plain-key admin: isAdmin and admins', () => setup(async ({read}) => {
 }), 60_000)
 
 test('a KeyGroup admin: members are admin, removed members are not', () => setup(async ({send, acc, read, deploy, pub, access}) => {
-  const kg = await deploy(KeyGroup, [admin.address, 'secp256k1', 'laptop', ''])
+  const kg = await deploy(KeyGroup, [admin.address, 'secp256k1', 'laptop', '', toHex(crypto.getRandomValues(new Uint8Array(32)))])
   const kgs = (from: Account, fn: string, args: unknown[]) => send(from, kg, KeyGroup.abi, fn, args)
   expect((await acc(admin, 'setAdmin', [kg])).status).toBe('success')
   expect(await read('admin')).toBe(kg)
@@ -222,7 +222,7 @@ test('a non-KeyGroup admin: isAdmin false, admins is [admin], no revert', () => 
 }), 60_000)
 
 test('Aliases on a KeyGroup-admin ChainAccess: a member registers and removes, a non-member gets admin only', () => setup(async ({send, acc, deploy, pub, aliases, access}) => {
-  const kg = await deploy(KeyGroup, [admin.address, 'secp256k1', 'laptop', ''])
+  const kg = await deploy(KeyGroup, [admin.address, 'secp256k1', 'laptop', '', toHex(crypto.getRandomValues(new Uint8Array(32)))])
   await acc(admin, 'setAdmin', [kg])
   const args = ['demo', access, 'recipe', '{}', '0x0000000000000000000000000000000000000000']
   expect((await send(admin, aliases, Aliases.abi, 'register', args)).status).toBe('success')

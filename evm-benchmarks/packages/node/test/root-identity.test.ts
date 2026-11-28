@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { encodeDeployData, encodeFunctionData, getAddress, getContractAddress, keccak256, toBytes, type Abi, type Address, type Hex, type LocalAccount } from 'viem'
+import { encodeDeployData, encodeFunctionData, getAddress, getContractAddress, keccak256, toBytes, toHex, type Abi, type Address, type Hex, type LocalAccount } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
@@ -91,7 +91,7 @@ describe('ensureRootIdentity', () => {
     expect((await w.as(B).health()).root!.head).toBe(head)
     expect(Array.isArray(await w.as(B).codes())).toBe(true)
     mined(await send(B, me, encodeFunctionData({ abi: KeyGroup.abi, functionName: 'isMember', args: [B.address] })))
-    mined(await send(B, undefined, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [B.address, 'secp256k1', 'x', ''] } as never)))
+    mined(await send(B, undefined, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [B.address, 'secp256k1', 'x', '', toHex(crypto.getRandomValues(new Uint8Array(32)))] } as never)))
     // B, a key of me, registers an alias on root (Aliases asks ChainAccess.isAdmin)
     mined(await send(B, w.svc().aliases, encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: ['b-alias', me, '', '', '0x0000000000000000000000000000000000000000'] })))
   })

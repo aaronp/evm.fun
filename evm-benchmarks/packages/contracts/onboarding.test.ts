@@ -207,7 +207,7 @@ test('codes() and grants() list status (usesLeft, revoked, grant chainIds)', () 
 }), 60_000)
 
 test('Onboarding with a KeyGroup as issuers: a member issues, a non-member reverts "issuers only"', () => setup(async ({deploy, send, reasonOf, now}) => {
-  const kg = await deploy(KeyGroup as any, [admin.address, 'secp256k1', 'me', ''])
+  const kg = await deploy(KeyGroup as any, [admin.address, 'secp256k1', 'me', '', toHex(crypto.getRandomValues(new Uint8Array(32)))])
   const onb = await deploy(Onboarding, [kg])
   expect((await send(admin, onb, Onboarding.abi, 'issue', [hash, 'sue', now() + 3600n, 1])).status).toBe('success')
   expect(await reasonOf(joiner, onb, Onboarding.abi, 'issue', [keccak256(toHex('OTHER')), 'x', now() + 3600n, 1])).toBe('issuers only')

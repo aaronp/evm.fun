@@ -2,9 +2,10 @@
 pragma solidity ^0.8.20;
 
 import "./IAllows.sol";
+import "./SignedActions.sol";
 
-/// A set of public keys (with metadata) that act as one identity; any member can add or remove keys.
-contract KeyGroup is IAllows {
+/// A set of public keys (with metadata) that act as one identity; any member can add or remove keys, directly or by a signed `act`.
+contract KeyGroup is IAllows, SignedActions {
     struct Key { address key; string algorithm; string name; string signingUrl; uint64 addedAt; }
     Key[] private _keys;
     mapping(address => uint256) private idx; // 1-based index into _keys, 0 = absent
@@ -12,10 +13,10 @@ contract KeyGroup is IAllows {
     event KeyAdded(address indexed key, string name);
     event KeyRemoved(address indexed key);
 
-    constructor(address key, string memory algorithm, string memory name, string memory signingUrl) {
+    constructor(address key, string memory algorithm, string memory name, string memory signingUrl, bytes32 salt) SignedActions(salt) {
         _add(key, algorithm, name, signingUrl);
     }
-    modifier onlyMember() { require(isMember(msg.sender), "members only"); _; }
+    modifier onlyMember() { require(isMember(_sender()), "members only"); _; }
 
     function isMember(address a) public view returns (bool) { return idx[a] != 0; }
     function keys() external view returns (Key[] memory) { return _keys; }

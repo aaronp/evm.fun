@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test'
-import { decodeFunctionResult, encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, type Abi, type Address, type Hex, type LocalAccount } from 'viem'
+import { decodeFunctionResult, encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, toHex, type Abi, type Address, type Hex, type LocalAccount } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
@@ -77,9 +77,9 @@ describe('sessions on', () => {
   beforeAll(async () => {
     expect((await c.host.create('ses', lc(A.address), dump, await setupTxs(A, 0, 31337))).status).toBe(201)
     access = c.host.service!.access
-    const kg = await c.deploy(KeyGroup, [A.address, 'secp256k1', 'laptop', ''])
+    const kg = await c.deploy(KeyGroup, [A.address, 'secp256k1', 'laptop', '', toHex(crypto.getRandomValues(new Uint8Array(32)))])
     const profile = await c.deploy(Profile, [kg])
-    ses = await c.deploy(Session, [profile])
+    ses = await c.deploy(Session, [profile, toHex(crypto.getRandomValues(new Uint8Array(32)))])
     await c.asA(access, c.fn(ChainAccess.abi, 'setSessions', [ses]))
     ;[T1, T2, T3] = [await c.deploy(KV), await c.deploy(KV), await c.deploy(KV)]
     for (const t of [T1, T2, T3]) await c.asA(t, set('k', 'v'))
