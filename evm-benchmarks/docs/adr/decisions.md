@@ -1622,7 +1622,7 @@ decision: signed-actions
 ---
 
 ## Goal
-Add or remove a key on a chain, or approve or revoke a session, with a key this browser doesn't hold (a wallet, `cast`, another site).
+Add or remove a key on a chain, or revoke a session, with a key this browser doesn't hold (a wallet, `cast`, another site). The contract also allows a signed `Session.approve`, but the app's approval popup still needs a held key.
 
 ## Hypothesis
 If KeyGroup and Session accept an EIP-712 signature from a member and any account may submit it, the signer can be anywhere and the app needs no key it doesn't have.
