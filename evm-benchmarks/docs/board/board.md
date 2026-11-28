@@ -1317,6 +1317,23 @@ Browser checklist (Aaron; also in `.superpowers/sdd/2026-11-24-plan21-follow-and
   - A: README, ADR-0024, R55, R57; B: ADR-0025, R59, R60, packages/node README
 ```
 
+### Signed actions and the Signer seam
+- id: t-163
+- parent: t-151
+- tags: contracts, identity, node, app, size-L
+- history:
+  - Doing @ 2026-11-28T12:00:00Z by Claude
+
+```md
+Add and remove keys, approve and revoke sessions, with a key this browser doesn't hold. `SignedActions.act(Action, sig)` (EIP-712, salt per instance, random nonces, any submitter) on KeyGroup and Session; the worker admits a non-writer's `act`; workspace `Signer`/`keyStoreSigner`, `PendingAction`, `submitSigned`; the app's "Sign with" choice and `SignDialog` (JSON, `cast` and bun/viem scripts, paste and local check). ADR-0029, risks R94 and R95 (ratings proposed, left for Aaron). Design: `docs/superpowers/specs/2026-11-28-signed-actions-design.md`.
+```
+
+```dod
+- [x] Contracts, worker, workspace and app built and tested
+- [x] ADR-0029, READMEs and risks R94, R95 written
+- [ ] Checked in a browser (Aaron): fresh deploy; import `ROOT_ADMIN_KEY`; generate this browser's own key and add it to root (as plan 30); add a key made outside (welive.here, or `cast wallet new`) to root; choose the outside key under Sign with; Remove the root key; copy the script, sign outside, paste, submit. The root key is gone, done by a key the app never held; the browser's own key still reads root
+```
+
 ## Done
 
 ### Spike: SpacetimeDB as a deploy destination

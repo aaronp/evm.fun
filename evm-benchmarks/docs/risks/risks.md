@@ -1674,3 +1674,38 @@ Any key in `me` can remove the rest (review finding D4). Recovery and thresholds
 | Control | Type | Effectiveness |
 |---|---|---|
 | Only `setAdmin` to a KeyGroup is supported; any admin (any `me` key) can call it | Preventive | Partial |
+
+## R94 · Anyone can spam `act`
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. The worker admits a non-writer's `act` call, so anyone can send them. A bad signature or used nonce reverts, but still costs a tx slot and a block entry.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Only the `act` selector is admitted; other txs from a non-writer are refused | Preventive | Partial |
+| Reverts are cheap: signature, deadline and nonce are checked first | Preventive | Partial |
+
+## R95 · Blind signing
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. The signer signs `data` as bytes; a wallet or `cast` shows hex, not "remove this key". Someone who sends you the JSON to sign could ask for a different action than described. The dialog shows the JSON, but not a decoded call.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The dialog shows the full JSON; the app builds it itself and simulates the inner call first | Preventive | Partial |
+| A 1 hour deadline limits how long a signed action stays valid | Preventive | Partial |
+| Signature is bound to one contract and chain (domain salt, chainId) | Preventive | Effective |

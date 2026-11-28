@@ -1611,3 +1611,53 @@ root-born-with-me. Claude's calls: the selector argument for `canCall` proposed 
 - Not in this step: policy, thresholds, recovery, new chains born with `me` (`docs/identity.md`).
 - Risks R90 to R93.
 - approver: Aaron
+
+---
+id: ADR-0029
+title: "Signed actions: a signature, not the sender, is the unit of authority"
+status: accepted
+date: 2026-11-28
+tags: architecture, identity, contracts, signing
+decision: signed-actions
+---
+
+## Goal
+Add or remove a key on a chain, or approve or revoke a session, with a key this browser doesn't hold (a wallet, `cast`, another site).
+
+## Hypothesis
+If KeyGroup and Session accept an EIP-712 signature from a member and any account may submit it, the signer can be anywhere and the app needs no key it doesn't have.
+
+## People
+- Aaron, with keys on several devices and in outside wallets
+- A site like welive.here, whose key isn't in this browser
+
+## Criteria
+- any signer: the key is only needed to sign, not to submit
+- safe to replay and to submit by anyone
+- simple: one entry point, no pending-request contract
+
+## Solution: act(Action, sig)
+`SignedActions` (abstract; KeyGroup and Session extend it) has `act(Action{bytes data; bytes32 nonce; uint64 deadline}, bytes sig)`. It checks the EIP-712 signature, then calls itself with `data`, and `_sender()` returns the signer for that call (a transient `_actor`, so solc >= 0.8.28 / cancun). It emits `Acted(signer, nonce)`.
+
+- Domain: name `mychain`, version `1`, chainId, verifyingContract and a per-instance `salt` given to the constructor, so a signature is for one contract on one chain. `eip712Domain()` (EIP-5267) lets a wallet or script read it.
+- Nonces are random 32-byte values kept in a set, not a counter, so signatures can be made offline in any order and none blocks another.
+- Anyone may submit. The signer is what counts, so the worker admits a non-writer's plain call whose data starts with the `act` selector. The sessions-off 403 applies only when no tx in the request is an act call; other txs from a non-writer are refused as before.
+- Reverts: `expired`, `nonce used`, `bad signature`, `nested act` (an `act` inside an `act` is refused so the signer can't be switched mid-call). The inner call's own revert bubbles up.
+
+Pros:
+- Membership check is unchanged; only who the sender is changes
+- The Signer seam (`packages/keys`) lets the app sign with a held key or hand a PendingAction to someone else
+
+Cons:
+- A signed action is a blob of bytes the signer must trust (blind signing, risk R95)
+- Anyone can submit an act, so it is a free way to spend a chain's gas (risk R94)
+
+## Decision
+signed-actions. Claude's calls: the deadline is now + 1 hour; the app simulates the inner call before asking for a signature; an unheld `by` key on a chain whose ChainAccess admin isn't its `me` group throws, since it could never land.
+
+## Consequences
+- Amends ADR-0025 and ADR-0027 only in who may submit an `act`; the sessions gate and signer-only reads are unchanged.
+- KeyGroup and Session constructors take a salt; contracts deployed before this have no `act`.
+- Needs solc >= 0.8.28 (cancun) for the transient `_actor`.
+- Risks R94 and R95.
+- approver: Aaron
