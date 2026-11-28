@@ -1,7 +1,7 @@
 // One chain's logic, independent of Durable Objects: create from a dump + set-up block, submit, redeem codes, info.
-import { decodeErrorResult, decodeFunctionData, decodeFunctionResult, encodeFunctionData, getAddress, isHex, keccak256, parseEventLogs, parseTransaction, recoverTransactionAddress, toHex, type Abi, type Address, type Hex } from 'viem'
+import { decodeErrorResult, decodeFunctionData, decodeFunctionResult, encodeFunctionData, getAbiItem, getAddress, isHex, keccak256, parseEventLogs, parseTransaction, recoverTransactionAddress, toFunctionSelector, toHex, type Abi, type Address, type Hex } from 'viem'
 import type { SerializedState } from 'webevm'
-import { Aliases, ChainAccess, Onboarding } from '@evmb/contracts'
+import { Aliases, ChainAccess, KeyGroup, Onboarding } from '@evmb/contracts'
 import type { Sql } from './sql'
 import { chainAcl, type ACL } from './acl'
 import { ChainStore, type SerializedBlock } from './store'
@@ -55,6 +55,9 @@ export async function checkSetup(signer: string, setup: unknown): Promise<void> 
 }
 
 /** A contract creation (no `to`); anything unparseable is left to the node to refuse. */
+const ACT = toFunctionSelector(getAbiItem({ abi: KeyGroup.abi, name: 'act' }))
+/** A plain call (has `to`, no authorizationList) to `act(...)`: the contract checks the signature, so any submitter may send it. */
+const isAct = (raw: Hex) => { try { const t = parseTransaction(raw); return !!t.to && !('authorizationList' in t) && !!t.data?.startsWith(ACT) } catch { return false } }
 const isCreation = (raw: Hex) => { try { return !parseTransaction(raw).to } catch { return false } }
 
 export class ChainService {
@@ -173,7 +176,7 @@ export class ChainService {
   /**
    * Mine `txs` (one block, or two when a tx is funded by an earlier one; see ChainNode.apply) and answer each in order: a tx already on chain answers its block (a resend is
    * idempotent), the rest are mined or refused by the node. The signer must be a writer, or a session key whose session grants each
-   * tx's target (refused per tx otherwise); tx senders are not checked.
+   * tx's target (refused per tx otherwise); any submitter's plain `act` call is admitted (the contract checks the signature); tx senders are not checked.
    */
   submit(signer: string, txs: Hex[], timestamp: number): Promise<SubmitResult> {
     return this.#write(() => this.#submit(signer, txs, timestamp))
@@ -192,15 +195,17 @@ export class ChainService {
     const a = signer.toLowerCase()
     const writer = await this.canWrite(a)
     // not a writer: a session key, if sessions are on, may send txs to the targets its session grants (worker clock `timestamp`)
-    if (!writer && !(await this.acl.sessions())) throw new ServiceError(403, `${a} is not a writer on this chain`)
+    if (!writer && !(await this.acl.sessions()) && !txs.some(isAct)) throw new ServiceError(403, `${a} is not a writer on this chain`)
     const hashes = txs.map((t) => keccak256(t))
     let fresh = txs.filter((_, i) => this.store.blockOf(hashes[i]!) === undefined)
     // a refused tx is refused alone, the rest of the batch goes on
     const refusals = new Map<Hex, string>()
     if (!writer) {
-      // every tx, fresh or already mined: a resend must not tell a non-writer its block or its revert reason
+      // every other tx, fresh or already mined: a resend must not tell a non-writer its block or its revert reason
       const grants = new Map<string, Promise<boolean | null>>() // one canCall per target per request
       for (const t of txs) {
+        // a signed action is admitted (its result is reported: it was admitted); the contract checks the signature
+        if (isAct(t)) continue
         let tx: ReturnType<typeof parseTransaction>
         try { tx = parseTransaction(t) } catch (e) { refusals.set(keccak256(t), `bad tx: ${msg(e)}`); continue }
         // 7702 authorizations set code and nonces on other accounts: outside any grant (as claim and redeem refuse them)
