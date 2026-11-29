@@ -1077,6 +1077,17 @@ The owner sees and edits the chain's policy: gas mode, deployers. Done when the 
 See t-152 (ADR-0025): no deployer list; the deploy role is checked on the submitter, and the Devices panel grants and removes it.
 ```
 
+### Plan 33: welive.here serves mychain-wallet/1
+- id: t-165
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Next @ 2026-11-29T13:36:22Z by Claude
+
+```md
+welive.here becomes a wallet for the app: it serves the `mychain-wallet/1` protocol (`serveWallet`) so "A wallet at a URL" can point at it. Follows t-164; repeat its browser check with welive.here in place of the simple wallet. Design: `docs/superpowers/specs/2026-11-29-wallet-grant-signer-design.md`.
+```
+
 ## Doing
 
 ### Onboarding codes: deploys gated by root
@@ -1332,6 +1343,23 @@ Add or remove a key on a chain, or revoke a session, with a key this browser doe
 - [x] Contracts, worker, workspace and app built and tested
 - [x] ADR-0029, READMEs and risks R94, R95 written
 - [ ] Checked in a browser (Aaron): fresh deploy; import `ROOT_ADMIN_KEY`; generate this browser's own key and add it to root (as plan 30); add a key made outside (welive.here, or `cast wallet new`) to root; choose the outside key under Sign with; Remove the root key; copy the script, sign outside, paste, submit. The root key is gone, done by a key the app never held; the browser's own key still reads root
+```
+
+### Wallets, grants and signers
+- id: t-164
+- parent: t-151
+- tags: identity, wallets, app, size-L
+- history:
+  - Doing @ 2026-11-29T13:36:22Z by Claude
+
+```md
+The app asks a wallet for a grant scoped to a chain, contract and functions; the wallet picks the key and the grant signs typed data only inside that scope. `@mychain/signer` (types, `inScope`, `mychain-wallet/1`, conformance, `memoryWallet`), `@mychain/wallet-local`, `@mychain/wallet-window`, `examples/simple-wallet` on 5181; workspace `Options.wallet`, `eligible()`, `sessionGrant`; the app's wallet choice (This browser, A wallet at a URL, Copy and paste). `submitSigned` and `PendingAction` are gone. ADR-0030, risks R96 and R97 (ratings proposed, left for Aaron). Design: `docs/superpowers/specs/2026-11-29-wallet-grant-signer-design.md`.
+```
+
+```dod
+- [x] Packages, workspace and app built and tested
+- [x] ADR-0030, READMEs, architecture and risks R96, R97 written
+- [ ] Checked in a browser (Aaron): fresh deploy; import `ROOT_ADMIN_KEY` and add this browser's own key to root (as plan 31). Run the simple wallet on 5181 and generate a key there; add that key to root's `me` (Add key, signed by the root key). In the app choose the simple wallet as the wallet; Remove the root key, consenting in the simple wallet's popup. The root key is gone, removed by a key the app never saw
 ```
 
 ## Done

@@ -1709,3 +1709,40 @@ Rating proposed by Claude, left for Aaron. The signer signs `data` as bytes; a w
 | The dialog shows the full JSON; the app builds it itself and simulates the inner call first | Preventive | Partial |
 | A 1 hour deadline limits how long a signed action stays valid | Preventive | Partial |
 | Signature is bound to one contract and chain (domain salt, chainId) | Preventive | Effective |
+
+## R96 · A grant's scope is too coarse
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. A grant is for one chain, contract and set of functions, and a remembered grant (wallet-local, per origin, chain, contract and key) signs further requests in that scope without asking. Within it, an app can ask for any action: after one consent to "add key", a hostile page of the same origin could sign "add key" for a different key without a prompt in `auto` mode. The scope does not cover action arguments, only the function selector.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| `inScope` binds chain, contract, salt and selector in the hashed `Action`; a wider grant than asked is refused | Preventive | Effective |
+| `confirm` policy asks before each signature | Preventive | Effective |
+| Grants are remembered per origin and revoke forgets them | Corrective | Partial |
+| A 1 hour deadline on every signed action | Preventive | Partial |
+
+## R97 · Popup blockers and storage partitioning break a window wallet
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Technology
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. A wallet at a URL opens in a popup, which a blocker may stop if it isn't opened in a click. A browser that partitions storage may give the wallet's popup a different key store than the user's own tab of it, so it shows no keys. A popup reload or navigation ends the link and pending calls reject `unavailable`.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| `popupLink.prime()` opens the popup synchronously in the click | Preventive | Partial |
+| `unavailable` is shown as copy; the user can choose another wallet or Copy and paste | Corrective | Effective |
+| Messages are accepted only from the opened window and its origin | Preventive | Effective |

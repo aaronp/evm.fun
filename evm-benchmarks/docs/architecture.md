@@ -10,7 +10,7 @@ Date: 2026-11-28 · Status: draft · Related: [`identity.md`](identity.md), ADRs
         ▼
  (b) mychain.dev     chains + contracts. Knows public keys and metadata, checks signatures. Never holds a user's key.
         ▲
-        │  Signer seam: keys() / sign(publicKey, bytes, purpose)
+        │  Signer seam: wallet.grant(scope) -> grant.signer signs typed data within the scope
  (a) wallets         welive.here (better-auth, a key per device), the test wallet, any other
 ```
 
@@ -24,10 +24,11 @@ Date: 2026-11-28 · Status: draft · Related: [`identity.md`](identity.md), ADRs
 
 ## The seams
 
-1. **Signer** (wallet ↔ mychain.dev). `keys(): {publicKey, algorithm, name}[]` and
-   `sign(publicKey, bytes, purpose): signature`. Transports behind it: in-process (the test wallet: today's app key
-   store, generate or import), copy/paste (show the bytes, paste the signature), and later a welive.here popup/iframe
-   over `postMessage`. A key's `signingUrl` in `KeyGroup` says which transport reaches it.
+1. **Signer: wallet, grant, signer** (wallet ↔ mychain.dev). The app asks a `Wallet` for a `Grant` scoped to a chain,
+   contract and functions; the wallet picks the key; the grant's `Signer` signs EIP-712 typed data only inside that
+   scope (`@mychain/signer`). Wallets behind it: this browser's keys (`wallet-local`), a wallet at another URL over
+   `postMessage` (`wallet-window`, `mychain-wallet/1`; welive.here next), and copy/paste. Wallets never sign
+   transactions or worker requests; the app's own key does.
 2. **Signed actions** (mychain.dev ↔ contracts). A wallet signs one typed message (EIP-712) naming a contract call;
    the contract checks the signer is allowed; anyone may submit it. This is what lets a wallet's key act without the
    app holding it, and it is the unit that thresholds (`kt`) and the action inbox collect signatures on.
@@ -72,6 +73,11 @@ Date: 2026-11-28 · Status: draft · Related: [`identity.md`](identity.md), ADRs
 
 1. **Signed actions and the Signer seam.** A key mychain.dev doesn't hold (welive.here's, via copy/paste) rotates
    root. Spec: [`superpowers/specs/2026-11-28-signed-actions-design.md`](superpowers/specs/2026-11-28-signed-actions-design.md).
+   Now also the Signer seam as **wallet / grant / signer** (plan 32, ADR-0030): the app asks a wallet for a grant
+   scoped to a chain, contract and functions, and the grant signs typed data only inside it. Spec:
+   [`superpowers/specs/2026-11-29-wallet-grant-signer-design.md`](superpowers/specs/2026-11-29-wallet-grant-signer-design.md).
+   **Next: the chain policy** (Aaron's model): one `allows(signer, target, action)` contract question replaces
+   ChainAccess roles, Session grants and the worker's gate; `eligible()` is where it plugs in.
 2. **Policy references for the host.** The worker asks `(root, deployPolicy)` instead of Onboarding codes and
    `ROOT_ADMIN`; sponsorship as a cross-chain rule.
 3. **welive.here transport.** `sign()` over popup/`postMessage`; signing URLs used.
