@@ -44,6 +44,7 @@ import { cancelled, text, useApp, type Notice } from './state'
 import { Ribbon } from './walkthrough/Ribbon'
 import { rootMovesToAWallet } from './walkthrough/rootMovesToAWallet'
 import type { Go } from './walkthrough/types'
+import { keyGroupsAcrossWallets } from './walkthrough/keyGroupsAcrossWallets'
 import { C, FONT } from './theme'
 
 /** The layout, all state injected: app bar (with `heading`), notice, nav + `aside` + main, footer (with `chain`). */
@@ -280,11 +281,13 @@ export function App() {
   const openNew = () => { setSection('chains'); setDialog({ kind: 'new' }) }
   const openShared = () => { setSection('chains'); setDialog({ kind: 'open' }) }
   const pick = (id: string) => { setSection('chains'); setSelected(id) }
-  // a walkthrough step's page: You (with root's keys), root, root's Onboarding, or the chain list
+  // a walkthrough step's page: You (with root's keys), root, root's Key groups card, root's Onboarding, or the chain list
   const go = (g: Go) => {
     setPane(undefined)
     if (g === 'you') { setSection('contacts'); setContactSel(undefined); setSelected('root') }
     else if (g === 'root') pick('root')
+    // ponytail: scrolls only if the card has rendered by the next frame (root's identity may still be loading)
+    else if (g === 'key-groups') { pick('root'); requestAnimationFrame(() => document.querySelector('section[aria-label="Key groups"]')?.scrollIntoView({ block: 'start' })) }
     else if (g === 'onboarding') { setSection('contracts'); setSelected('root'); setPane({ id: 'root', kind: 'detail', alias: 'onboarding' }) }
     else { setSection('chains'); setSelected(undefined) }
   }
@@ -343,7 +346,7 @@ export function App() {
         chainCount={s.workspace?.chains().length ?? 0} contractCount={contractCount} workerUrl={s.workerUrl}
         query={contactQuery} onQuery={setContactQuery}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)}
-        ribbon={walking && <Ribbon walkthroughs={[rootMovesToAWallet]} ws={ws} wallets={s.wallets} me={s.me} onGo={go} onExit={() => setWalking(false)} />}
+        ribbon={walking && <Ribbon walkthroughs={[rootMovesToAWallet, keyGroupsAcrossWallets]} ws={ws} wallets={s.wallets} me={s.me} onGo={go} onExit={() => setWalking(false)} />}
         heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setOpened(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
         aside={section === 'contacts'
           ? <ContactsList sections={contactRows(people?.contacts ?? [], people?.groups ?? [], s.held, contactQuery)} selected={sel}

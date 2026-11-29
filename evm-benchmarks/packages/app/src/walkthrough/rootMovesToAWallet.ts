@@ -7,7 +7,7 @@ import { short } from '../theme'
 import type { Check, Walkthrough } from './types'
 
 const THIS_BROWSER = 'this-browser', SIMPLE = 'simple-wallet'
-const same = (a: string, b?: string) => !!b && a.toLowerCase() === b.toLowerCase()
+export const same = (a: string, b?: string) => !!b && a.toLowerCase() === b.toLowerCase()
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** root's `me` as read now */
@@ -22,7 +22,7 @@ async function held(wallets: Wallets): Promise<string[]> {
   return f.ok ? (await f.wallet.keys()).map((k) => k.address) : []
 }
 /** `fn`, a read that fails saying why; a cancelled passphrase prompt rejects, so the ribbon stops re-asking */
-const reading = (fn: Check): Check => (ctx) => fn(ctx).catch((e) => {
+export const reading = (fn: Check): Check => (ctx) => fn(ctx).catch((e) => {
   if (cancelled(e)) throw e
   return { pass: false, why: `Couldn’t read root: ${message(e)}` }
 })

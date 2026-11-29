@@ -3,6 +3,7 @@ import type { Workspace } from '@evmb/workspace'
 import type { Wallets } from '@mychain/signer'
 import { advance, parseAuto } from '../src/walkthrough/engine'
 import { rootMovesToAWallet as w } from '../src/walkthrough/rootMovesToAWallet'
+import { keyGroupsAcrossWallets as kg } from '../src/walkthrough/keyGroupsAcrossWallets'
 
 const ROOT = '0x1111111111111111111111111111111111111111'
 const MINE = '0x2222222222222222222222222222222222222222'
@@ -148,5 +149,82 @@ describe('Root moves to a wallet', () => {
   test('a cancelled passphrase prompt rejects (so the ribbon stops re-checking) rather than failing the step', async () => {
     const ws = { identity: async () => { throw new Error('cancelled') } } as unknown as Workspace
     await expect(w.steps[2]!.check({ ws, wallets: {} as Wallets, state: {} })).rejects.toThrow('cancelled')
+  })
+})
+
+describe('Key groups across wallets', () => {
+  const ME = '0x9999999999999999999999999999999999999999', G = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', OLD = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
+  const PASTED = '0x4444444444444444444444444444444444444444'
+  type G = { name: string; address: string; keys: ReturnType<typeof key>[] }
+  function groups() {
+    const o = { groups: [{ name: 'me', address: ME, keys: [key(MINE)] }] as G[], asked: [] as string[] }
+    const ws = {
+      keyGroups: async (id: string) => { o.asked.push(id); return o.groups.map((g) => ({ ...g, keys: [...g.keys] })) },
+      walletOf: (k: { walletId: string }) => k.walletId || 'this-browser',
+    } as unknown as Workspace
+    const state: Record<string, string> = {}
+    const check = (id: string) => kg.steps.find((s) => s.id === id)!.check({ ws, wallets: {} as Wallets, state })
+    return { o, state, check }
+  }
+
+  test('four steps in order, each opening the Key groups card', () => {
+    expect(kg.id).toBe('key-groups-across-wallets')
+    expect(kg.title).toBe('Key groups across wallets')
+    expect(kg.steps.map((s) => s.id)).toEqual(['create-group', 'add-simple-wallet-key', 'add-pasted-key', 'remove-browser-key'])
+    expect(kg.steps.every((s) => s.go === 'key-groups')).toBe(true)
+  })
+
+  test('1: fails on me and on groups from before the step opened or without a This browser key; records a new one', async () => {
+    const { o, state, check } = groups()
+    o.groups.push({ name: 'old', address: OLD, keys: [key(MINE)] })
+    expect((await check('create-group')).pass).toBe(false) // opens the step: me and old are snapshotted
+    o.groups.push({ name: 'team', address: G, keys: [key(SIMPLE, 'simple-wallet')] })
+    expect((await check('create-group')).pass).toBe(false)
+    o.groups[2]!.keys.push(key(MINE, 'this-browser'))
+    expect((await check('create-group')).pass).toBe(true)
+    expect(state.group).toBe(G)
+    expect(state.browserKey).toBe(MINE)
+    expect(o.asked.every((id) => id === 'root')).toBe(true)
+  })
+
+  test('2: passes once that group has a simple-wallet key', async () => {
+    const { o, state, check } = groups()
+    expect((await check('add-simple-wallet-key')).pass).toBe(false) // nothing recorded
+    state.group = G
+    o.groups.push({ name: 'team', address: G, keys: [key(MINE)] })
+    o.groups[0]!.keys.push(key(SIMPLE, 'simple-wallet')) // in me, not the group
+    expect((await check('add-simple-wallet-key')).pass).toBe(false)
+    o.groups[1]!.keys.push(key(SIMPLE, 'simple-wallet'))
+    expect((await check('add-simple-wallet-key')).pass).toBe(true)
+  })
+
+  test('3: passes once that group has a pasted (manual) key', async () => {
+    const { o, state, check } = groups()
+    state.group = G
+    o.groups.push({ name: 'team', address: G, keys: [key(MINE), key(SIMPLE, 'simple-wallet')] })
+    expect((await check('add-pasted-key')).pass).toBe(false)
+    o.groups[1]!.keys.push(key(PASTED, 'manual'))
+    expect((await check('add-pasted-key')).pass).toBe(true)
+  })
+
+  test('4: fails while step 1’s key is still in the group (read fresh); passes once it is gone', async () => {
+    const { o, state, check } = groups()
+    state.group = G
+    state.browserKey = MINE
+    o.groups.push({ name: 'team', address: G, keys: [key(MINE, 'this-browser'), key(SIMPLE, 'simple-wallet')] })
+    expect((await check('remove-browser-key')).pass).toBe(false)
+    o.groups[1]!.keys = [key(SIMPLE, 'simple-wallet'), key(PASTED, 'manual')]
+    expect((await check('remove-browser-key')).pass).toBe(true)
+    delete state.browserKey
+    expect((await check('remove-browser-key')).pass).toBe(false)
+  })
+
+  test('a group no longer listed fails, and a cancelled prompt rejects', async () => {
+    const { state, check } = groups()
+    state.group = G
+    state.browserKey = MINE
+    expect((await check('remove-browser-key')).pass).toBe(false)
+    const ws = { keyGroups: async () => { throw new Error('cancelled') } } as unknown as Workspace
+    await expect(kg.steps[1]!.check({ ws, wallets: {} as Wallets, state })).rejects.toThrow('cancelled')
   })
 })
