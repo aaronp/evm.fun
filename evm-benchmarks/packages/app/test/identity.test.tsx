@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server'
 import { OLD_CHAIN, siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView } from '@evmb/workspace'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
-import { AddKeyForm, ChainKeysCard, IdentityCard, loseAccess, noKeys, ownKeyConfirm, stopsApproving } from '../src/identity/IdentityCard'
+import { AddKeyForm, ChainKeysCard, addable, IdentityCard, loseAccess, noKeys, ownKeyConfirm, stopsApproving } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
 import { approvedSites, offersChainKeys, rememberSite, siteFor, stillSelected } from '../src/identity/view'
 import { SignWith, chosen } from '../src/wallets/SignWith'
@@ -91,6 +91,13 @@ describe('identity card', () => {
     expect(some).toMatch(new RegExp(`<option value="${PHONE}" selected="">`))
     expect(some).not.toContain('has no keys yet')
     expect(some).not.toMatch(/<button type="submit" disabled=""/)
+    // keys already on the chain aren't offered (any case): its only one in `me` → the no-keys copy; one new and one existing → the new one, first
+    const onChain = ident().keys
+    expect(addable([{ address: ME.toLowerCase() as `0x${string}` }], onChain)).toEqual([])
+    expect(form({ held: { keys: addable([{ address: ME }], onChain) } })).toContain('Simple wallet has no keys yet — create one there, or paste an address.')
+    const mixed = addable([{ address: ME }, { address: KEY }], onChain)
+    expect(mixed).toEqual([{ address: KEY }])
+    expect(form({ held: { keys: mixed }, picked: mixed[0]!.address })).toMatch(new RegExp(`<option value="${KEY}" selected="">`))
     // a wallet that couldn't list them: its refusal
     expect(form({ held: { error: 'The wallet isn’t reachable. Is its window open?' } })).toContain('The wallet isn’t reachable. Is its window open?')
   })

@@ -75,6 +75,9 @@ export const stopsApproving = (chain: string) => `This device's key will stop ap
 export const ownKeyConfirm = (chain: string, me: Address, onRemove: (key: Address) => Promise<void>, groupAdmin?: boolean) =>
   ({ intro: groupAdmin === false ? stopsApproving(chain) : loseAccess(chain), onConfirm: () => onRemove(me) })
 
+/** A wallet's keys that aren't on the chain already (`onChain`: its `me` keys), in the wallet's order. */
+export const addable = (held: KeyInfo[], onChain: { key: Address }[]) => held.filter((k) => !onChain.some((x) => x.key.toLowerCase() === k.address.toLowerCase()))
+
 export const noKeys = (wallet: string) => `${wallet} has no keys yet — create one there, or paste an address.`
 
 /**
@@ -147,11 +150,13 @@ export function ChainKeysCard(p: {
     p.onKeys(id).then((keys) => setHeld((h) => (still(h) ? { id, keys } : h)),
       (e) => setHeld((h) => (still(h) ? { id, error: text(e) } : h)))
   }
+  // ponytail: reads wallets[0]'s keys on mount, outside a click: safe only while this-browser (no popup) is registered first
   useEffect(() => { if (wallet) load(wallet) }, [])
   const keys = (p.identity !== 'unsupported' && p.identity?.keys) || []
   const mine = (a: string) => a.toLowerCase() === p.me?.toLowerCase()
-  const shown = held?.id === wallet ? held : undefined
-  const picked = pick || shown?.keys?.[0]?.address || '' // the first, until one is picked
+  // the wallet's keys not already on the chain (all already on it: the no-keys copy)
+  const shown = held && held.id === wallet ? { ...held, keys: held.keys && addable(held.keys, keys) } : undefined
+  const picked = pick || shown?.keys?.[0]?.address || '' // the first new one, until one is picked
   const raw = paste.trim() || picked
   const canAdd = !busy && !!wallet && name.trim() !== '' && raw !== ''
   const add = () => run(() => p.onAdd(raw, name.trim(), wallet!, signWith).catch((e) => { throw new Error(text(e) === 'bad key' ? 'That isn’t an address or public key.' : text(e)) }), () => { setName(''); setPaste('') })
