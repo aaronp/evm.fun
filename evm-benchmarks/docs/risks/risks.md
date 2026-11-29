@@ -1746,3 +1746,21 @@ Rating proposed by Claude, left for Aaron. A wallet at a URL opens in a popup, w
 | `popupLink.prime()` opens the popup synchronously in the click | Preventive | Partial |
 | `unavailable` is shown as copy; the user can choose another wallet or Copy and paste | Corrective | Effective |
 | Messages are accepted only from the opened window and its origin | Preventive | Effective |
+
+## R98 · A session grant outlives its local revoke
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. A session-mode grant signs a `Session.approve` for the app's key, which then reads and writes the granted contract until the approval's expiry (30 days by default). Revoking the grant in the wallet forgets it locally, but nothing signs `Session.revoke` on chain yet, so the approved session key keeps working until it expires. Plan 33 must add the on-chain revoke before anything relies on session grants.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| `inScope` signs only an approve with `chainWrite` false, every grant on the scope's contract, and an expiry at most 31 days away | Preventive | Partial |
+| Identity actions refuse session-mode grants; they need the wallet's own signature | Preventive | Effective |
+| A chain's sessions list (`revokeSession`) revokes an approval on chain by hand | Corrective | Partial |

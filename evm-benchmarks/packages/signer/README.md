@@ -6,6 +6,8 @@ the key; the grant gives a `Signer` that signs EIP-712 typed data (65-byte signa
 - `@mychain/signer`: the types, `WalletError`, `inScope(scope, mode, payload)`, and the `mychain-wallet/1` protocol
   (`parseRequest`, `parseReply`).
 - `@mychain/signer/conformance`: `conformance(name, setup)` registers the `bun:test` cases every wallet must pass.
+- A `Signer.sign` implementation must call `inScope(grant.scope, grant.mode, payload)` and reject
+  `WalletError('out-of-scope')` when it is false; the scope check lives in the signer, not in its caller.
 - `@mychain/signer/memory`: `memoryWallet()`, one random key in memory, for tests.
 
 Depends only on `viem` (peer). `bun run build` writes `dist/`; tests run one file at a time (`bun run test`).

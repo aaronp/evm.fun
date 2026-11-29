@@ -1690,6 +1690,8 @@ If the app asks a wallet for a grant scoped to one chain, contract and set of fu
 ## Solution: Wallet -> Grant -> Signer (`@mychain/signer`)
 `Wallet.grant(request)` returns a `Grant`; a grant gives a `Signer` whose `signTypedData` only signs inside the granted scope. `inScope` binds the hashed `Action`: primaryType `Action`, the exact types (no `EIP712Domain` override), the domain's chainId, verifyingContract and salt, and the selector (or, for a session grant, the `approve` target). A grant's scope must equal the request exactly, with functions compared as a case-insensitive set; no wider grant is accepted. Failures are `WalletError` codes the app maps to copy.
 
+- Session-mode bounds: a session grant signs only a `Session.approve` on the scope's Session with `chainWrite` false, at least one grant, every grant's target the scope's contract, and an expiry at most 31 days away (the 30-day default plus a day's slack). Identity actions refuse a session-mode grant (revoking it) and need the wallet's own signature; wallet-local refuses a session-mode decision for a request without a Session. In wallet mode the inner call must be at least a selector long.
+
 - Wallets sign typed data only. The app's own key (`o.me`) signs worker requests and transactions, and relays signed actions, since anyone may submit an `act` (ADR-0029).
 - Implementations: `@mychain/wallet-local` (any KeyStore; grants remembered per origin, chain, contract and key, revoke forgets them; policies `auto` and `confirm`), `@mychain/wallet-window` (the `mychain-wallet/1` protocol over `postMessage`, `windowWallet` and `serveWallet`), and `memoryWallet` for tests. `examples/simple-wallet` serves wallet-local through wallet-window on 5181. A conformance suite is run against each.
 - The wallet-window origin is the browser event's, never the message's; a message that supplies one is rejected. Grant ids are bound to the origin that got them. A popup reload or navigation ends the link. `popupLink.prime()` opens the popup synchronously in the click, so blockers allow it.
@@ -1705,6 +1707,7 @@ Pros:
 Cons:
 - A grant per contract, key and function set means more prompts than a wide grant (risk R96)
 - A window wallet needs a popup and a live opener (risk R97)
+- Revoking a session-mode grant only forgets it locally: it does not yet sign `Session.revoke` on chain, so the approval lives until its expiry (risk R98)
 
 ## Decision
 wallet-grant-signer. Claude's calls: exact-equality grant scope; the wallet's key must be `eligible` and the signature 65 bytes from it; `prime()` on the popup link; `o.me` stays a `me` member and signs worker requests (it leaves `me` with the chain policy design); `browserWallet` prefers `o.me` among held eligible keys.
@@ -1713,5 +1716,6 @@ wallet-grant-signer. Claude's calls: exact-equality grant scope; the wallet's ke
 - Supersedes ADR-0029's Signer seam and `PendingAction`; its contract design (`act`, nonces, any submitter) is unchanged.
 - Next: the chain policy (Aaron's model: one `allows(signer, target, action)` question replaces ChainAccess roles, Session grants and the worker gate); `eligible()` then asks the policy.
 - Next phase: welive.here serves `mychain-wallet/1` (t-165); `@mychain/wallet-eip1193` later.
-- Risks R96 and R97.
+- Risks R96, R97 and R98.
+- Plan 33 must make revoking a session-mode grant sign `Session.revoke` on chain before anything relies on session grants.
 - approver: Aaron
