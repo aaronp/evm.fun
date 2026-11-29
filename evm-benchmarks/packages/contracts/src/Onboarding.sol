@@ -1,35 +1,36 @@
 // SPDX-License-Identifier: MIT
-pragma solidity ^0.8.20;
+pragma solidity ^0.8.28;
 
 import "./IAllows.sol";
+import "./SignedActions.sol";
 
 /// Access codes for creating chains, deployed on root. Issuers (per `issuers`) commit keccak256(code);
 /// anyone redeems a live code for a chainId, which records a grant the worker checks via isDeployAllowed.
-contract Onboarding {
+contract Onboarding is SignedActions {
     struct Code { bytes32 hash; string label; address issuer; uint64 issuedAt; uint64 expiresAt; uint32 uses; uint32 usesLeft; bool revoked; }
     struct Grant { address by; string chainId; bytes32 codeHash; uint64 at; }
 
     IAllows public immutable issuers;
-    Code[] private _codes;                            // slot 0
-    mapping(bytes32 => uint256) private _codeIdx;     // slot 1: codeHash => 1-based index into _codes
-    mapping(bytes32 => Grant[]) private _grants;      // slot 2: codeHash => its grants
-    mapping(bytes32 => address) private _grantee;     // slot 3: keccak(chainId) => redeemer
+    Code[] private _codes;                            // slot 1 (SignedActions' _used is slot 0)
+    mapping(bytes32 => uint256) private _codeIdx;     // slot 2: codeHash => 1-based index into _codes
+    mapping(bytes32 => Grant[]) private _grants;      // slot 3: codeHash => its grants
+    mapping(bytes32 => address) private _grantee;     // slot 4: keccak(chainId) => redeemer
 
     event Issued(bytes32 indexed codeHash, address indexed issuer, uint64 expiresAt, uint32 uses);
     event Revoked(bytes32 indexed codeHash);
     event Redeemed(bytes32 indexed codeHash, address indexed by, string chainId);
 
-    constructor(IAllows issuers_) { issuers = issuers_; }
+    constructor(IAllows issuers_, bytes32 salt) SignedActions(salt) { issuers = issuers_; }
 
-    modifier onlyIssuer() { require(issuers.allows(msg.sender, 0, address(0)), "issuers only"); _; }
+    modifier onlyIssuer() { require(issuers.allows(_sender(), 0, address(0)), "issuers only"); _; }
 
     function issue(bytes32 codeHash, string calldata label, uint64 expiresAt, uint32 uses) external onlyIssuer {
         require(_codeIdx[codeHash] == 0, "code exists"); // revoked codes stay listed, so a hash is never reused
         require(uses >= 1 && uses <= 1000, "bad uses");
         require(expiresAt > block.timestamp, "bad expiry");
-        _codes.push(Code(codeHash, label, msg.sender, uint64(block.timestamp), expiresAt, uses, uses, false));
+        _codes.push(Code(codeHash, label, _sender(), uint64(block.timestamp), expiresAt, uses, uses, false));
         _codeIdx[codeHash] = _codes.length;
-        emit Issued(codeHash, msg.sender, expiresAt, uses);
+        emit Issued(codeHash, _sender(), expiresAt, uses);
     }
 
     /// Stops further redeems; grants already recorded stay valid.

@@ -50,7 +50,7 @@ export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccou
     await deploy(KeyGroup, meArgs, 0),
     await deploy(Profile, [me], 1),
     await deploy(Session, sessionArgs, 2),
-    await deploy(Onboarding, [me], 3),
+    await deploy(Onboarding, [me, salt()], 3),
     await register('me', me, 'key-group', KeyGroup, meArgs, 4),
     await register('profile', profile, 'profile', Profile, [me], 5),
     await register('sessions', sessions, 'sessions', Session, sessionArgs, 6),
