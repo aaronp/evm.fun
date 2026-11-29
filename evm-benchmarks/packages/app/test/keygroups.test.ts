@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { KeyGroupView, KeyView } from '@evmb/workspace'
 import { keyGroupError, walletMix, walletRows } from '../src/keygroups/view'
+import { losesAccess } from '../src/identity/view'
 
 const LABELS = [{ id: 'this-browser', label: 'This browser' }, { id: 'manual', label: 'Copy and paste' }, { id: 'simple-wallet', label: 'Simple wallet' }]
 const key = (n: number, walletId: string): KeyView => ({ key: `0x${String(n).repeat(40)}` as KeyView['key'], algorithm: 'secp256k1', name: `k${n}`, signingUrl: walletId, walletId, addedAt: 0 })
@@ -33,4 +34,18 @@ describe('keyGroupError', () => {
     expect(keyGroupError(new Error('execution reverted: last key'))).toBe('A key group needs at least one key.')
   })
   test('else the error as text', () => expect(keyGroupError(new Error('name taken'))).toBe('name taken'))
+})
+
+describe('losesAccess', () => {
+  const ME = '0xAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAaAa' as const
+  const MEG = '0x1000000000000000000000000000000000000001' as const
+  const OPS = '0x1000000000000000000000000000000000000002' as const
+  test("this device's key from me (default or by address, any case): re-read access", () => {
+    expect(losesAccess(ME.toLowerCase() as typeof ME, ME)).toBe(true)
+    expect(losesAccess(ME, ME, MEG, MEG)).toBe(true)
+  })
+  test("another key, or this device's key from another group: not", () => {
+    expect(losesAccess('0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', ME, MEG, MEG)).toBe(false)
+    expect(losesAccess(ME, ME, OPS, MEG)).toBe(false)
+  })
 })

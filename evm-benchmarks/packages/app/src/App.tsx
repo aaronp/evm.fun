@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { Address } from 'viem'
 import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type KeyGroupView, type KeyView, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
 import { compileInWorker } from '@evmb/solc'
 import { routesOr } from './apis/view'
@@ -22,7 +23,7 @@ import { ChainKeysCard } from './identity/IdentityCard'
 import { KeyGroupsCard } from './keygroups/KeyGroupsCard'
 import { WalletsCard } from './keygroups/WalletsCard'
 import { walletRows } from './keygroups/view'
-import { keyActions, offersChainKeys, stillSelected } from './identity/view'
+import { keyActions, losesAccess, offersChainKeys, stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
 import { WalletPrompt } from './wallets/WalletPrompt'
 import type { WalletOption } from './wallets/SignWith'
@@ -174,6 +175,13 @@ export function App() {
   // after removing this device's own key: re-read the chain's access, so its page shows the (now refused) read, not a stale view
   const rereadAccess = (w: Workspace, id: string) => w.access(id).then((view) => setAccess((a) => (a?.id === id && a.ws === w ? { ...a, view } : a)))
     .catch((e) => setAccess((a) => (a?.id === id && a.ws === w ? { id, ws: w, error: openRefusalCopy(text(e)) } : a)))
+  // Remove a key from chain `id`'s group `group` (default `me`); this device's own key from `me`: then re-read the chain's access
+  const removeKeyOf = (id: string) => async (key: Address, by?: string, group?: Address) => {
+    const w = ws!
+    const v = identOf(id)?.v
+    await keyActions(id, identityChange(id), s.prime).remove(key, by, group)
+    if (losesAccess(key, s.me, group, typeof v === 'object' ? v?.keyGroup : undefined)) await rereadAccess(w, id)
+  }
   // every access view read so far, per Workspace (key), for the Has access to cards (Contacts never reads one itself)
   // a read or grant that finishes after a key switch (w is no longer ws) is dropped, so it can't clear or pollute the new key's views
   const [seen, setSeen] = useState<{ ws: Workspace; views: Map<string, AccessView> }>()
@@ -361,10 +369,7 @@ export function App() {
                   signers={identOf(chain.id)?.signers?.keys} wallets={s.wallets.list()} onKeys={keysOf} walletLabel={walletLabel}
                   onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
                   onAdd={keyActions(chain.id, identityChange(chain.id), s.prime).add}
-                  onRemove={async (key, by) => {
-                    await keyActions(chain.id, identityChange(chain.id), s.prime).remove(key, by)
-                    if (key.toLowerCase() === s.me?.toLowerCase()) await rereadAccess(ws!, chain.id)
-                  }} />)} />
+                  onRemove={removeKeyOf(chain.id)} />)} />
           : pickedGroup
           ? <GroupDetail key={pickedGroup.id} group={pickedGroup} contacts={people.contacts} groups={people.groups} held={s.held} access={accessOf({ kind: 'group', id: pickedGroup.id }, views, people.contacts, people.groups, s.held)}
               onSave={(g) => reload(() => ws!.saveGroup(g))} onDelete={() => reload(() => ws!.removeGroup(pickedGroup.id)).then(() => removed(pickedGroup.name))} onOpenChain={pick} />
@@ -382,7 +387,7 @@ export function App() {
                   wallets={s.wallets.list()} walletOf={(k) => ws!.walletOf(k)} onKeys={keysOf} signersOf={(g) => ws!.signers(chain.id, g)}
                   onCreate={async (name, first) => { await identityChange(chain.id)((w) => w.createKeyGroup(chain.id, name, first)) }}
                   onAdd={(g, raw, name, kw, by) => keyActions(chain.id, identityChange(chain.id), s.prime).add(raw, name, kw, by, g)}
-                  onRemove={(g, key, by) => keyActions(chain.id, identityChange(chain.id), s.prime).remove(key, by, g)}
+                  onRemove={(g, key, by) => removeKeyOf(chain.id)(key, by, g)}
                   onRemoveGroup={(name) => identityChange(chain.id)((w) => w.removeKeyGroup(chain.id, name))} />
               </>} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}

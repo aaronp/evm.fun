@@ -36,6 +36,10 @@ export const stillSelected = <W>(write: { id: string; ws: W }, now: { id?: strin
 /** Whether the You page offers a chain's keys card: a local chain (says it needs the cloud) or one in the cloud, root included. */
 export const offersChainKeys = (status: string, inCloud: boolean): boolean => status === 'local' || inCloud
 
+/** Whether removing `key` from key group `group` (undefined: `me`, at `meGroup`) takes this device (`me`) out of `me`, so the chain's access must be re-read. */
+export const losesAccess = (key: Address, me?: Address, group?: Address, meGroup?: Address): boolean =>
+  key.toLowerCase() === me?.toLowerCase() && (!group || group.toLowerCase() === meGroup?.toLowerCase())
+
 /**
  * Chain `id`'s Add key, Remove and Revoke as the cards call them: each primes `by` (the Sign with wallet) first, in the click,
  * then runs through `change` with `by` as signWith (and Add key's `keyWallet` as the new key's wallet id). Add key and
