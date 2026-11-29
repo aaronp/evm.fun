@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
+import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type KeyGroupView, type KeyView, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
 import { compileInWorker } from '@evmb/solc'
 import { routesOr } from './apis/view'
 import { AppBar } from './shell/AppBar'
@@ -19,6 +19,9 @@ import { ContactDetail } from './contacts/ContactDetail'
 import { ContactsList } from './contacts/ContactsList'
 import { GroupDetail } from './contacts/GroupDetail'
 import { ChainKeysCard } from './identity/IdentityCard'
+import { KeyGroupsCard } from './keygroups/KeyGroupsCard'
+import { WalletsCard } from './keygroups/WalletsCard'
+import { walletRows } from './keygroups/view'
 import { keyActions, offersChainKeys, stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
 import { WalletPrompt } from './wallets/WalletPrompt'
@@ -125,7 +128,8 @@ export function App() {
   // the selected chain's identity and (once on) sessions, per chain and Workspace (key): read after its access view on
   // the chain page (so no prompt of its own), or on the You page's Show keys; a read for another chain or key is dropped
   // a chain's identity as read, with the wallets that may sign for its keys (`signers.keys`) and sessions (`signers.sessions`)
-  type Ident = { v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; signers?: { keys: WalletOption[]; sessions: WalletOption[] }; error?: string }
+  // and its key groups (`groups`, or the `groupsError` their read gave)
+  type Ident = { v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; signers?: { keys: WalletOption[]; sessions: WalletOption[] }; groups?: KeyGroupView[]; groupsError?: string; error?: string }
   const [ident, setIdent] = useState<{ id: string; ws: Workspace } & Ident>()
   const loadIdentity = (w: Workspace, id: string) => {
     const mine = (x?: { id: string; ws: Workspace }) => x?.id === id && x.ws === w
@@ -138,7 +142,9 @@ export function App() {
       const [keys, sessions] = await Promise.all([w.signers(id, v.keyGroup), w.signers(id, v.sessions)]).catch((): [WalletOption[], WalletOption[]] => [[], []])
       const signers = { keys, sessions }
       set({ v, signers })
-      if (v.on) set({ v, signers, sessions: await w.sessions(id) })
+      const groups = await w.keyGroups(id).then((groups) => ({ groups }), (e) => ({ groupsError: openRefusalCopy(text(e)) }))
+      set({ v, signers, ...groups })
+      if (v.on) set({ v, signers, ...groups, sessions: await w.sessions(id) })
     })
       .catch((e) => (cancelled(e) ? setIdent((x) => (mine(x) ? undefined : x)) : set({ error: openRefusalCopy(text(e)) })))
   }
@@ -147,6 +153,8 @@ export function App() {
   const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
   // a wallet's keys, for Add key: primed first, in the click that chose it
   const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
+  // a key's wallet, as the Wallet columns show it: its label, else its id
+  const walletLabel = (k: KeyView) => { const id = ws!.walletOf(k); return s.wallets.list().find((x) => x.id === id)?.label ?? id }
   // the copy-and-paste chooser names the chain's keys from its identity, when read
   const keyName = (a: string) => {
     const v = s.walletAsk?.kind === 'choose' ? identOf(s.walletAsk.r.chain)?.v : undefined
@@ -350,7 +358,7 @@ export function App() {
               onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)}
               chainKeys={chain && offersChainKeys(chain.status, inCloud) && (
                 <ChainKeysCard key={chain.id} chain={chain.name} local={chain.status === 'local'} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
-                  signers={identOf(chain.id)?.signers?.keys} wallets={s.wallets.list()} onKeys={keysOf}
+                  signers={identOf(chain.id)?.signers?.keys} wallets={s.wallets.list()} onKeys={keysOf} walletLabel={walletLabel}
                   onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
                   onAdd={keyActions(chain.id, identityChange(chain.id), s.prime).add}
                   onRemove={async (key, by) => {
@@ -367,7 +375,16 @@ export function App() {
               access={shared?.view} onAccess={changeAccessOf(chain.id)}
               contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)}
               identity={identOf(chain.id)} onSetupIdentity={(name) => identityChange(chain.id)((w) => w.setupIdentity(chain.id, name))}
-              onRevokeSession={keyActions(chain.id, identityChange(chain.id), s.prime).revoke} />
+              onRevokeSession={keyActions(chain.id, identityChange(chain.id), s.prime).revoke}
+              keyGroups={<>
+                <WalletsCard rows={walletRows(s.wallets.list(), identOf(chain.id)?.groups ?? [], (k) => ws!.walletOf(k))} onKeys={keysOf} />
+                <KeyGroupsCard chain={chain.name} groups={identOf(chain.id)?.groups} error={identOf(chain.id)?.groupsError} me={s.me}
+                  wallets={s.wallets.list()} walletOf={(k) => ws!.walletOf(k)} onKeys={keysOf} signersOf={(g) => ws!.signers(chain.id, g)}
+                  onCreate={async (name, first) => { await identityChange(chain.id)((w) => w.createKeyGroup(chain.id, name, first)) }}
+                  onAdd={(g, raw, name, kw, by) => keyActions(chain.id, identityChange(chain.id), s.prime).add(raw, name, kw, by, g)}
+                  onRemove={(g, key, by) => keyActions(chain.id, identityChange(chain.id), s.prime).remove(key, by, g)}
+                  onRemoveGroup={(name) => identityChange(chain.id)((w) => w.removeKeyGroup(chain.id, name))} />
+              </>} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
         {section === 'contracts' && (shown?.kind === 'deploy'
           ? <DeployPage key={chain!.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} market={market} onMarketUrl={market.setUrl}

@@ -38,10 +38,11 @@ export const offersChainKeys = (status: string, inCloud: boolean): boolean => st
 
 /**
  * Chain `id`'s Add key, Remove and Revoke as the cards call them: each primes `by` (the Sign with wallet) first, in the click,
- * then runs through `change` with `by` as signWith (and Add key's `keyWallet` as the new key's wallet id).
+ * then runs through `change` with `by` as signWith (and Add key's `keyWallet` as the new key's wallet id). Add key and
+ Remove change key group `group` (default `me`).
  */
 export const keyActions = (id: string, change: <T>(fn: (w: Workspace) => Promise<T>) => Promise<T>, prime: (by?: string) => void) => ({
-  add: (raw: string, name: string, keyWallet: string, by?: string) => { prime(by); return change((w) => w.addKey(id, raw, name, keyWallet, by)) },
-  remove: (key: Address, by?: string) => { prime(by); return change((w) => w.removeKey(id, key, by)) },
+  add: (raw: string, name: string, keyWallet: string, by?: string, group?: Address) => { prime(by); return change((w) => w.addKey(id, raw, name, keyWallet, by, group)) },
+  remove: (key: Address, by?: string, group?: Address) => { prime(by); return change((w) => w.removeKey(id, key, by, group)) },
   revoke: (key: Address, by?: string) => { prime(by); return change((w) => w.revokeSession(id, key, by)) },
 })

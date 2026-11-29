@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { Address } from 'viem'
-import { OLD_CHAIN, type IdentityView } from '@evmb/workspace'
+import { OLD_CHAIN, type IdentityView, type KeyGroupView, type KeyView } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
 import { plural } from '../chains/view'
 import { Modal } from '../shell/Modal'
+import { keyGroupError } from '../keygroups/view'
 import { cancelled, text } from '../state'
 import { C, FONT, R, S, short } from '../theme'
 import { SignWith, chosen, type WalletOption } from '../wallets/SignWith'
@@ -18,14 +19,14 @@ export const small = (enabled: boolean) => ({ ...S.secondary(enabled), minHeight
 const chip = { padding: '2px 7px', borderRadius: 6, background: '#ECFDF3', color: '#067647', fontSize: 11, fontWeight: 600 } as const
 const LOCAL = 'Identity needs a cloud chain.'
 
-/** `fn` with a busy flag and its error shown (a cancelled passphrase shows nothing). */
-export function useRun() {
+/** `fn` with a busy flag and its error shown as `copy(e)` (a cancelled passphrase shows nothing). */
+export function useRun(copy: (e: unknown) => string = text) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const run = (fn: () => Promise<void>, done = () => {}) => {
     setBusy(true)
     setError('')
-    fn().then(done, (e) => { if (!cancelled(e)) setError(text(e)) }).finally(() => setBusy(false))
+    fn().then(done, (e) => { if (!cancelled(e)) setError(copy(e)) }).finally(() => setBusy(false))
   }
   return { busy, error, setError, run }
 }
@@ -80,19 +81,22 @@ export const addable = (held: KeyInfo[], onChain: { key: Address }[]) => held.fi
 
 export const noKeys = (wallet: string) => `${wallet} has no keys yet — create one there, or paste an address.`
 
+type KeyFields = {
+  wallets: WalletOption[]; wallet?: string; held?: { keys?: KeyInfo[]; error?: string }
+  name: string; picked: string; paste: string
+  onName(n: string): void; onWallet(id: string): void; onPick(a: string): void; onPaste(raw: string): void
+}
+
 /**
  * Add key's form: its name, the wallet that holds it (`wallet`, one of `wallets`), then one of that wallet's keys
- * (`held`: undefined while read) or a pasted address.
+ * (`held`: undefined while read) or a pasted address. `bare`: the fields only (inside another form, e.g. a Modal's).
  */
-export function AddKeyForm(p: {
-  wallets: WalletOption[]; wallet?: string; held?: { keys?: KeyInfo[]; error?: string }
-  name: string; picked: string; paste: string; canAdd: boolean
-  onName(n: string): void; onWallet(id: string): void; onPick(a: string): void; onPaste(raw: string): void; onAdd(): void
-}) {
+export function AddKeyForm(p: KeyFields & { canAdd: boolean; onAdd(): void; bare?: boolean }) {
   const label = p.wallets.find((w) => w.id === p.wallet)?.label ?? p.wallet
   const keys = p.held?.keys
+  const Wrap = p.bare ? 'div' : 'form'
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (p.canAdd) p.onAdd() }} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <Wrap onSubmit={p.bare ? undefined : (e) => { e.preventDefault(); if (p.canAdd) p.onAdd() }} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <label style={{ ...S.label, flex: '0 1 160px' }}>Name
           <input type="text" value={p.name} onChange={(e) => p.onName(e.target.value)} placeholder="e.g. Phone" style={S.input} />
@@ -113,11 +117,46 @@ export function AddKeyForm(p: {
         <label style={{ ...S.label, flex: '1 1 240px' }}>or paste an address
           <input type="text" value={p.paste} onChange={(e) => p.onPaste(e.target.value)} placeholder="An address or public key" spellCheck={false} style={{ ...S.input, fontFamily: FONT.mono, fontSize: 13 }} />
         </label>
-        <button type="submit" disabled={!p.canAdd} style={S.primary(p.canAdd)}>Add key</button>
+        {!p.bare && <button type="submit" disabled={!p.canAdd} style={S.primary(p.canAdd)}>Add key</button>}
       </div>
-    </form>
+    </Wrap>
   )
 }
+
+/**
+ * The state behind AddKeyForm's fields: the first of `wallets` preselected, a wallet's keys read by `onKeys` in the click
+ * that chose it, those already in `onChain` left out. `raw`: the pasted address, else the picked key ('' = none);
+ * `onEdit` runs on each name or paste edit.
+ */
+export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) => Promise<KeyInfo[]>, onChain: { key: Address }[], onEdit = () => {}) {
+  const [name, setName] = useState('')
+  const [paste, setPaste] = useState('')
+  const [pick, setPicked] = useState('')
+  const [wallet, setWallet] = useState(wallets[0]?.id)
+  const [held, setHeld] = useState<{ id: string; keys?: KeyInfo[]; error?: string }>()
+  // `id`'s keys; called in the click that chose it (a popup wallet opens then)
+  const load = (id: string) => {
+    setHeld({ id })
+    setPicked('')
+    const still = (h?: { id: string }) => h?.id === id
+    onKeys(id).then((keys) => setHeld((h) => (still(h) ? { id, keys } : h)),
+      (e) => setHeld((h) => (still(h) ? { id, error: text(e) } : h)))
+  }
+  // ponytail: reads wallets[0]'s keys on mount, outside a click: safe only while this-browser (no popup) is registered first
+  useEffect(() => { if (wallet) load(wallet) }, [])
+  // the wallet's keys not already on the chain (all already on it: the no-keys copy)
+  const shown = held && held.id === wallet ? { ...held, keys: held.keys && addable(held.keys, onChain) } : undefined
+  const picked = pick || shown?.keys?.[0]?.address || '' // the first new one, until one is picked
+  const fields: KeyFields = {
+    wallets, wallet, held: shown, name, picked, paste,
+    onName: (n) => { setName(n); onEdit() }, onWallet: (id) => { setWallet(id); load(id) }, onPick: setPicked,
+    onPaste: (r) => { setPaste(r); onEdit() },
+  }
+  return { fields, wallet, name: name.trim(), raw: paste.trim() || picked, reset: () => { setName(''); setPaste('') } }
+}
+
+/** A bad pasted key's refusal as copy, else `copy(e)`. */
+export const addKeyError = (e: unknown, copy: (e: unknown) => string = text) => (text(e) === 'bad key' ? 'That isn’t an address or public key.' : copy(e))
 
 /**
  * The You page's keys on chain `chain` (its `me` KeyGroup): `identity` undefined until read (`onLoad` reads it, which
@@ -126,54 +165,43 @@ export function AddKeyForm(p: {
  * key asks first, and the last key can't be removed. Add key records the key under the wallet chosen in its form (one of
  * `wallets`, the first preselected), whose keys `onKeys` reads (primed in the click). `onAdd`/`onRemove` reject with
  * the message to show (a wallet without one of the keys: the workspace's refusal).
+ * `group`: another of the chain's key groups instead (its keys shown; `signers` then its members' wallets); Remove of
+ * this device's key asks only in `me`, and `onRemoveGroup` (asked first) unlists it. `walletLabel`: a key's Wallet column.
  */
 export function ChainKeysCard(p: {
   chain: string; local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; me?: Address; onLoad?(): void
   signers?: WalletOption[]; wallets: WalletOption[]; onKeys(wallet: string): Promise<KeyInfo[]>
   onAdd(raw: string, name: string, keyWallet: string, signWith?: string): Promise<void>; onRemove(key: Address, signWith?: string): Promise<void>
+  group?: KeyGroupView; walletLabel?(k: KeyView): string; onRemoveGroup?(): Promise<void>
 }) {
-  const [name, setName] = useState('')
-  const [paste, setPaste] = useState('')
-  const [pick, setPicked] = useState('')
-  const [wallet, setWallet] = useState(p.wallets[0]?.id)
-  const [held, setHeld] = useState<{ id: string; keys?: KeyInfo[]; error?: string }>()
   const [by, setBy] = useState<string>()
-  const [confirm, setConfirm] = useState(false)
-  const { busy, error, setError, run } = useRun()
+  const [confirm, setConfirm] = useState<'key' | 'group'>()
+  const { busy, error, setError, run } = useRun((e) => addKeyError(e, keyGroupError))
   const signers = p.signers ?? []
   const signWith = chosen(signers, by)
-  // `id`'s keys; called in the click that chose it (a popup wallet opens then)
-  const load = (id: string) => {
-    setHeld({ id })
-    setPicked('')
-    const still = (h?: { id: string }) => h?.id === id
-    p.onKeys(id).then((keys) => setHeld((h) => (still(h) ? { id, keys } : h)),
-      (e) => setHeld((h) => (still(h) ? { id, error: text(e) } : h)))
-  }
-  // ponytail: reads wallets[0]'s keys on mount, outside a click: safe only while this-browser (no popup) is registered first
-  useEffect(() => { if (wallet) load(wallet) }, [])
-  const keys = (p.identity !== 'unsupported' && p.identity?.keys) || []
+  const g = p.group
+  const keys = g?.keys ?? ((p.identity !== 'unsupported' && p.identity?.keys) || [])
+  const pickKey = useKeyPicker(p.wallets, p.onKeys, keys, () => setError(''))
   const mine = (a: string) => a.toLowerCase() === p.me?.toLowerCase()
-  // the wallet's keys not already on the chain (all already on it: the no-keys copy)
-  const shown = held && held.id === wallet ? { ...held, keys: held.keys && addable(held.keys, keys) } : undefined
-  const picked = pick || shown?.keys?.[0]?.address || '' // the first new one, until one is picked
-  const raw = paste.trim() || picked
-  const canAdd = !busy && !!wallet && name.trim() !== '' && raw !== ''
-  const add = () => run(() => p.onAdd(raw, name.trim(), wallet!, signWith).catch((e) => { throw new Error(text(e) === 'bad key' ? 'That isn’t an address or public key.' : text(e)) }), () => { setName(''); setPaste('') })
+  const canAdd = !busy && !!pickKey.wallet && pickKey.name !== '' && pickKey.raw !== ''
+  const add = () => run(() => p.onAdd(pickKey.raw, pickKey.name, pickKey.wallet!, signWith), pickKey.reset)
   const remove = (key: Address) => p.onRemove(key, signWith)
+  const title = g ? `Key group ${g.name}` : `Your keys on ${p.chain}`
+  const last = g ? 'A key group needs at least one key.' : 'A chain keeps at least one key.'
   return (
-    <section aria-label={`Your keys on ${p.chain}`} style={{ ...card, padding: 20, gap: 12 }}>
+    <section aria-label={title} style={{ ...card, padding: 20, gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Your keys on {p.chain}</h3>
+        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{title}</h3>
         <SignWith options={signers} value={signWith} onChange={setBy} />
       </div>
       {p.local ? muted(LOCAL)
         : p.error ? alert(p.error)
+        : g ? null
         : p.identity === undefined ? (p.onLoad ? <div><button type="button" onClick={p.onLoad} className="hov" style={S.secondary()}>Show keys</button></div> : muted('Reading…'))
         : p.identity === null ? muted(`Identity isn’t set up on ${p.chain}. Set it up on the chain’s page.`)
         : p.identity === 'unsupported' ? muted(OLD_CHAIN)
-        : <>
-            {muted('These keys can approve sessions for sites on this chain.')}
+        : muted('These keys can approve sessions for sites on this chain.')}
+      {!p.local && !p.error && (g || (p.identity && p.identity !== 'unsupported')) && <>
             <div style={rows}>
               {keys.map((k, i) => (
                 <div key={k.key} style={row(i)}>
@@ -181,20 +209,24 @@ export function ChainKeysCard(p: {
                     <span style={{ fontSize: 14, fontWeight: 600 }}>{k.name}</span>
                     <span title={k.key} style={{ fontFamily: FONT.mono, fontSize: 12, color: C.muted }}>{short(k.key)}</span>
                   </span>
+                  {p.walletLabel && <span style={{ fontSize: 13, color: C.muted }}>{p.walletLabel(k)}</span>}
                   {mine(k.key) && <span style={chip}>This device</span>}
-                  <button type="button" disabled={busy || keys.length === 1} onClick={() => (mine(k.key) ? setConfirm(true) : run(() => remove(k.key)))}
-                    title={keys.length === 1 ? 'A chain keeps at least one key.' : undefined} aria-label={`Remove ${k.name}`} className="hov" style={small(!busy && keys.length > 1)}>Remove</button>
+                  <button type="button" disabled={busy || keys.length === 1} onClick={() => (mine(k.key) && (!g || g.name === 'me') ? setConfirm('key') : run(() => remove(k.key)))}
+                    title={keys.length === 1 ? last : undefined} aria-label={`Remove ${k.name}`} className="hov" style={small(!busy && keys.length > 1)}>Remove</button>
                 </div>
               ))}
             </div>
-            <AddKeyForm wallets={p.wallets} wallet={wallet} held={shown} name={name} picked={picked} paste={paste} canAdd={canAdd}
-              onName={(n) => { setName(n); setError('') }} onWallet={(id) => { setWallet(id); load(id) }} onPick={setPicked}
-              onPaste={(r) => { setPaste(r); setError('') }} onAdd={add} />
+            <AddKeyForm {...pickKey.fields} canAdd={canAdd} onAdd={add} />
+            {g && p.onRemoveGroup && <div><button type="button" disabled={busy} onClick={() => setConfirm('group')} className="hov" style={small(!busy)}>Remove group</button></div>}
           </>}
       {alert(error)}
-      {confirm && p.me && (
+      {confirm === 'key' && p.me && (
         <Modal title="Remove this device’s key?" intro={ownKeyConfirm(p.chain, p.me, remove).intro}
-          cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, remove).onConfirm, () => setConfirm(false))} onClose={() => setConfirm(false)} />
+          cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, remove).onConfirm, () => setConfirm(undefined))} onClose={() => setConfirm(undefined)} />
+      )}
+      {confirm === 'group' && g && p.onRemoveGroup && (
+        <Modal title={`Remove key group ${g.name}?`} intro={`It’s unlisted from ${p.chain}; its contract stays on the chain.`}
+          cancelLabel="Keep it" confirmLabel="Remove group" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(p.onRemoveGroup!, () => setConfirm(undefined))} onClose={() => setConfirm(undefined)} />
       )}
     </section>
   )

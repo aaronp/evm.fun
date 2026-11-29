@@ -31,6 +31,7 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  * After it, Identity (a local chain's says it needs the cloud; a cloud chain's once its access is read) and, once set
  * up, Sessions: `identity` as read (`v` undefined while unknown, null when not set up, `'unsupported'` on a chain that predates sessions); `onSetupIdentity`/`onRevokeSession` reject with the message to show.
  * Revoke is signed through the wallet chosen in Sessions' Sign with, from `identity.signers.sessions`.
+ * Once identity is set up, `keyGroups` (the Wallets and Key groups cards) last.
  */
 export function ChainDetail(p: {
   chain: ChainRecord; me?: string; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
@@ -40,6 +41,7 @@ export function ChainDetail(p: {
   contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>
   identity?: { v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; signers?: { sessions?: WalletOption[] }; error?: string }
   onSetupIdentity?(deviceName: string): Promise<void>; onRevokeSession?(key: Address, signWith?: string): Promise<void>
+  keyGroups?: ReactNode
 }) {
   const c = p.chain
   const deployed = c.status === 'deployed'
@@ -126,6 +128,7 @@ export function ChainDetail(p: {
         && <IdentityCard local={c.status === 'local'} identity={p.identity?.v} error={p.identity?.error} admin={p.access?.me === 'admin'} onSetup={p.onSetupIdentity} />}
       {typeof p.identity?.v === 'object' && p.identity.v?.on && p.onRevokeSession
         && <SessionsCard sessions={p.identity.sessions} sites={approvedSites()} now={Date.now()} signers={p.identity.signers?.sessions} onRevoke={p.onRevokeSession} />}
+      {typeof p.identity?.v === 'object' && p.identity.v && p.keyGroups}
     </div>
   )
 }
