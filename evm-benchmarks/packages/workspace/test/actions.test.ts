@@ -70,6 +70,20 @@ test('a grant for another scope: refused, nothing sent', async () => {
   expect(await sent()).toBe(n)
 })
 
+test('a grant for another function: refused, nothing sent', async () => {
+  const other = counting(scoped.wallet, (g) => ({ ...g, scope: { ...g.scope, functions: ['0x12345678'] } }))
+  const n = await sent()
+  await expect(ws.addKey('root', B(2), 'b2', other.wallet)).rejects.toThrow('The wallet granted a different scope than was asked.')
+  expect(await sent()).toBe(n)
+})
+
+test('a grant wider than asked (any function): refused, nothing sent', async () => {
+  const other = counting(scoped.wallet, (g) => ({ ...g, scope: { ...g.scope, functions: undefined } }))
+  const n = await sent()
+  await expect(ws.addKey('root', B(2), 'b2', other.wallet)).rejects.toThrow('The wallet granted a different scope than was asked.')
+  expect(await sent()).toBe(n)
+})
+
 test('a wallet that denies: denied, nothing sent', async () => {
   deny.answer('deny')
   const n = await sent()

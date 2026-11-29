@@ -5,7 +5,7 @@ import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, k
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyStore } from '@evmb/keys'
-import { WalletError, type Grant, type GrantRequest, type Payload, type Wallet } from '@mychain/signer'
+import { WalletError, type Grant, type GrantRequest, type Payload, type Scope, type Wallet } from '@mychain/signer'
 import { Aliases, ChainAccess, HttpApi, KeyGroup, Onboarding, Profile, Session } from '@evmb/contracts'
 import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, issueTx, liveSync, mined, parseMapping, redeemTx, revokeTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
@@ -72,6 +72,11 @@ const cloud = <A>(p: Promise<A>): Promise<A> => p.catch((e) => {
 const reader = (n: SlimNode): Reader => ({ read: (fn) => fn(n) })
 const message = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Error ? e.message : String(e))
 
+/** Whether scopes `a` and `b` are the same: `functions` as a set, none matching only none (no wider grants). */
+const sameScope = (a: Scope, b: Scope) => {
+  const lc = (x?: string) => x?.toLowerCase(), fns = (s: Scope) => s.functions && [...new Set(s.functions.map(lc))].sort().join()
+  return a.chain === b.chain && a.chainId === b.chainId && same(a.contract, b.contract) && lc(a.salt) === lc(b.salt) && lc(a.session) === lc(b.session) && fns(a) === fns(b)
+}
 const encode = (c: Call) => encodeFunctionData({ abi: c.abi, functionName: c.fn, args: c.args } as never)
 const deployData = (c: Install) => encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args: c.args } as never)
 const register = (a: Alias) => encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: [a.name, a.target, a.recipe, a.params, a.access] })
@@ -513,9 +518,9 @@ export class Workspace {
       const cache = this.grants.get(wallet) ?? new Map<string, Grant>()
       this.grants.set(wallet, cache)
       const slot = `${id}|${x.to.toLowerCase()}`
-      // a cached grant for another function of this contract doesn't cover this one
+      // a cached grant for another function of this contract isn't this one's
       const had = cache.get(slot)
-      const cached = had && (!had.scope.functions || had.scope.functions.some((f) => same(f, selector))) ? had : undefined
+      const cached = had && sameScope(had.scope, r) ? had : undefined
       const ask = async () => { cache.delete(slot); const g = this.checked(r, await wallet.grant(r)); cache.set(slot, g); return g }
       try {
         await this.signed(id, purpose, cached ?? await ask(), x, role)
@@ -529,8 +534,7 @@ export class Workspace {
   /** `g` if it's a grant for `r`: one of `r.keys`, over `r`'s scope; else the refusal. */
   private checked(r: GrantRequest, g: Grant): Grant {
     if (!r.keys.some((k) => same(k, g.key.address))) throw new Error(`This wallet's key isn't one this chain allows for ${r.purpose}.`)
-    const s = g.scope, eq = (a?: string, b?: string) => a?.toLowerCase() === b?.toLowerCase()
-    if (!same(s.contract, r.contract) || s.chainId !== r.chainId || !eq(s.salt, r.salt) || !eq(s.session, r.session)) throw new Error('The wallet granted a different scope than was asked.')
+    if (!sameScope(g.scope, r)) throw new Error('The wallet granted a different scope than was asked.')
     return g
   }
 
