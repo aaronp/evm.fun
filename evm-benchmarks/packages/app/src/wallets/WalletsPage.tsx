@@ -49,9 +49,9 @@ export function WalletPage(p: {
   const [busy, setBusy] = useState(false)
   const { generator, store } = p.wallet
   const [algorithm, setAlgorithm] = useState(generator?.algorithms[0] ?? '')
-  const read = () => p.wallet.keys().then((k) => { setKeys(k); setError('') }, (e) => setError(cancelled(e) ? '' : text(e)))
+  const read = (show = (e: unknown) => (cancelled(e) ? '' : text(e))) => p.wallet.keys().then((k) => { setKeys(k); setError('') }, (e) => setError(show(e)))
   useEffect(() => { if (!p.connects) void read() }, [])
-  const connect = () => { p.prime(); void read() }
+  const connect = () => { p.prime(); void read((e) => walletError(e, p.label)) }
   // primed first thing in the click (a popup wallet opens then), then the wallet's own screen
   const add = (make: () => Promise<KeyInfo>) => {
     if (p.connects) p.prime()
@@ -89,7 +89,7 @@ export function WalletPage(p: {
           {h3('Keys')}
           {muted(p.chain ? `The keys ${p.label} holds, as ${p.chain}’s key groups name them.` : `The keys ${p.label} holds. Pick a chain to see its key groups’ names for them.`)}
         </div>
-        {alert(error)}
+        {error === 'Cancelled.' ? muted(error) : alert(error)}
         {done && <p role="status" style={{ margin: 0, fontSize: 13, color: C.text }}>{done}</p>}
         {p.groupsError ? alert(p.groupsError)
           : p.chain && !p.groups && p.onLoadGroups && <div><button type="button" onClick={p.onLoadGroups} className="hov" style={S.secondary()}>Show key groups</button></div>}

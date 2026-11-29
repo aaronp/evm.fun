@@ -21,6 +21,15 @@ export function keyRows(keys: KeyInfo[], groups: KeyGroupView[] | undefined): Ke
   })
 }
 
-/** A Generate or Import refusal from wallet `label`, as copy: cancelled (its screen or the passphrase prompt), can't, else `text(e)`. */
-export const walletError = (e: unknown, label: string): string =>
-  cancelled(e) ? 'Cancelled.' : e instanceof WalletError && e.code === 'unavailable' ? `${label} can't do that.` : text(e)
+/**
+ * A Connect, Generate or Import refusal from wallet `label`, as copy: cancelled (its screen or the passphrase prompt),
+ * its window closed, can't (a bare `unavailable` or the serving end's "does not …"), else `text(e)`.
+ */
+export function walletError(e: unknown, label: string): string {
+  if (cancelled(e)) return 'Cancelled.'
+  if (e instanceof WalletError && e.code === 'unavailable') {
+    if (e.message === 'the wallet window closed') return `The ${label} window closed.`
+    if (e.message === 'unavailable' || / does not /.test(e.message)) return `${label} can't do that.`
+  }
+  return text(e)
+}

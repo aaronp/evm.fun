@@ -7,6 +7,9 @@ import { cancelled, text } from '../src/state'
 import type { KeyGroupView, KeyView } from '@evmb/workspace'
 import { appWallets, browserWallet, manualWallet } from '../src/wallets/wallets'
 import { keyRows, walletError } from '../src/wallets/view'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { WalletPage } from '../src/wallets/WalletsPage'
 
 /** A key store holding `accounts`, signing without a passphrase. */
 const store = (...accounts: ReturnType<typeof privateKeyToAccount>[]) => ({
@@ -188,7 +191,26 @@ describe('the Wallets section', () => {
     expect(walletError(new Error('cancelled'), 'This browser')).toBe('Cancelled.') // the passphrase prompt
     expect(walletError(new WalletError('unavailable'), 'Simple wallet')).toBe('Simple wallet can\'t do that.')
     expect(walletError(new WalletError('unavailable', 'this wallet does not import keys'), 'Simple wallet')).toBe('Simple wallet can\'t do that.')
+    expect(walletError(new WalletError('unavailable', 'the wallet window closed'), 'Simple wallet')).toBe('The Simple wallet window closed.')
+    expect(walletError(new WalletError('unavailable', 'the wallet window was blocked'), 'Simple wallet')).toBe('the wallet window was blocked')
+    expect(walletError(new WalletError('unavailable', 'the wallet failed'), 'Simple wallet')).toBe('the wallet failed')
     expect(walletError(new WalletError('revoked'), 'Simple wallet')).toBe(text(new WalletError('revoked')))
     expect(walletError(new Error('disk full'), 'This browser')).toBe('disk full')
+  })
+
+  test('a wallet page offers Generate and Import only where the wallet does, and a popup wallet Connect before either', () => {
+    const page = (wallet: object, connects = false) => renderToStaticMarkup(createElement(WalletPage, { id: 'w', label: 'W', wallet: { keys: async () => [], grant: async () => { throw new Error() }, ...wallet }, connects, prime: () => {} }))
+    const both = { generator: { algorithms: ['secp256k1'], generate: async () => ({ address: A }) }, store: { import: async () => ({ address: A }) } }
+    const neither = page({})
+    expect(neither).not.toContain('>Generate<')
+    expect(neither).not.toContain('>Import…<')
+    expect(neither).not.toContain('>Connect<')
+    const offers = page(both)
+    expect(offers).toContain('>Generate<')
+    expect(offers).toContain('>Import…<')
+    const popup = page(both, true)
+    expect(popup).toContain('>Connect<')
+    expect(popup).not.toContain('>Generate<')
+    expect(popup).not.toContain('>Import…<')
   })
 })

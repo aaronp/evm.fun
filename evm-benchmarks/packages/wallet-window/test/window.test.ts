@@ -168,6 +168,23 @@ test('a non-WalletError from the wallet reaches the client as unavailable', asyn
   expect(await w.grant(grantRequest([])).catch(e => e.code)).toBe('denied')
 })
 
+test('a cancelled passphrase in the wallet (Error cancelled) reaches the client as denied, for generate, import, grant and sign', async () => {
+  const links = memoryLinks(APP, WALLET)
+  const no = async (): Promise<never> => { throw new Error('cancelled') }
+  serveWallet({
+    keys: async () => [], generator: { algorithms: ['secp256k1'], generate: no }, store: { import: no },
+    grant: async () => ({ key: { address: '0x0000000000000000000000000000000000000001' }, scope: { chain: 'c', chainId: 1, contract: '0x0000000000000000000000000000000000000002', functions: [] }, mode: 'wallet', signer: () => ({ key: { address: '0x0000000000000000000000000000000000000001' }, sign: no }), revoke: async () => {} }) as never,
+  }, links.wallet)
+  const w = windowWallet(async () => links.client, { generator: ['secp256k1'], store: true })
+  expect(await w.generator!.generate({ algorithm: 'secp256k1' }).catch(e => e.code)).toBe('denied')
+  expect(await w.store!.import().catch(e => e.code)).toBe('denied')
+  const g = await w.grant(grantRequest([]))
+  expect(await g.signer().sign({ kind: 'typed', typedData: { domain: {}, types: {}, primaryType: 'Action', message: {} } }, 'p').catch(e => e.code)).toBe('denied')
+  const links2 = memoryLinks(APP, WALLET)
+  serveWallet({ keys: async () => [], grant: no }, links2.wallet)
+  expect(await windowWallet(async () => links2.client).grant(grantRequest([])).catch(e => e.code)).toBe('denied')
+})
+
 test('windowWallet opens on first call, reuses while open, reopens once closed', async () => {
   let opened = 0
   let current: ReturnType<typeof memoryLinks>

@@ -45,8 +45,9 @@ export function serveWallet(wallet: Wallet, link: Link, o: { origins?: string[] 
     try {
       link.post({ v: PROTOCOL, id: r.id, ok: true, result: await answer(r, origin) })
     } catch (e) {
-      const known = e instanceof WalletError
-      link.post({ v: PROTOCOL, id: r.id, ok: false, code: known ? e.code : 'unavailable', message: known ? e.message : 'the wallet failed' })
+      // a passphrase prompt the user closed (passphraseProvider's Error('cancelled')) is a refusal, not a failure
+      const w = e instanceof WalletError ? e : e instanceof Error && e.message === 'cancelled' ? new WalletError('denied', 'cancelled') : undefined
+      link.post({ v: PROTOCOL, id: r.id, ok: false, code: w ? w.code : 'unavailable', message: w ? w.message : 'the wallet failed' })
     }
   })
   link.post({ v: PROTOCOL, op: 'ready' })

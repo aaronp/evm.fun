@@ -31,23 +31,29 @@ test('the wallet generates through the vault and imports through its import form
     importKey: async (k: string) => { added.push(k); return a },
   }
   const el = () => ({ onclick: null as null | (() => void) })
-  const form = { box: { hidden: true }, key: { value: '' }, ok: el(), cancel: el() }
+  const form = { box: { hidden: true }, key: { value: '' }, error: { textContent: '' as string | null }, ok: el(), cancel: el() }
   const w = localWallet(vault, { decide: async () => 'deny', confirm: async () => false }, undefined, simpleKeys(vault, form))
   expect(w.generator?.algorithms).toEqual(['secp256k1'])
   expect(await w.generator!.generate({ algorithm: 'secp256k1' })).toEqual({ address: a })
 
   const p = w.store!.import()
   expect(form.box.hidden).toBe(false)
-  form.key.value = ' 0xabc '
+  for (const bad of ['', '0xabc']) { // a bad or empty key: the form stays open, saying so
+    form.key.value = bad
+    form.ok.onclick!()
+    expect(form).toMatchObject({ box: { hidden: false }, error: { textContent: "That isn't a private key" } })
+  }
+  const pk = `0x${'ab'.repeat(32)}`
+  form.key.value = ` ${pk} `
   form.ok.onclick!()
   expect(await p).toEqual({ address: a })
-  expect(added).toEqual(['0xabc'])
-  expect(form).toMatchObject({ box: { hidden: true }, key: { value: '' } })
+  expect(added).toEqual([pk])
+  expect(form).toMatchObject({ box: { hidden: true }, key: { value: '' }, error: { textContent: '' } })
 
   const q = w.store!.import()
   form.key.value = '0xdef'
   form.cancel.onclick!()
   expect(await q.catch(e => (e as WalletError).code)).toBe('denied')
-  expect(added).toEqual(['0xabc'])
+  expect(added).toEqual([pk])
   expect(form.box.hidden).toBe(true)
 })

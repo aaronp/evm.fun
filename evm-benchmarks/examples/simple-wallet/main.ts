@@ -51,7 +51,7 @@ const wallet = localWallet(store, {
   confirm: (_r, payload, purpose) => card('Sign request', describe({ payload, purpose }), [], () => true, false),
 }, localStorage, simpleKeys(
   { generate: () => store.generate().finally(show), importKey: k => store.importKey(k).finally(show) }, // keys added by a request show up too
-  { box: $('import-form'), key: $<HTMLInputElement>('import-pk'), ok: $('import-ok'), cancel: $('import-cancel') }))
+  { box: $('import-form'), key: $<HTMLInputElement>('import-pk'), error: $('import-error'), ok: $('import-ok'), cancel: $('import-cancel') }))
 
 show()
 if (window.opener) serveWallet(wallet, openerLink())
