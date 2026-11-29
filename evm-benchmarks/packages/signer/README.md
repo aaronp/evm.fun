@@ -9,5 +9,7 @@ the key; the grant gives a `Signer` that signs EIP-712 typed data (65-byte signa
 - A `Signer.sign` implementation must call `inScope(grant.scope, grant.mode, payload)` and reject
   `WalletError('out-of-scope')` when it is false; the scope check lives in the signer, not in its caller.
 - `@mychain/signer/memory`: `memoryWallet()`, one random key in memory, for tests.
+- `createWallets()`: a registry of wallets by opaque id (`register(id, wallet, label?)`, `get(id)` → `Found`,
+  `list()`); `get` of an unknown id is `{ ok: false, reason: 'not-found' }`. Callers never parse an id.
 
 Depends only on `viem` (peer). `bun run build` writes `dist/`; tests run one file at a time (`bun run test`).
