@@ -73,25 +73,221 @@ Users record what and where each device key is ("my work computer", "the family 
 **Chain workspace (t-151):** this becomes the design's **Contacts** contract: people and devices with their public keys (added by hand or fetched from a URL), which the access picker resolves.
 ```
 
-### Move evm.fun to mychain.dev
-- id: t-142
-- parent: t-108
-- tags: infra, web, size-S
+### Governance.sol: a self-governed allow-list as ChainAccess admin
+- id: t-147
+- parent: t-151
+- tags: chains, contracts, size-M
 - history:
-  - Backlog @ 2026-11-23T18:00:00Z
+  - Backlog @ 2026-11-24T12:00:00Z
 
 ```md
-evm.fun is served at `aaronp.github.io/evm.fun/`. Serve it at `mychain.dev` (the worker's CORS already allows `https://mychain.dev`). **Settled (2026-11-25):** mychain.dev fronts evm.fun; the new Chain workspace app (t-151, `packages/app`) is local only for now, and where it is hosted is decided later.
+The chain ACL checks only the submitting key; what a tx's sender may do is up to the contracts (ADR-0025). A `Governance.sol` that holds an allow-list and votes members in and out, and is itself the `ChainAccess` admin, so the owner key is no longer the single authority.
 
-Aaron's DNS steps: in Cloudflare (once `mychain.dev` is a zone, t-134), add a `CNAME` record `mychain.dev` (or `www`) → `aaronp.github.io` (DNS only), then repo Settings → Pages → Custom domain `mychain.dev`, and tick Enforce HTTPS once the certificate is issued. The Pages build adds a `CNAME` file containing `mychain.dev` to the published folder (e.g. `packages/web/public/CNAME`) so each deploy keeps the setting.
-
-Check: the app's HashRouter and relative assets still work at the root path; `cloud.mychain.dev` and `mychain.dev` share the zone, so nothing changes for the worker.
+**Chain workspace (t-151):** allow-lists are reusable: other contracts (key/value store, ERC20, escrow) point at a governance allow-list for who may act, instead of keeping their own; the design's "groups" are these allow-lists.
 ```
 
 ```dod
-- [ ] Aaron: DNS `CNAME` and the Pages custom domain set
-- [ ] A `CNAME` file in the Pages build output
-- [ ] https://mychain.dev loads the playground and reaches the worker (CORS)
+- [ ] A governance contract is the chain's admin; adding or removing a member goes through it
+- [ ] A `Follower` write to it settles confirmed or conflicted like any other
+```
+
+### Bind session approve to the grant
+- id: t-167
+- parent: t-151
+- tags: identity, wallets, size-S
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Bind session-mode `approve`'s `key` and `siteHash` to the grant (plan 32 parked this; do it before any session grants go over a window). Backlog 1 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### welive.here as a wallet (library first; popup wallet optional) — kind to decide
+- id: t-165
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Next @ 2026-11-29T13:36:22Z by Claude
+  - Backlog @ 2026-11-29T21:00:00Z by Claude (merged t-168)
+
+```md
+welive.here as a wallet for the app. The kind is undecided: the library wallet is recommended first (welive.here imports mychain.dev, has its own modals and a "don't ask me again"; a walkthrough), and serving `mychain-wallet/1` (`serveWallet`) as a popup wallet, so "A wallet at a URL" can point at it, is optional later. Whichever is built, repeat t-164's browser check with welive.here in place of the simple wallet. Merged t-168 (use case (b)). Designs: `docs/superpowers/specs/2026-11-29-wallet-grant-signer-design.md`; backlog 2 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Use case (c): an eyam-style app using both
+- id: t-169
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+An eyam-style app using both the app and the library wallet; a walkthrough. Backlog 3 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### On-chain Session.revoke on grant revoke
+- id: t-170
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Sign `Session.revoke` on chain when a session grant is revoked (R98). Backlog 4 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Encrypt the wallet request to the key
+- id: t-171
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+The request encrypted to the key's public key (ECIES), and the public key kept in key metadata. Backlog 5 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Phone wallets
+- id: t-172
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Phone wallets: a QR code and a relay for the reply; other channels (text, email). Backlog 6 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### MetaMask wallet
+- id: t-173
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+MetaMask wallet (EIP-1193), after a distinct chain id per chain. Backlog 7 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Signing preferences on chain
+- id: t-175
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Signing preferences held on chain (per key, per contract: ask / don't ask). Backlog 9 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### One walkthrough engine
+- id: t-176
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Share one walkthrough engine between benchmarks and the app. Backlog 10 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Package split and publishing
+- id: t-177
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Package split and publishing (roadmap step 6). Backlog 11 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Rename signingUrl to walletId
+- id: t-178
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Rename KeyGroup's `signingUrl` to `walletId`, and let a key's metadata be updated. Also a shared naming convention for wallet ids (R99). Backlog 12 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### The app's own key leaves me
+- id: t-179
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+The app's own key leaves `me` (reader or session role), with the chain policy. Backlog 13 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Host reads the chain policy: the worker resolves who may create chains and redeem from policy, not ROOT_ADMIN (roadmap step 2)
+- id: t-180
+- parent: t-151
+- tags: identity, chains, size-L
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+The worker resolves who may create chains and redeem from the chain policy, not `ROOT_ADMIN`. Roadmap step 2. Depends on t-174.
+```
+
+### Thresholds and the inbox (kt): k-of-n KeyGroup actions (roadmap step 4)
+- id: t-181
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+`kt` on KeyGroups: k-of-n actions, and a contract that collects signatures on one action (the inbox). Roadmap step 4.
+```
+
+### A distinct chain id per chain
+- id: t-182
+- parent: t-151
+- tags: identity, chains, size-M
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+Today every chain signs with 31337 (`core/src/tx.ts:12`). Give each chain its own id before MetaMask (t-173).
+```
+
+### Decoded-call display in signing prompts, against blind signing (R95)
+- id: t-183
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+Show the decoded call in signing prompts so users do not blind-sign (R95).
+```
+
+### Example: built-in and remote wallets in one registry
+- id: t-184
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+A standalone page under `examples/` with `createWallets()` registering `built-in` and `remote`, a KeyGroup with keys in both, and a contract policy needing one. After t-174.
+```
+
+### Audit access controls for inconsistencies
+- id: t-186
+- parent: t-151
+- tags: identity, access, size-M
+- history:
+  - Backlog @ 2026-11-29T22:00:00Z by Claude
+
+```md
+Audit the access controls for inconsistencies (found in plan 34, see the entities section of `docs/architecture.md`): ChainAccess's own `IKeyGroup` beside `IAllows`; AllowList and KeyGroup are both self-governing key lists; the app's off-chain contact "groups" are not key groups. Settle one key-set model before or with t-174.
 ```
 
 ### Invites: single-use or multi-use within a TTL
@@ -133,24 +329,6 @@ Spiked ([docs/spikes/cf-views.md](../spikes/cf-views.md)): `Aliases.sol` in gene
 From t-128: the block timestamp is the only nondeterminism between the DO and replicas, pinned today through a webevm internal. Upstream `mine({timestamp})` and a dump without state history.
 
 Also found in the access spike (129e7fd): webevm 0.9.1 `loadState` keeps accounts absent from the snapshot, so rolling back a refused block left the new sender's nonce behind (DO/replica drift). The spike rebuilds the node on rollback (~10 ms); fix upstream. The `Follower` (t-132) rebases on a fresh node for the same reason.
-```
-
-### Governance.sol: a self-governed allow-list as ChainAccess admin
-- id: t-147
-- parent: t-151
-- tags: chains, contracts, size-M
-- history:
-  - Backlog @ 2026-11-24T12:00:00Z
-
-```md
-The chain ACL checks only the submitting key; what a tx's sender may do is up to the contracts (ADR-0025). A `Governance.sol` that holds an allow-list and votes members in and out, and is itself the `ChainAccess` admin, so the owner key is no longer the single authority.
-
-**Chain workspace (t-151):** allow-lists are reusable: other contracts (key/value store, ERC20, escrow) point at a governance allow-list for who may act, instead of keeping their own; the design's "groups" are these allow-lists.
-```
-
-```dod
-- [ ] A governance contract is the chain's admin; adding or removing a member goes through it
-- [ ] A `Follower` write to it settles confirmed or conflicted like any other
 ```
 
 ### Re-point contract records after a re-signed deploy
@@ -822,203 +1000,55 @@ Currently the playground is served via GH pages.
 Having a real means to deploy their chains would be awesome
 ```
 
-### Bind session approve to the grant
-- id: t-167
-- parent: t-151
-- tags: identity, wallets, size-S
+### Move evm.fun to mychain.dev
+- id: t-142
+- parent: t-108
+- tags: infra, web, size-S
 - history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
+  - Backlog @ 2026-11-23T18:00:00Z
 
 ```md
-Bind session-mode `approve`'s `key` and `siteHash` to the grant (plan 32 parked this; do it before any session grants go over a window). Backlog 1 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+evm.fun is served at `aaronp.github.io/evm.fun/`. Serve it at `mychain.dev` (the worker's CORS already allows `https://mychain.dev`). **Settled (2026-11-25):** mychain.dev fronts evm.fun; the new Chain workspace app (t-151, `packages/app`) is local only for now, and where it is hosted is decided later.
+
+Aaron's DNS steps: in Cloudflare (once `mychain.dev` is a zone, t-134), add a `CNAME` record `mychain.dev` (or `www`) → `aaronp.github.io` (DNS only), then repo Settings → Pages → Custom domain `mychain.dev`, and tick Enforce HTTPS once the certificate is issued. The Pages build adds a `CNAME` file containing `mychain.dev` to the published folder (e.g. `packages/web/public/CNAME`) so each deploy keeps the setting.
+
+Check: the app's HashRouter and relative assets still work at the root path; `cloud.mychain.dev` and `mychain.dev` share the zone, so nothing changes for the worker.
 ```
 
-### welive.here as a wallet (library first; popup wallet optional) — kind to decide
-- id: t-165
-- parent: t-151
-- tags: identity, wallets, size-L
-- history:
-  - Next @ 2026-11-29T13:36:22Z by Claude
-  - Backlog @ 2026-11-29T21:00:00Z by Claude (merged t-168)
-
-```md
-welive.here as a wallet for the app. The kind is undecided: the library wallet is recommended first (welive.here imports mychain.dev, has its own modals and a "don't ask me again"; a walkthrough), and serving `mychain-wallet/1` (`serveWallet`) as a popup wallet, so "A wallet at a URL" can point at it, is optional later. Whichever is built, repeat t-164's browser check with welive.here in place of the simple wallet. Merged t-168 (use case (b)). Designs: `docs/superpowers/specs/2026-11-29-wallet-grant-signer-design.md`; backlog 2 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```dod
+- [ ] Aaron: DNS `CNAME` and the Pages custom domain set
+- [ ] A `CNAME` file in the Pages build output
+- [ ] https://mychain.dev loads the playground and reaches the worker (CORS)
 ```
 
-### Use case (c): an eyam-style app using both
-- id: t-169
-- parent: t-151
-- tags: identity, wallets, size-L
+### Passkey-PRF UnlockProvider (unlock and encrypt keys with a passkey)
+- id: t-189
+- tags: keys, wallets, size-M
 - history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
+  - Backlog @ 2026-11-30T08:00:00Z
 
 ```md
-An eyam-style app using both the app and the library wallet; a walkthrough. Backlog 3 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+An `UnlockProvider` for `@evmb/keys` that unlocks and encrypts the vault's keys with a passkey (WebAuthn PRF extension) instead of a passphrase. Follows plan 36.
 ```
 
-### On-chain Session.revoke on grant revoke
-- id: t-170
-- parent: t-151
-- tags: identity, wallets, size-M
-- history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
-
-```md
-Sign `Session.revoke` on chain when a session grant is revoked (R98). Backlog 4 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```dod
+- [ ] A passkey unlocks This browser's keys; no passphrase prompt
+- [ ] Fallback when PRF is unsupported
 ```
 
-### Encrypt the wallet request to the key
-- id: t-171
-- parent: t-151
-- tags: identity, wallets, size-L
+### Keys in other algorithms that sign chain actions (P-256 verification in contracts)
+- id: t-190
+- tags: keys, contracts, size-L
 - history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
+  - Backlog @ 2026-11-30T08:00:00Z
 
 ```md
-The request encrypted to the key's public key (ECIES), and the public key kept in key metadata. Backlog 5 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+`KeyGenerator.algorithms` can list more than secp256k1, but only secp256k1 signatures verify in contracts today. Add P-256 (passkey and secure-enclave keys) verification to the signed-action path so such keys can sign chain actions. Follows plan 36.
 ```
 
-### Phone wallets
-- id: t-172
-- parent: t-151
-- tags: identity, wallets, size-L
-- history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
-
-```md
-Phone wallets: a QR code and a relay for the reply; other channels (text, email). Backlog 6 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
-```
-
-### MetaMask wallet
-- id: t-173
-- parent: t-151
-- tags: identity, wallets, size-M
-- history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
-
-```md
-MetaMask wallet (EIP-1193), after a distinct chain id per chain. Backlog 7 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
-```
-
-### Signing preferences on chain
-- id: t-175
-- parent: t-151
-- tags: identity, wallets, size-M
-- history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
-
-```md
-Signing preferences held on chain (per key, per contract: ask / don't ask). Backlog 9 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
-```
-
-### One walkthrough engine
-- id: t-176
-- parent: t-151
-- tags: identity, wallets, size-M
-- history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
-
-```md
-Share one walkthrough engine between benchmarks and the app. Backlog 10 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
-```
-
-### Package split and publishing
-- id: t-177
-- parent: t-151
-- tags: identity, wallets, size-L
-- history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
-
-```md
-Package split and publishing (roadmap step 6). Backlog 11 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
-```
-
-### Rename signingUrl to walletId
-- id: t-178
-- parent: t-151
-- tags: identity, wallets, size-M
-- history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
-
-```md
-Rename KeyGroup's `signingUrl` to `walletId`, and let a key's metadata be updated. Also a shared naming convention for wallet ids (R99). Backlog 12 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
-```
-
-### The app's own key leaves me
-- id: t-179
-- parent: t-151
-- tags: identity, wallets, size-M
-- history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
-
-```md
-The app's own key leaves `me` (reader or session role), with the chain policy. Backlog 13 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
-```
-
-### Host reads the chain policy: the worker resolves who may create chains and redeem from policy, not ROOT_ADMIN (roadmap step 2)
-- id: t-180
-- parent: t-151
-- tags: identity, chains, size-L
-- history:
-  - Backlog @ 2026-11-29T21:00:00Z by Claude
-
-```md
-The worker resolves who may create chains and redeem from the chain policy, not `ROOT_ADMIN`. Roadmap step 2. Depends on t-174.
-```
-
-### Thresholds and the inbox (kt): k-of-n KeyGroup actions (roadmap step 4)
-- id: t-181
-- parent: t-151
-- tags: identity, wallets, size-L
-- history:
-  - Backlog @ 2026-11-29T21:00:00Z by Claude
-
-```md
-`kt` on KeyGroups: k-of-n actions, and a contract that collects signatures on one action (the inbox). Roadmap step 4.
-```
-
-### A distinct chain id per chain
-- id: t-182
-- parent: t-151
-- tags: identity, chains, size-M
-- history:
-  - Backlog @ 2026-11-29T21:00:00Z by Claude
-
-```md
-Today every chain signs with 31337 (`core/src/tx.ts:12`). Give each chain its own id before MetaMask (t-173).
-```
-
-### Decoded-call display in signing prompts, against blind signing (R95)
-- id: t-183
-- parent: t-151
-- tags: identity, wallets, size-M
-- history:
-  - Backlog @ 2026-11-29T21:00:00Z by Claude
-
-```md
-Show the decoded call in signing prompts so users do not blind-sign (R95).
-```
-
-### Example: built-in and remote wallets in one registry
-- id: t-184
-- parent: t-151
-- tags: identity, wallets, size-M
-- history:
-  - Backlog @ 2026-11-29T21:00:00Z by Claude
-
-```md
-A standalone page under `examples/` with `createWallets()` registering `built-in` and `remote`, a KeyGroup with keys in both, and a contract policy needing one. After t-174.
-```
-
-### Audit access controls for inconsistencies
-- id: t-186
-- parent: t-151
-- tags: identity, access, size-M
-- history:
-  - Backlog @ 2026-11-29T22:00:00Z by Claude
-
-```md
-Audit the access controls for inconsistencies (found in plan 34, see the entities section of `docs/architecture.md`): ChainAccess's own `IKeyGroup` beside `IAllows`; AllowList and KeyGroup are both self-governing key lists; the app's off-chain contact "groups" are not key groups. Settle one key-set model before or with t-174.
+```dod
+- [ ] A P-256 key in a KeyGroup signs an action a contract accepts
+- [ ] Wallets offering P-256 generate it through `KeyGenerator`
 ```
 
 ## Next
@@ -1092,8 +1122,6 @@ Soak results, 2026-11-23, `make soak-node` exit 0 (commit = SQL write only; rows
     {"height":9000,"commitMsAvg":0.578,"rowsWrittenAvg":8,"bytesWrittenAvg":9871,"heapMB":40.9,"memMB":57.4}
     {"height":10000,"commitMsAvg":0.576,"rowsWrittenAvg":8,"bytesWrittenAvg":9875,"heapMB":40.6,"memMB":56.9}
     OK: roots and next blocks match at 2500, 5000, 10000; memory and commit time flat
-
-
 ```
 
 ```dod
@@ -1597,6 +1625,24 @@ Key groups hold keys from different wallets. Workspace: `keyGroups`, `createKeyG
 - [ ] Checked in a browser (Aaron): run the Key groups across wallets walkthrough end to end with the simple wallet on 5181 (make wallet)
 ```
 
+### Wallets in the nav: key generators and key stores
+- id: t-188
+- tags: wallets, keys, web, size-L
+- history:
+  - Doing @ 2026-11-30T08:00:00Z by Claude
+
+```md
+Generating and importing keys become operations a wallet offers (`Wallet.generator`, `Wallet.store`), shown in a top-level Wallets section that lists each wallet's keys with names and key groups from the chain. Profile-menu Generate and Import are gone. Plan 36; [design](docs/superpowers/specs/2026-11-30-wallets-nav-key-generators-stores-design.md); ADR-0033. Aaron, 2026-11-30.
+
+**Known limits:** every `unavailable` reads "<label> can't do that." (including a closed popup); the simple wallet handles one import at a time and an empty or malformed key closes its form; on a local chain the Wallets view shows only the key address (key groups are read on cloud chains); no typecheck in the app.
+```
+
+```dod
+- [x] `@mychain/signer` KeyGenerator and KeyStore, protocol ops and conformance; wallet-local, wallet-window and the simple wallet serve them; KeyStore renamed KeyVault internally
+- [x] App Wallets section, Connect, Generate and Import; ADR-0033 and READMEs written
+- [ ] Checked in a browser (Aaron): generate and import in This browser and in the simple wallet from Wallets; the imported ROOT key works for Root moves to a wallet
+```
+
 ## Done
 
 ### Spike: SpacetimeDB as a deploy destination
@@ -1678,6 +1724,26 @@ Spike result (branch spike-cf-chain, commit 1c24e48, `bun spike/cf-chain/demo.ts
 - [x] device replicas (Bun) replay accepted blocks: same state root and block hash every block; fresh replay of 24 blocks matches in 45 ms
 - [ ] replica in a real browser (bundles, not run); playground ChainHandle over the remote chain (not attempted)
 Findings: snapshot holds full history (~2.8 KB per small block, rewritten every block); block/genesis timestamp is the only nondeterminism and is pinned via a webevm internal.
+```
+
+## Goals
+
+### Goals
+- id: t-187
+- history:
+  - Goals @ 2026-11-29T22:41:08.375Z
+
+```md
+- Add Wallet (welive.here, local) which can create keys
+- Manage Profile -> KeyGroups in mychain.dev
+- Manage Contract Policies (for Onboarding)
+- Have 'Members' KeyGroup
+- Add and remove devices
+
+
+We need an 'Identity' layer which goes between Contract Policy and KeyGroup.
+
+An Identity can be another Identity or KeyGroup.
 ```
 
 ## Archive <!-- archive -->

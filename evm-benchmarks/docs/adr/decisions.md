@@ -1693,7 +1693,7 @@ If the app asks a wallet for a grant scoped to one chain, contract and set of fu
 - Session-mode bounds: a session grant signs only a `Session.approve` on the scope's Session with `chainWrite` false, at least one grant, every grant's target the scope's contract, and an expiry at most 31 days away (the 30-day default plus a day's slack). Identity actions refuse a session-mode grant (revoking it) and need the wallet's own signature; wallet-local refuses a session-mode decision for a request without a Session. In wallet mode the inner call must be at least a selector long.
 
 - Wallets sign typed data only. The app's own key (`o.me`) signs worker requests and transactions, and relays signed actions, since anyone may submit an `act` (ADR-0029).
-- Implementations: `@mychain/wallet-local` (any KeyStore; grants remembered per origin, chain, contract and key, revoke forgets them; policies `auto` and `confirm`), `@mychain/wallet-window` (the `mychain-wallet/1` protocol over `postMessage`, `windowWallet` and `serveWallet`), and `memoryWallet` for tests. `examples/simple-wallet` serves wallet-local through wallet-window on 5181. A conformance suite is run against each.
+- Implementations: `@mychain/wallet-local` (any KeyVault; grants remembered per origin, chain, contract and key, revoke forgets them; policies `auto` and `confirm`), `@mychain/wallet-window` (the `mychain-wallet/1` protocol over `postMessage`, `windowWallet` and `serveWallet`), and `memoryWallet` for tests. `examples/simple-wallet` serves wallet-local through wallet-window on 5181. A conformance suite is run against each.
 - The wallet-window origin is the browser event's, never the message's; a message that supplies one is rejected. Grant ids are bound to the origin that got them. A popup reload or navigation ends the link. `popupLink.prime()` opens the popup synchronously in the click, so blockers allow it.
 - Workspace: `Options.wallet`; `eligible(chain, contract, action)` returns the keys allowed to sign, today the chain's `me` members. The wallet's key must be eligible and its signature must be 65 bytes from that key; otherwise the refusal copy is shown and nothing is sent. `sessionGrant` covers data contracts. `submitSigned` is removed and no workspace method returns a `PendingAction`; copy and paste is a Wallet with a dialog.
 - App: a wallet choice (This browser, A wallet at a URL, Copy and paste), on the identity card and the You page's keys card. The approval page still signs with this browser's wallet.
@@ -1818,4 +1818,55 @@ key-groups-as-aliases. Claude's calls: signers read from the group's own rule ra
 ## Consequences
 - Builds on ADR-0031 (wallets by id) and ADR-0030; plan 35 (the chain policy, t-174) revises who may change a group.
 - Card t-185; audit of access controls t-186.
+- approver: Aaron
+
+---
+id: ADR-0033
+title: "Wallets in the nav: key generators and key stores"
+status: accepted
+date: 2026-11-30
+tags: architecture, wallets, keys, signer
+decision: composed-generator-store
+---
+
+## Goal
+Make generating and importing keys things a wallet offers, shown where wallets are (a Wallets section), instead of profile-menu actions that only work on this browser's keys.
+
+## Hypothesis
+If `Wallet` stays minimal (grant and sign) and gains two optional parts, `KeyGenerator` and `KeyStore`, every wallet (this browser, a popup, a future phone or library) can offer them without the app branching on wallet ids.
+
+## People
+- Aaron, who wants wallets in the nav with their keys, and Generate and Import on the wallets that can
+- Wallet authors, who implement only what their wallet can do
+
+## Criteria
+- a wallet with neither part is complete; the app shows Generate and Import only when the wallet has them
+- an imported private key never reaches the app from another wallet; the wallet takes it on its own screen
+- wallets hold keys and sign; names, algorithms and wallet ids live in KeyGroup entries on chain
+
+## Solution: optional `generator` and `store` on `Wallet`
+- `@mychain/signer`: `KeyGenerator { algorithms; generate({ algorithm }) }` and `KeyStore { import() }`, optional `Wallet.generator` / `Wallet.store`; protocol ops `generate` and `import` (results `KeyInfo`); conformance cases for both; `memoryWallet` offers both.
+- `localWallet(vault, policy, store?, keys?)` offers them over the vault. An unknown algorithm is `unavailable`; a cancelled import screen is `denied`.
+- `windowWallet(open, { generator?, store? })` declares them; `serveWallet` relays them or answers `unavailable`. The simple wallet serves both, with its own import form (Import / Cancel).
+- Internal `KeyStore` / `BrowserKeyStore` (`@evmb/keys`, wallet-local) renamed `KeyVault` / `BrowserKeyVault`, freeing "KeyStore" for the wallet capability. No behaviour change.
+- App: a top-level **Wallets** section lists each registered wallet's keys, with algorithm, name and key groups from the selected chain's KeyGroup entries; Connect for popup wallets; Generate (algorithm picker) and Import… when the wallet has them. Generate and Import leave the profile menu; the You contact links to Wallets → This browser. A new This browser key becomes "You". Wallets are built once, so switching "You" keeps a connected popup.
+
+Pros:
+- Wallets stay small; capability is what is declared, not which wallet it is
+- Metadata has one home (the chain), so wallets and the app cannot disagree
+- Import keeps secrets inside the wallet
+
+Cons:
+- Every `unavailable` reads "<label> can't do that.", including a closed popup
+- The simple wallet handles one import at a time; an empty or malformed key closes its form
+- On a local chain the Wallets view shows only the key address (key groups are read on cloud chains)
+- Only secp256k1 keys sign chain actions today
+
+## Decision
+composed-generator-store. Claude's calls: `store: true` and `generator: [algorithms]` as the popup registration options; `denied` for a cancelled import; a key in no key group shows its address and a dash.
+
+## Consequences
+- Builds on ADR-0031 (wallets by id) and ADR-0032 (key groups); supersedes nothing.
+- Backlog: a passkey-PRF `UnlockProvider`; keys in other algorithms that sign chain actions (P-256 verification in contracts).
+- Card t-188; backlog cards t-189 and t-190.
 - approver: Aaron

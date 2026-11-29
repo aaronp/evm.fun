@@ -51,6 +51,8 @@ key records which wallet holds it. The app reaches a wallet only by its id.
 erDiagram
   APP ||--o{ WALLET : "registers by id"
   WALLET ||--o{ KEY : "holds (walletId)"
+  WALLET |o--o| KEY_GENERATOR : "may offer (plan 36)"
+  WALLET |o--o| KEY_STORE : "may offer (plan 36)"
   KEY_GROUP ||--|{ KEY : holds
   KEY_SET ||--o{ KEY : "resolves to"
   KEY_GROUP |o--|| KEY_SET : "is a"
@@ -60,6 +62,8 @@ erDiagram
   CHAIN ||--o{ CONTRACT : "lists (Aliases)"
 
   WALLET { string id "opaque, app-local" string label }
+  KEY_GENERATOR { string algorithms "generate({ algorithm })" }
+  KEY_STORE { string import "the wallet takes the secret on its own screen" }
   KEY { address key string algorithm string name string walletId "KeyGroup signingUrl; empty = default" uint addedAt }
   KEY_GROUP { address address "Aliases kind key-group; governs itself" }
   KEY_SET { address address "IAllows: is this signer one of these keys?" }
@@ -68,7 +72,10 @@ erDiagram
 ```
 
 - **Wallet**: registered in the app with `createWallets().register(id, impl, label)`; how it signs (this browser,
-  copy and paste, a popup wallet, later a library or a phone) is invisible to the app.
+  copy and paste, a popup wallet, later a library or a phone) is invisible to the app. A wallet may also offer a
+  **KeyGenerator** (make a key in an algorithm it lists) and a **KeyStore** (import a key); the app shows Generate and
+  Import only when they exist. Principle: wallets hold keys and sign; a key's metadata (name, algorithm, wallet id,
+  groups) lives in KeyGroup entries on chain, never in the wallet.
 - **Key**: a public key in a KeyGroup, with its wallet id as metadata.
 - **KeyGroup**: keys plus metadata; `me` is a convention for one. Today each governs itself (members add and remove).
 - **Key set**: anything answering `IAllows.allows(caller)`: KeyGroup, AllowList; later Session keys, any-of groups.
