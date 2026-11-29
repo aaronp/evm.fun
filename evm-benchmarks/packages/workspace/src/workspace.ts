@@ -5,9 +5,9 @@ import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, k
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyStore } from '@evmb/keys'
-import { WalletError, type Grant, type GrantRequest, type Payload, type Scope, type Wallet } from '@mychain/signer'
+import { WalletError, type Grant, type GrantRequest, type Payload, type Scope, type Wallet, type Wallets } from '@mychain/signer'
 import { Aliases, ChainAccess, HttpApi, KeyGroup, Onboarding, Profile, Session } from '@evmb/contracts'
-import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, issueTx, liveSync, mined, parseMapping, redeemTx, revokeTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
+import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, liveSync, mined, parseMapping, redeemTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
 import { SELF_ID, checkDeleteContact, keyAddress, parseKeyList, type Contact, type Group } from './contacts'
@@ -26,7 +26,8 @@ export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; 
 export type ApiView = { target: Address; routes: string; admin: Address; editors: Address[]; callers: Address[] }
 type Alias = { name: string; target: Address; recipe: string; params: string; access: Address }
 export type EventView = { name: string; args: Record<string, unknown>; block: number; tx: Hex }
-export type KeyView = { key: Address; algorithm: string; name: string; signingUrl: string; addedAt: number }
+/** A `me` key; `walletId` is its KeyGroup `signingUrl`: the wallet that holds it ('' = this app's default wallet). */
+export type KeyView = { key: Address; algorithm: string; name: string; signingUrl: string; walletId: string; addedAt: number }
 /** Why identity can't be set up on a chain whose ChainAccess predates sessions. */
 export const OLD_CHAIN = 'This chain was created before sessions; create a new chain to use identity.'
 /** A chain's identity: its `me` KeyGroup, Profile and Session; `on` when ChainAccess points at that Session. */
@@ -38,8 +39,10 @@ type Options = {
   workerUrl: string; keys: KeyStore; me: Address; storage: WorkspaceStorage; wasm: NodeConfig['wasm']
   /** where followers keep their copies (keyed by chain id); none: each follower boots from the cloud */
   followerStore?: FollowerStore
-  /** who signs identity actions (`keys` signs as `me` only: the txs that carry them, and their role calls) */
-  wallet: Wallet
+  /** who signs identity actions and codes, by wallet id (`keys` signs as `me` only: the txs that carry them, and their role calls) */
+  wallets: Wallets
+  /** the wallet of a key whose wallet id is empty, and of an action not told which to sign with */
+  defaultWallet: string
 }
 
 const CHAIN_ID = 31337
@@ -437,26 +440,39 @@ export class Workspace {
     return { ...v, on: true }
   }
 
-  /** Who may sign `action` on `contract` on chain `id`: the chain's `me` members. */
-  async eligible(id: string, _contract: Address, _action: string): Promise<Address[]> {
+  /** Who may sign `action` on `contract` on chain `id`: the chain's `me` members (on root, also Onboarding's issuers). */
+  async eligible(id: string, _contract: Address, _action: string): Promise<KeyView[]> {
     // ponytail: every action takes `me`'s members; the chain's policy will choose by `contract` and `action`
-    return (await this.identityOf(id)).v.keys.map((k) => k.key)
+    return (await this.identityOf(id)).v.keys
   }
 
-  /** Add the key `raw` (an address or 0x04 public key) to `me` as `name`, signed through `wallet`, and make it a writer and deployer (admin only). */
-  async addKey(id: string, raw: string, name: string, wallet?: Wallet): Promise<void> {
+  /** The wallet id that holds `k`. */
+  walletOf(k: KeyView): string { return k.walletId || this.o.defaultWallet }
+
+  /** The registered wallets holding a key eligible for actions on `contract` on chain `id`: the default first, then as registered. */
+  async signers(id: string, contract: Address): Promise<{ id: string; label: string }[]> {
+    const held = new Set((await this.eligible(id, contract, '')).map((k) => this.walletOf(k)))
+    const list = this.o.wallets.list().filter((x) => held.has(x.id))
+    return [...list.filter((x) => x.id === this.o.defaultWallet), ...list.filter((x) => x.id !== this.o.defaultWallet)]
+  }
+
+  /**
+   * Add the key `raw` (an address or 0x04 public key) to `me` as `name`, held by wallet `keyWallet` ('' = the default),
+   * signed through wallet `signWith`, and make it a writer and deployer (admin only).
+   */
+  async addKey(id: string, raw: string, name: string, keyWallet: string, signWith?: string): Promise<void> {
     const key = keyAddress(raw)
     if (!key) throw new Error('bad key')
     const { v, access } = await this.identityOf(id)
-    return this.act(id, `Add ${name} to your keys`, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'add', args: [key, 'secp256k1', name, ''] },
-      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] }, wallet)
+    return this.act(id, `Add ${name} to your keys`, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'add', args: [key, 'secp256k1', name, keyWallet] },
+      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] }, signWith)
   }
 
-  /** Remove `key` from `me`, signed through `wallet` (as addKey), and take its writer (and deployer) role. */
-  async removeKey(id: string, key: Address, wallet?: Wallet): Promise<void> {
+  /** Remove `key` from `me`, signed through wallet `signWith` (as addKey), and take its writer (and deployer) role. */
+  async removeKey(id: string, key: Address, signWith?: string): Promise<void> {
     const { v, access } = await this.identityOf(id)
     return this.act(id, `Remove ${short(key)} from your keys`, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'remove', args: [key] },
-      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] }, wallet)
+      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] }, signWith)
   }
 
   /** Whether ChainAccess's admin is `keyGroup` (root): its members are admins by membership, so no role txs are needed. */
@@ -475,24 +491,24 @@ export class Workspace {
     }))
   }
 
-  /** Approve session key `a.key` for the site `a.origin` until `a.expiry` (seconds), signed through `wallet`; a revert throws its reason (`key belongs to another site`). */
-  async approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: SessionGrant[] }, wallet?: Wallet): Promise<void> {
+  /** Approve session key `a.key` for the site `a.origin` until `a.expiry` (seconds), signed through wallet `signWith`; a revert throws its reason (`key belongs to another site`). */
+  async approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: SessionGrant[] }, signWith?: string): Promise<void> {
     const { v } = await this.identityOf(id)
-    return this.act(id, `Approve a session for ${a.origin}`, { to: v.sessions, abi: Session.abi, fn: 'approve', args: [a.key, siteHash(a.origin, a.key), BigInt(a.expiry), a.chainWrite, a.grants] }, undefined, wallet)
+    return this.act(id, `Approve a session for ${a.origin}`, { to: v.sessions, abi: Session.abi, fn: 'approve', args: [a.key, siteHash(a.origin, a.key), BigInt(a.expiry), a.chainWrite, a.grants] }, undefined, signWith)
   }
 
-  async revokeSession(id: string, key: Address, wallet?: Wallet): Promise<void> {
+  async revokeSession(id: string, key: Address, signWith?: string): Promise<void> {
     const { v } = await this.identityOf(id)
-    return this.act(id, `Revoke session ${short(key)}`, { to: v.sessions, abi: Session.abi, fn: 'revoke', args: [key] }, undefined, wallet)
+    return this.act(id, `Revoke session ${short(key)}`, { to: v.sessions, abi: Session.abi, fn: 'revoke', args: [key] }, undefined, signWith)
   }
 
   /**
-   * A grant from `wallet` to use `contract` on chain `id` for the site `origin`. A session-mode grant also approves `me` as
-   * the site's session key, for SESSION_DAYS, reading and writing `contract` (that Session.approve signed through the grant).
+   * A grant from wallet `signWith` to use `contract` on chain `id` for the site `origin`. A session-mode grant also approves
+   * `me` as the site's session key, for SESSION_DAYS, reading and writing `contract` (that Session.approve signed through the grant).
    */
-  async sessionGrant(id: string, contract: Address, purpose: string, origin: string, wallet = this.o.wallet): Promise<Grant> {
+  async sessionGrant(id: string, contract: Address, purpose: string, origin: string, signWith?: string): Promise<Grant> {
     const { v } = await this.identityOf(id)
-    const keys = await this.eligible(id, contract, 'session')
+    const { wallet, keys } = await this.holder(id, contract, 'session', signWith)
     const { chainId, salt } = await this.domainOf(id, v.sessions)
     const r: GrantRequest = { chain: id, chainId, salt, contract, session: v.sessions, purpose, keys }
     const g = this.checked(r, await wallet.grant(r))
@@ -505,13 +521,25 @@ export class Workspace {
   }
 
   /**
-   * `x` on chain `id` as an Action signed through a grant from `wallet` (cached per wallet, chain and contract), with `role`
-   * (a ChainAccess call from `me`) after it in the same submit. A cached grant the wallet has revoked or forgotten is dropped
-   * and asked for once more.
+   * Wallet `signWith` (the default if none) and the keys eligible for `action` on `contract` on chain `id` recorded as its;
+   * refused when it isn't registered or holds none of them.
    */
-  private act(id: string, purpose: string, x: Call, role?: Call, wallet = this.o.wallet): Promise<void> {
+  private async holder(id: string, contract: Address, action: string, signWith = this.o.defaultWallet): Promise<{ wallet: Wallet; keys: Address[] }> {
+    const w = this.o.wallets.get(signWith)
+    if (!w.ok) throw new Error(`No wallet "${signWith}" is set up in this app.`)
+    const keys = (await this.eligible(id, contract, action)).filter((k) => this.walletOf(k) === signWith).map((k) => k.key)
+    if (!keys.length) throw new Error(`No key on this chain is held by ${w.label}.`)
+    return { wallet: w.wallet, keys }
+  }
+
+  /**
+   * `x` on chain `id` as an Action signed through a grant from wallet `signWith` (cached per wallet, chain and contract), with
+   * `role` (a ChainAccess call from `me`) after it in the same submit. A cached grant the wallet has revoked or forgotten is
+   * dropped and asked for once more.
+   */
+  private act(id: string, purpose: string, x: Call, role?: Call, signWith?: string): Promise<void> {
     return this.serial(async () => {
-      const keys = await this.eligible(id, x.to, x.fn)
+      const { wallet, keys } = await this.holder(id, x.to, x.fn, signWith)
       const selector = encode(x).slice(0, 10) as Hex
       const { chainId, salt } = await this.domainOf(id, x.to)
       const r: GrantRequest = { chain: id, chainId, salt, contract: x.to, functions: [selector], purpose, keys }
@@ -602,8 +630,8 @@ export class Workspace {
       const on = await call<Address>(f, this.o.me, access, ChainAccess.abi, 'sessions').catch((e) => { if (absent(e)) return 'unsupported' as const; throw e })
       if (on === 'unsupported') return on
       if (!keyGroup || !profile || !sessions) return null
-      const keys = await call<(Omit<KeyView, 'addedAt'> & { addedAt: bigint })[]>(f, this.o.me, keyGroup, KeyGroup.abi, 'keys')
-      return { v: { keyGroup, profile, sessions, on: same(on, sessions), keys: keys.map((k) => ({ ...k, addedAt: Number(k.addedAt) })) }, access, cs }
+      const keys = await call<(Omit<KeyView, 'addedAt' | 'walletId'> & { addedAt: bigint })[]>(f, this.o.me, keyGroup, KeyGroup.abi, 'keys')
+      return { v: { keyGroup, profile, sessions, on: same(on, sessions), keys: keys.map((k) => ({ ...k, walletId: k.signingUrl, addedAt: Number(k.addedAt) })) }, access, cs }
     })
   }
 
@@ -774,13 +802,13 @@ export class Workspace {
     }
   }
 
-  /** Issue a code on root (`code` omitted: 6 random digits); returns it as stored. */
-  async issueCode(o: { code?: string; label: string; validFor: (typeof VALID_FOR)[number]['key']; uses: number }): Promise<{ code: string }> {
+  /** Issue a code on root (`code` omitted: 6 random digits), signed through wallet `signWith`; returns it as stored. */
+  async issueCode(o: { code?: string; label: string; validFor: (typeof VALID_FOR)[number]['key']; uses: number }, signWith?: string): Promise<{ code: string }> {
     const code = normalizeCode(o.code ?? generateCode())
     if (!isValidCode(code)) throw new Error('bad code')
     const seconds = VALID_FOR.find((v) => v.key === o.validFor)?.seconds
     if (!seconds) throw new Error(`bad validFor ${o.validFor}`)
-    return { code: await this.issue((await this.rootInfo()).onboarding, code, o.label, seconds, o.uses) }
+    return { code: await this.issue((await this.rootInfo()).onboarding, code, o.label, seconds, o.uses, signWith) }
   }
 
   /** Every code on root with its grants, newest first. */
@@ -789,16 +817,16 @@ export class Workspace {
     return this.onRoot((f) => readCodes(f, onboarding, this.o.me))
   }
 
-  /** Stop further redeems of a code (its grants stay valid). */
-  async revokeCode(hash: Hex): Promise<void> {
+  /** Stop further redeems of a code (its grants stay valid), signed through wallet `signWith`. */
+  async revokeCode(hash: Hex, signWith?: string): Promise<void> {
     const { onboarding } = await this.rootInfo()
-    await this.rootTx('Revoke a code', onboarding, encodeFunctionData({ abi: Onboarding.abi, functionName: 'revoke', args: [hash] }), (a, n) => revokeTx(a, n, onboarding, hash))
+    await this.act('root', 'Revoke a code', { to: onboarding, abi: Onboarding.abi, fn: 'revoke', args: [hash] }, undefined, signWith)
   }
 
-  private async issue(onboarding: Address, code: string, label: string, seconds: number, uses: number): Promise<string> {
+  /** `code` issued on root as an Action signed by a key of root's `me` (Onboarding's issuers) through wallet `signWith`, sent from `me`. */
+  private async issue(onboarding: Address, code: string, label: string, seconds: number, uses: number, signWith?: string): Promise<string> {
     const expiresAt = Math.floor(Date.now() / 1000) + seconds
-    const data = encodeFunctionData({ abi: Onboarding.abi, functionName: 'issue', args: [codeHash(code), label, BigInt(expiresAt), uses] })
-    await this.rootTx(`Issue ${label}`, onboarding, data, (a, n) => issueTx(a, n, onboarding, code, label, expiresAt, uses))
+    await this.act('root', `Issue ${label}`, { to: onboarding, abi: Onboarding.abi, fn: 'issue', args: [codeHash(code), label, BigInt(expiresAt), uses] }, undefined, signWith)
     return code
   }
 
@@ -863,15 +891,6 @@ export class Workspace {
     const p = this.rootReads.then(run, run)
     this.rootReads = p.catch(() => {})
     return p
-  }
-
-  /** Send one Onboarding tx to root, after the ones before it: simulated first where I can read root (its revert reason thrown), else the worker decides. */
-  private rootTx(purpose: string, onboarding: Address, data: Hex, tx: (a: LocalAccount, nonce: number) => Promise<Hex>): Promise<void> {
-    return this.serial(async () => {
-      await this.onRoot((f) => simulate(f, this.o.me, onboarding, data)).catch((e) => { if (!(e instanceof FollowerRemoved)) throw e })
-      const client = this.client(purpose)
-      mined(await client.submit('root', [await tx(client.account!, await client.nonce('root'))]))
-    })
   }
 
   /** Send `fns(a)` to chain `id`'s ChainAccess in one submit, after the txs on `id` before it. */

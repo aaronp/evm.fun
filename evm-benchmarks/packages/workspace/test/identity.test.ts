@@ -4,6 +4,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { Aliases, KeyGroup, Profile } from '@evmb/contracts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, mined, redeemTx } from '@evmb/node'
+import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, OLD_CHAIN, Workspace, siteHash, type Install } from '../src'
 import v2 from '../../node/test/ChainAccess.v2.json'
@@ -17,8 +18,8 @@ const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => (prompts++, 'pw') }) })
 const storage = new MemoryWorkspaceStorage()
 // signs identity actions with the first key of `me` this store holds, without asking
-const wallet = () => localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true })
-const open = (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore(), wallet: wallet() })
+const wallets = () => { const ws = createWallets(); ws.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true })); return ws }
+const open = (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore(), wallets: wallets(), defaultWallet: 'this-browser' })
 const newChain = async (a: Workspace) => (await a.deploy((await a.createChain('id', '')).id, { code: await w.issue() })).id
 /** B's raw setMetadata on `profile`, straight to the worker. */
 const bWrites = async (id: string, profile: Address) => {
@@ -45,7 +46,7 @@ describe('identity', () => {
     const v = await a.setupIdentity(id, 'Laptop')
     expect(prompts).toBe(1)
     expect(v.on).toBe(true)
-    expect(v.keys).toEqual([{ key: A.a.address, algorithm: 'secp256k1', name: 'Laptop', signingUrl: '', addedAt: expect.any(Number) }])
+    expect(v.keys).toEqual([{ key: A.a.address, algorithm: 'secp256k1', name: 'Laptop', signingUrl: '', walletId: '', addedAt: expect.any(Number) }])
     const cs = await a.contracts(id)
     expect(cs.map((c) => c.name)).toEqual(['me', 'profile', 'sessions'])
     expect(cs.map((c) => [c.address, c.recipe.split(';')[0]])).toEqual([[v.keyGroup, 'builtin:key-group'], [v.profile, 'builtin:profile'], [v.sessions, 'builtin:sessions']])
@@ -77,8 +78,8 @@ describe('identity', () => {
   test('addKey: listed and B can write; removeKey: B can\'t', async () => {
     const a = await open(A.a.address)
     const { profile } = (await a.identity(id))!
-    await expect(a.addKey(id, 'nope', 'B')).rejects.toThrow('bad key')
-    await a.addKey(id, B.a.publicKey, 'Phone')
+    await expect(a.addKey(id, 'nope', 'B', '')).rejects.toThrow('bad key')
+    await a.addKey(id, B.a.publicKey, 'Phone', '')
     expect((await a.identity(id))!.keys.map((k) => [k.key, k.name])).toEqual([[A.a.address, 'Laptop'], [B.a.address, 'Phone']])
     await bWrites(id, profile)
     await a.removeKey(id, B.a.address)
@@ -143,7 +144,7 @@ describe('root admin group', () => {
   test('addKey / removeKey on root send only KeyGroup.add / remove', async () => {
     const b = await open(RB.a.address), profile = await rootProfile(), c = w.as(RB.a)
     let n = await c.nonce('root')
-    await b.addKey('root', RC.a.address, 'phone')
+    await b.addKey('root', RC.a.address, 'phone', '')
     expect(await c.nonce('root')).toBe(n + 1)
     await writes(RC, profile)
     n = await c.nonce('root')

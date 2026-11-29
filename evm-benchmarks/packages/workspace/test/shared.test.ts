@@ -4,7 +4,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, accessTx, mined } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
-import { adminKey, admin, startWorker, wasm } from './harness'
+import { adminKey, admin, startWorker, wasm, noWallets } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('sh-a'), B = acct('sh-b'), C = acct('sh-c')
@@ -13,7 +13,7 @@ const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 /** shared by B, C and root's admin; A keeps its own (its deployed chain would otherwise be everyone's listed record) */
 const storage = new MemoryWorkspaceStorage(), aStorage = new MemoryWorkspaceStorage()
-const open = (me: Address, s = me === A.a.address ? aStorage : storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore() })
+const open = (me: Address, s = me === A.a.address ? aStorage : storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
 /** A's deployed chain id. */
 let id: string
 

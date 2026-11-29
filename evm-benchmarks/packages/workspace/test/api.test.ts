@@ -5,7 +5,7 @@ import { HttpApi } from '@evmb/contracts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace, defaultMapping, mappingText, sha256Hex, type Mapping } from '../src'
-import { startWorker, wasm } from './harness'
+import { startWorker, wasm, noWallets } from './harness'
 import KeyValueStore from '../../node/test/fixtures/KeyValueStore.json'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
@@ -15,7 +15,7 @@ let prompts = 0
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => (prompts++, 'pw') }) })
 const storage = new MemoryWorkspaceStorage()
-const open = (me: Address) => Workspace.open({ workerUrl: w.url, keys, me, storage, wasm, followerStore: new MemoryFollowerStore() })
+const open = (me: Address) => Workspace.open({ workerUrl: w.url, keys, me, storage, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
 const kvAbi = KeyValueStore.abi as Abi
 const kvMap = (extra: Mapping['routes'] = []): string =>
   mappingText({ ...defaultMapping(kvAbi), routes: [{ path: 'values/:key', fn: 'get' }, { path: 'keys', fn: 'keys' }, ...extra] })

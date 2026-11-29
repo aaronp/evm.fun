@@ -4,6 +4,8 @@ import { ChainAccess, KeyGroup } from '@evmb/contracts'
 import { privateKeyToAccount } from 'viem/accounts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore } from '@evmb/node'
+import { createWallets } from '@mychain/signer'
+import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace, normalizeCode } from '../src'
 import { admin, adminKey, startWorker, wasm } from './harness'
 
@@ -13,7 +15,12 @@ const wendyKey = keccak256(toBytes('o-wendy')), wendy = privateKeyToAccount(wend
 let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
-const open = (me: Address) => Workspace.open({ workerUrl: w.url, keys, me, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore() })
+/** `me`'s workspace; its wallet holds only `holds` (codes are signed by a key of root's `me` through it, sent from `me`). */
+const open = (me: Address, holds = me) => {
+  const wallets = createWallets()
+  wallets.register('this-browser', localWallet({ list: async () => [holds], resolve: (a, p) => keys.resolve(a, p) }, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }))
+  return Workspace.open({ workerUrl: w.url, keys, me, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
+}
 const hashOf = (code: string) => keccak256(toBytes(normalizeCode(code)))
 
 beforeAll(async () => {
@@ -35,11 +42,11 @@ describe('Workspace onboarding', () => {
     expect(await (await open(carl.address)).isIssuer()).toBe(true)
   })
 
-  test('a root writer who isn\'t an issuer → issueCode throws "issuers only", nothing sent', async () => {
+  test('a root writer who isn\'t an issuer, her wallet holding no issuer key → issueCode refused by the wallet, nothing sent', async () => {
     const ws = await open(wendy.address)
     expect(await ws.isIssuer()).toBe(false)
     const before = await w.as(wendy).nonce('root')
-    await expect(ws.issueCode({ code: 'WENDYS', label: 'mine', validFor: '1h', uses: 1 })).rejects.toThrow('issuers only')
+    await expect(ws.issueCode({ code: 'WENDYS', label: 'mine', validFor: '1h', uses: 1 })).rejects.toMatchObject({ code: 'not-found' })
     expect(await w.as(wendy).nonce('root')).toBe(before)
   })
 
@@ -55,13 +62,13 @@ describe('Workspace onboarding', () => {
   })
 
   test('a reverting root call keeps the root follower; the next call and two concurrent reads reuse it', async () => {
-    const ws = await open(wendy.address) // reads root; her issue reverts "issuers only" in the simulation
+    const ws = await open(wendy.address) // reads root; her wallet refuses her issue (no issuer key)
     const real = globalThis.fetch
     const paths: string[] = []
     globalThis.fetch = ((u: RequestInfo | URL, init?: RequestInit) => (paths.push(new URL(String(u)).pathname), real(u, init))) as typeof fetch
     try {
       expect(await ws.isIssuer()).toBe(false)
-      await expect(ws.issueCode({ label: 'no', validFor: '1h', uses: 1 })).rejects.toThrow('issuers only')
+      await expect(ws.issueCode({ label: 'no', validFor: '1h', uses: 1 })).rejects.toMatchObject({ code: 'not-found' })
       expect((await ws.codes()).length).toBeGreaterThan(0)
       const [x, y] = await Promise.all([ws.codes(), ws.isIssuer()])
       expect(x.length).toBeGreaterThan(0)
@@ -104,10 +111,9 @@ describe('Workspace onboarding', () => {
     await expect(s.deploy(id, { code })).rejects.toThrow('code revoked')
   })
 
-  test('a non-issuer\'s issueCode → throws (root refuses the tx)', async () => {
+  test('a non-issuer\'s issueCode → throws before signing (she can\'t read root\'s identity)', async () => {
     const s = await open(sue.address)
-    // root has sessions on, so a non-writer's tx is refused per tx
-    await expect(s.issueCode({ code: 'SUESOWN', label: 'mine', validFor: '1h', uses: 1 })).rejects.toThrow(`can't write to ${w.onb.toLowerCase()} on this chain`)
+    await expect(s.issueCode({ code: 'SUESOWN', label: 'mine', validFor: '1h', uses: 1 })).rejects.toThrow('no access to this chain')
   })
 
   test('vouch by the admin deploys; vouch by a non-issuer → "Only issuers can vouch"', async () => {

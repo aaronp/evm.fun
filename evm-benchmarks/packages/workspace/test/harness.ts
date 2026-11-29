@@ -2,6 +2,7 @@
 import { encodeFunctionData, keccak256, toBytes, type Abi, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { ChainHost, NodeClient, ensureRootIdentity, handle, issueTx, mined, setupTxs, type ChainHandleLike } from '@evmb/node'
+import { createWallets } from '@mychain/signer'
 import { createNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { bunSql } from '../../node/test/bunSql'
@@ -10,6 +11,8 @@ import { wasm } from '../../node/test/workload'
 export { wasm }
 export const adminKey = keccak256(toBytes('w-admin')), admin = privateKeyToAccount(adminKey)
 export const now = () => Math.floor(Date.now() / 1000)
+/** Workspace options for tests that sign no identity action or code: no wallets. */
+export const noWallets = { wallets: createWallets(), defaultWallet: 'this-browser' }
 
 /** Starts the worker (root created, its identity and Onboarding set up); `stop` in afterAll. */
 export async function startWorker() {

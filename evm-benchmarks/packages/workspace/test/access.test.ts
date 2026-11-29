@@ -5,7 +5,7 @@ import { ChainAccess } from '@evmb/contracts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, NodeClient, accessTx, mined } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
-import { adminKey, admin, startWorker, wasm } from './harness'
+import { adminKey, admin, startWorker, wasm, noWallets } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('ac-a'), B = acct('ac-b'), C = acct('ac-c'), W = acct('ac-w'), O = acct('ac-o')
@@ -14,7 +14,7 @@ const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 const aStorage = new MemoryWorkspaceStorage()
 const open = (me: Address, storage = me === A.a.address ? aStorage : new MemoryWorkspaceStorage()) =>
-  Workspace.open({ workerUrl: w.url, keys, me, storage, wasm, followerStore: new MemoryFollowerStore() })
+  Workspace.open({ workerUrl: w.url, keys, me, storage, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
 /** A's deployed chain id. */
 let id: string
 

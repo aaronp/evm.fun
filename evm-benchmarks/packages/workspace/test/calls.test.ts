@@ -5,7 +5,7 @@ import { MintableToken } from '@evmb/contracts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, NodeClient } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, sha256Hex } from '../src'
-import { startWorker, wasm } from './harness'
+import { startWorker, wasm, noWallets } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('calls-a'), B = acct('calls-b')
@@ -14,7 +14,7 @@ let prompts = 0
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => (prompts++, 'pw') }) })
 const storage = new MemoryWorkspaceStorage()
-const open = (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore() })
+const open = (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
 const record = async (id: string) => (await storage.load()).find((c) => c.id === id)!
 let recipe: string
 const abi = MintableToken.abi as Abi
