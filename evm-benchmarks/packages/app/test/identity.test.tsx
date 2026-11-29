@@ -3,11 +3,10 @@ import { renderToString } from 'react-dom/server'
 import { OLD_CHAIN, siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView } from '@evmb/workspace'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
-import { ChainKeysCard, IdentityCard, loseAccess, ownKeyConfirm, stopsApproving } from '../src/identity/IdentityCard'
+import { AddKeyForm, ChainKeysCard, IdentityCard, loseAccess, noKeys, ownKeyConfirm, stopsApproving } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
 import { approvedSites, offersChainKeys, rememberSite, siteFor, stillSelected } from '../src/identity/view'
-import { WalletSetting } from '../src/wallets/WalletSetting'
-import { walletUrl } from '../src/wallets/wallets'
+import { SignWith, chosen } from '../src/wallets/SignWith'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
@@ -17,9 +16,13 @@ const PHONE = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' as const
 const KEY = '0xcccccccccccccccccccccccccccccccccccccccc' as const
 const KV = '0xdddddddddddddddddddddddddddddddddddddddd' as const
 const NOW = 1_800_000_000_000
+const WALLETS = [{ id: 'this-browser', label: 'This browser' }, { id: 'manual', label: 'Copy and paste' }, { id: 'simple-wallet', label: 'Simple wallet' }]
+const SIGNERS = [WALLETS[0]!, WALLETS[2]!]
+const W = { wallets: WALLETS, onKeys: async () => [] }
+const options = (h: string) => [...h.matchAll(/<option value="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]])
 const ident = (keys = [ME, PHONE]): IdentityView => ({
   keyGroup: '0x1000000000000000000000000000000000000001', profile: '0x1000000000000000000000000000000000000002', sessions: '0x1000000000000000000000000000000000000003', on: true,
-  keys: keys.map((key, i) => ({ key, algorithm: 'secp256k1', name: i ? 'Phone' : 'Laptop', signingUrl: '', addedAt: 0 })),
+  keys: keys.map((key, i) => ({ key, algorithm: 'secp256k1', name: i ? 'Phone' : 'Laptop', signingUrl: '', walletId: '', addedAt: 0 })),
 })
 const session = (o: Partial<SessionView> = {}): SessionView => ({
   key: KEY, siteHash: siteHash('http://localhost:5180', KEY), expiry: NOW / 1000 + 3600, chainWrite: true,
@@ -40,27 +43,56 @@ describe('identity card', () => {
     expect(other).toContain('Only the chain’s admin can set up identity.')
   })
 
-  test('the wallet setting sits in the identity card’s and the keys card’s headers', () => {
-    const setting = <WalletSetting choice={{ kind: 'manual' }} onChange={noop} />
-    const id = html(<IdentityCard identity={ident()} admin onSetup={done} wallet={setting} />)
-    expect(id.indexOf('Identity</h3>')).toBeLessThan(id.indexOf('Wallet:'))
-    expect(id.indexOf('Wallet:')).toBeLessThan(id.indexOf('Identity set up'))
-    const keys = html(<ChainKeysCard chain="root" identity={ident()} me={ME} onAdd={done} onRemove={done} wallet={setting} />)
-    expect(keys.indexOf('Your keys on root')).toBeLessThan(keys.indexOf('Wallet:'))
-    expect(keys.indexOf('Wallet:')).toBeLessThan(keys.indexOf('Laptop'))
+  test('Sign with: hidden with fewer than two wallets; else a select, the chosen one (or the first) selected', () => {
+    const one = [{ id: 'this-browser', label: 'This browser' }]
+    expect(html(<SignWith options={one} onChange={noop} />)).toBe('')
+    expect(html(<SignWith options={[]} onChange={noop} />)).toBe('')
+    const h = html(<SignWith options={SIGNERS} onChange={noop} />)
+    expect(h).toContain('Sign with')
+    expect(options(h)).toEqual([['this-browser', 'This browser'], ['simple-wallet', 'Simple wallet']])
+    expect(h).toMatch(/<option value="this-browser" selected="">/)
+    expect(html(<SignWith options={SIGNERS} value="simple-wallet" onChange={noop} />)).toMatch(/<option value="simple-wallet" selected="">/)
+    // the chosen wallet while still offered, else the first; none offered: the workspace's default
+    expect(chosen(SIGNERS, 'simple-wallet')).toBe('simple-wallet')
+    expect(chosen(SIGNERS, 'metamask')).toBe('this-browser')
+    expect(chosen(SIGNERS)).toBe('this-browser')
+    expect(chosen([], 'simple-wallet')).toBeUndefined()
   })
 
-  test('the wallet setting: This browser, Wallet at a URL…, Copy and paste; a URL shows its field', () => {
-    const h = html(<WalletSetting choice={{ kind: 'browser' }} onChange={noop} />)
-    expect([...h.matchAll(/<option value="(\w+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]])).toEqual([['browser', 'This browser'], ['window', 'Wallet at a URL…'], ['manual', 'Copy and paste']])
-    expect(h).toMatch(/<option value="browser" selected="">/)
-    expect(h).not.toContain('Wallet URL')
-    const w = html(<WalletSetting choice={{ kind: 'window', url: 'http://localhost:5181/' }} onChange={noop} />)
-    expect(w).toMatch(/<option value="window" selected="">/)
-    expect(w).toContain('value="http://localhost:5181/"')
-    expect(w).toMatch(/<button type="submit" disabled=""[^>]*>Use</) // already in use
-    expect(walletUrl('localhost:5181')).toBeUndefined()
-    expect(walletUrl(' http://localhost:5181 ')).toBe('http://localhost:5181/')
+  test('Sign with sits in the keys card’s and the sessions card’s headers, not the identity card’s', () => {
+    expect(html(<IdentityCard identity={ident()} admin onSetup={done} />)).not.toContain('Sign with')
+    const keys = html(<ChainKeysCard chain="root" identity={ident()} me={ME} {...W} signers={SIGNERS} onAdd={done} onRemove={done} />)
+    expect(keys.indexOf('Your keys on root')).toBeLessThan(keys.indexOf('Sign with'))
+    expect(keys.indexOf('Sign with')).toBeLessThan(keys.indexOf('Laptop'))
+    expect(html(<ChainKeysCard chain="root" identity={ident()} me={ME} {...W} signers={SIGNERS.slice(0, 1)} onAdd={done} onRemove={done} />)).not.toContain('Sign with')
+    const sessions = html(<SessionsCard sessions={[]} sites={[]} now={NOW} signers={SIGNERS} onRevoke={done} />)
+    expect(sessions.indexOf('Sessions</h3>')).toBeLessThan(sessions.indexOf('Sign with'))
+    expect(html(<SessionsCard sessions={[]} sites={[]} now={NOW} onRevoke={done} />)).not.toContain('Sign with')
+  })
+
+  test('Add key: which wallet (this browser first), then which of its keys, or paste an address', () => {
+    const h = html(<ChainKeysCard chain="Ledger" identity={ident()} me={ME} {...W} onAdd={done} onRemove={done} />)
+    expect(options(h)).toEqual(WALLETS.map((w) => [w.id, w.label]))
+    expect(h).toMatch(/<option value="this-browser" selected="">/)
+    expect(h).toContain('Reading the wallet’s keys…')
+    expect(h).toContain('or paste an address')
+    const form = (o: Partial<Parameters<typeof AddKeyForm>[0]>) => html(<AddKeyForm wallets={WALLETS} wallet="simple-wallet" name="" picked="" paste="" canAdd={false}
+      onName={noop} onWallet={noop} onPick={noop} onPaste={noop} onAdd={noop} {...o} />)
+    // a wallet holding none: says so, still offers paste, and nothing to add yet
+    const none = form({ held: { keys: [] } })
+    expect(none).toContain('Simple wallet has no keys yet — create one there, or paste an address.')
+    expect(noKeys('Simple wallet')).toBe('Simple wallet has no keys yet — create one there, or paste an address.')
+    expect(none).toContain('or paste an address')
+    expect(none).not.toContain('>Key<')
+    expect(none).toMatch(/<button type="submit" disabled=""[^>]*>Add key</)
+    // its keys in a select, the picked one selected
+    const some = form({ held: { keys: [{ address: KEY }, { address: PHONE, label: 'Phone' }] }, picked: PHONE, name: 'Phone', canAdd: true })
+    expect(options(some).slice(WALLETS.length)).toEqual([[KEY, KEY], [PHONE, 'Phone · 0xbbbb…bbbb']])
+    expect(some).toMatch(new RegExp(`<option value="${PHONE}" selected="">`))
+    expect(some).not.toContain('has no keys yet')
+    expect(some).not.toMatch(/<button type="submit" disabled=""/)
+    // a wallet that couldn't list them: its refusal
+    expect(form({ held: { error: 'The wallet isn’t reachable. Is its window open?' } })).toContain('The wallet isn’t reachable. Is its window open?')
   })
 
   test('set up: Identity set up and the key count; a local chain needs the cloud', () => {
@@ -75,7 +107,7 @@ describe('identity card', () => {
     const h = html(<IdentityCard identity="unsupported" admin onSetup={done} />)
     expect(h).toContain(OLD_CHAIN)
     expect(h).not.toContain('Set up identity<')
-    expect(html(<ChainKeysCard chain="Ledger" identity="unsupported" me={ME} onAdd={done} onRemove={done} />)).toContain(OLD_CHAIN)
+    expect(html(<ChainKeysCard chain="Ledger" identity="unsupported" me={ME} {...W} onAdd={done} onRemove={done} />)).toContain(OLD_CHAIN)
   })
 
   test('on the chain detail after Who has access, with Sessions when set up; local shows the cloud message', () => {
@@ -143,17 +175,17 @@ describe('a write\'s reload', () => {
 
 describe('your keys on a chain', () => {
   test('lists the me keys with Add key and Remove; this device is marked; one key: Remove disabled', () => {
-    const h = html(<ChainKeysCard chain="Ledger" identity={ident()} me={ME} onAdd={done} onRemove={done} />)
+    const h = html(<ChainKeysCard chain="Ledger" identity={ident()} me={ME} {...W} onAdd={done} onRemove={done} />)
     for (const t of ['Your keys on Ledger', 'Laptop', 'Phone', '0xAaAa…AaAa', '0xbbbb…bbbb', 'This device', '>Add key<']) expect(h).toContain(t)
     expect(h.match(/>Remove</g)?.length).toBe(2)
-    const one = html(<ChainKeysCard chain="Ledger" identity={ident([ME])} me={ME} onAdd={done} onRemove={done} />)
+    const one = html(<ChainKeysCard chain="Ledger" identity={ident([ME])} me={ME} {...W} onAdd={done} onRemove={done} />)
     expect(one).toMatch(/<button[^>]*disabled[^>]*>Remove</)
   })
 
   test('the You page shows them; another contact doesn’t', () => {
     const contact = (id: string, kind: 'self' | 'person') => ({ id, kind, name: id, color: '#107569', source: 'manual' as const, keys: [], url: '', urlKeys: [] })
     const you = (id: string, kind: 'self' | 'person') => html(<ContactDetail contact={contact(id, kind)} contacts={[]} groups={[]} held={[ME]} onSave={done} onSaveGroup={done} onDelete={done} onFetch={done} onOpenChain={noop} onNotice={noop}
-      chainKeys={<ChainKeysCard chain="Ledger" identity={ident()} me={ME} onAdd={done} onRemove={done} />} />)
+      chainKeys={<ChainKeysCard chain="Ledger" identity={ident()} me={ME} {...W} onAdd={done} onRemove={done} />} />)
     expect(you('me', 'self')).toContain('Your keys on Ledger')
     expect(you('p1', 'person')).not.toContain('Your keys on Ledger')
   })
@@ -172,7 +204,7 @@ describe('your keys on a chain', () => {
   })
 
   test('after the removal the re-read is refused: the alert shows, no key list or Remove', () => {
-    const gone = html(<ChainKeysCard chain="root" error="Your key can’t read that chain. Ask its owner to add you." me={ME} onAdd={done} onRemove={done} />)
+    const gone = html(<ChainKeysCard chain="root" error="Your key can’t read that chain. Ask its owner to add you." me={ME} {...W} onAdd={done} onRemove={done} />)
     expect(gone).toContain('Your key can’t read that chain. Ask its owner to add you.')
     expect(gone).not.toContain('>Remove<')
     expect(gone).not.toContain('This device')
@@ -187,10 +219,10 @@ describe('your keys on a chain', () => {
   })
 
   test('not read yet, not set up, local; Add key and Remove whatever this browser holds (the wallet signs)', () => {
-    expect(html(<ChainKeysCard chain="Ledger" me={ME} onLoad={noop} onAdd={done} onRemove={done} />)).toContain('>Show keys<')
-    expect(html(<ChainKeysCard chain="Ledger" identity={null} me={ME} onAdd={done} onRemove={done} />)).toContain('Identity isn’t set up on Ledger.')
-    expect(html(<ChainKeysCard chain="Ledger" local me={ME} onAdd={done} onRemove={done} />)).toContain('Identity needs a cloud chain.')
-    const other = html(<ChainKeysCard chain="Ledger" identity={ident([PHONE])} me={ME} onAdd={done} onRemove={done} />)
+    expect(html(<ChainKeysCard chain="Ledger" me={ME} {...W} onLoad={noop} onAdd={done} onRemove={done} />)).toContain('>Show keys<')
+    expect(html(<ChainKeysCard chain="Ledger" identity={null} me={ME} {...W} onAdd={done} onRemove={done} />)).toContain('Identity isn’t set up on Ledger.')
+    expect(html(<ChainKeysCard chain="Ledger" local me={ME} {...W} onAdd={done} onRemove={done} />)).toContain('Identity needs a cloud chain.')
+    const other = html(<ChainKeysCard chain="Ledger" identity={ident([PHONE])} me={ME} {...W} onAdd={done} onRemove={done} />)
     expect(other).toContain('0xbbbb…bbbb')
     expect(other).toContain('>Add key<')
     expect(other).toMatch(/<button[^>]*disabled[^>]*>Remove</) // the last key stays

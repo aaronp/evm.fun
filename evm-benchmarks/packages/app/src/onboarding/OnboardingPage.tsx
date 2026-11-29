@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Hex } from 'viem'
+import type { Address, Hex } from 'viem'
 import { VALID_FOR, codeHash, formatCode, type Workspace } from '@evmb/workspace'
 import { C, ICONS } from '../theme'
 import { cancelled, text, type Notice } from '../state'
@@ -7,28 +7,41 @@ import { CodeList, CodesHidden } from './CodeList'
 import { IssueForm, card, type Issue } from './IssueForm'
 import { codeLink, type CodeView, type Plain } from './view'
 import { ONBOARDING_DESC } from '../contracts/view'
+import { SignWith, chosen, type WalletOption } from '../wallets/SignWith'
+
+/** Issue and revoke signed through wallet `signWith` (undefined: the default), primed first, synchronously in the click. */
+export const codeActions = (ws: Pick<Workspace, 'issueCode' | 'revokeCode'>, signWith: string | undefined, prime: (id?: string) => void) => ({
+  issue: (o: Issue) => { prime(signWith); return ws.issueCode(o, signWith) },
+  revoke: (hash: Hex) => { prime(signWith); return ws.revokeCode(hash, signWith) },
+})
 
 /**
  * The prototype's contract detail for root's Onboarding (opened from Contracts): issue, list and revoke codes. Codes are read when the page
- * opens and after each issue or revoke; one signing action at a time.
+ * opens and after each issue or revoke; one signing action at a time, through the wallet chosen in Sign with (the
+ * wallets holding a key of root's `me`, Onboarding's issuers, read for `contract`, the Onboarding contract).
  */
 export function OnboardingPage(p: {
-  workspace?: Pick<Workspace, 'issueCode' | 'codes' | 'revokeCode'>; issuer: boolean; chainName: string
+  workspace?: Pick<Workspace, 'issueCode' | 'codes' | 'revokeCode' | 'signers'>; issuer: boolean; chainName: string; contract: Address
   /** codes issued in this session, by hash; kept by the caller across visits */
-  plain: Plain; onNotice(n: Notice): void
+  plain: Plain; onNotice(n: Notice): void; prime(id?: string): void
 }) {
   const ws = p.workspace
   const [codes, setCodes] = useState<CodeView[]>([])
+  const [signers, setSigners] = useState<WalletOption[]>([])
+  const [by, setBy] = useState<string>()
+  const signWith = chosen(signers, by)
   const [busy, setBusy] = useState(false)
   const [issued, setIssued] = useState<{ code: string; link: string }>()
   const warn = (e: unknown) => { if (!cancelled(e)) p.onNotice({ text: text(e), kind: 'warn' }) }
   const load = () => ws?.codes().then(setCodes, warn)
   useEffect(() => { if (p.issuer) void load() }, [ws, p.issuer])
+  useEffect(() => { if (p.issuer) ws?.signers('root', p.contract).then(setSigners, () => setSigners([])) }, [ws, p.issuer, p.contract])
+  const act = ws && codeActions(ws, signWith, p.prime)
 
   const issue = async (o: Issue) => {
     setBusy(true)
     try {
-      const { code } = await ws!.issueCode(o)
+      const { code } = await act!.issue(o)
       p.plain.set(codeHash(code), code)
       setIssued({ code, link: codeLink(location.origin, location.pathname, code) })
       p.onNotice({ text: `Issued code ${formatCode(code)}, valid for ${VALID_FOR.find((v) => v.key === o.validFor)!.label}.`, kind: 'ok' })
@@ -37,7 +50,7 @@ export function OnboardingPage(p: {
   }
   const revoke = (hash: Hex) => {
     setBusy(true)
-    ws!.revokeCode(hash).then(load, warn).finally(() => setBusy(false))
+    act!.revoke(hash).then(load, warn).finally(() => setBusy(false))
   }
 
   return (
@@ -50,6 +63,7 @@ export function OnboardingPage(p: {
           <h2 style={{ margin: 0, fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em' }}>Onboarding</h2>
           <span style={{ fontSize: 14, color: C.muted }}>Access · {p.chainName}</span>
         </div>
+        {p.issuer && <SignWith options={signers} value={signWith} onChange={setBy} />}
       </div>
       <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: C.text }}>{ONBOARDING_DESC}</p>
       {p.issuer ? (

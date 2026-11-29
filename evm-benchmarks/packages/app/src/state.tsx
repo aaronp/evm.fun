@@ -1,17 +1,20 @@
-// The app's one context: the key store, the chosen `me`, the Workspace opened for it, the chosen wallet, and the
+// The app's one context: the key store, the chosen `me`, the Workspace opened for it, the app's wallets by id, and the
 // passphrase and copy-and-paste wallet prompts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Address, Hex } from 'viem'
 import { wasmUrl } from 'revm-wasm/wasm-url' // Vite emits and rewrites this asset URL
 import { BrowserKeyStore, IndexedDbKeyPersistence, WrongPassphrase, passphraseProvider, type KeyStore } from '@evmb/keys'
 import { IndexedDbWorkspaceStorage, Workspace } from '@evmb/workspace'
-import { WalletError, type Wallet } from '@mychain/signer'
+import { WalletError, type Wallets } from '@mychain/signer'
 import type { UnlockPrompt } from './keys/UnlockDialog'
 import type { WalletAsk } from './wallets/WalletPrompt'
-import { browserWallet, loadChoice, saveChoice, walletFor, type AppWallet, type ManualUi, type WalletChoice } from './wallets/wallets'
+import { THIS_BROWSER, appWallets, type ManualUi } from './wallets/wallets'
 
 export const WORKER_URL: string = import.meta.env.VITE_WORKER_URL ?? 'http://127.0.0.1:8799'
 const ME_KEY = 'evmb-app-me'
+const SIMPLE_WALLET_URL: string = import.meta.env.VITE_SIMPLE_WALLET_URL ?? 'http://localhost:5181'
+/** the wallet that signs when none is chosen, and holds keys recorded with no wallet id */
+export const DEFAULT_WALLET = THIS_BROWSER
 
 export type Notice = { text: string; kind: 'ok' | 'warn' }
 export type AppState = {
@@ -24,12 +27,10 @@ export type AppState = {
   workspace?: Workspace
   issuer: boolean
   prompt?: UnlockPrompt & { seq: number }
-  /** who signs identity actions, as chosen (`walletChoice`); `browser`: this browser's keys, whatever the choice.
-   *  Call `wallet.prime?.()` synchronously in the click, before any await. */
-  wallet: AppWallet
-  browser: Wallet
-  walletChoice: WalletChoice
-  setWalletChoice(c: WalletChoice): void
+  /** the wallets that sign identity actions, by id (each action passes its "Sign with" choice) */
+  wallets: Wallets
+  /** call synchronously in the click, before any await, with the wallet about to sign (none: the default): a popup wallet opens then */
+  prime(id?: string): void
   /** what the copy-and-paste wallet is waiting on */
   walletAsk?: WalletAsk
   notice?: Notice
@@ -73,7 +74,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [issuer, setIssuer] = useState(false)
   const [notice, setNotice] = useState<Notice>()
   const answer = useRef<(p: string | null) => void>(undefined)
-  const [walletChoice, setWalletChoice] = useState(loadChoice)
   const [walletAsk, setWalletAsk] = useState<WalletAsk>()
 
   const core = useMemo(() => {
@@ -125,10 +125,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     return { store, keys, unlocked, manual, storage: new IndexedDbWorkspaceStorage() }
   }, [])
-  // one wallet object per choice and `me` (the Workspace caches grants per wallet)
-  const browser = useMemo(() => browserWallet(core.keys, undefined, me), [me])
-  const choiceKey = JSON.stringify(walletChoice)
-  const wallet = useMemo((): AppWallet => (walletChoice.kind === 'browser' ? browser : walletFor(walletChoice, { keys: core.keys, me, manual: core.manual })), [choiceKey, browser])
+  // the wallets for `me` (the Workspace, reopened per `me`, caches grants per wallet)
+  const { wallets, prime } = useMemo(() => appWallets({ keys: core.keys, me, manual: core.manual, simpleUrl: SIMPLE_WALLET_URL }), [me])
 
   const take = () => { const a = answer.current; answer.current = undefined; return a }
   const warn = (e: unknown) => { if (!cancelled(e)) setNotice({ text: text(e), kind: 'warn' }) }
@@ -154,8 +152,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!me) return
     let live = true, ws: Workspace | undefined
-    // the default wallet: each identity action passes the chosen one
-    Workspace.open({ workerUrl: WORKER_URL, keys: core.keys, me, storage: core.storage, wasm: wasmUrl, wallet: browser }).then((w) => {
+    // each identity action passes its "Sign with" choice; none: the default
+    Workspace.open({ workerUrl: WORKER_URL, keys: core.keys, me, storage: core.storage, wasm: wasmUrl, wallets, defaultWallet: DEFAULT_WALLET }).then((w) => {
       if (!live) return void w.dispose()
       ws = w
       setWorkspace(w)
@@ -172,8 +170,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppState = {
     workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
-    wallet, browser, walletChoice, walletAsk,
-    setWalletChoice: (c) => { saveChoice(c); setWalletChoice(c) },
+    wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), walletAsk,
     generate: () => generate().catch(warn),
     importKey: (k) => add(() => core.store.importKey(k)),
     choose: use,

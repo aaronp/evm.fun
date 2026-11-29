@@ -5,11 +5,12 @@ import { codeHash } from '@evmb/workspace'
 import { checkIssue, codeLink, codeRow, timeLeft } from '../src/onboarding/view'
 import { CodeList } from '../src/onboarding/CodeList'
 import { IssueForm } from '../src/onboarding/IssueForm'
-import { OnboardingPage } from '../src/onboarding/OnboardingPage'
+import { OnboardingPage, codeActions } from '../src/onboarding/OnboardingPage'
 
 type CodeView = Parameters<typeof codeRow>[0]
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
+const ONB = '0x5000000000000000000000000000000000000005'
 const NOW = 1_800_000_000
 const HOUR = 3600
 const BY = '0x12345678901234567890123456789012345678ab'
@@ -78,10 +79,29 @@ describe('onboarding', () => {
   })
 
   test('non-issuer sees the issuer-only message', () => {
-    const h = html(<OnboardingPage chainName="Root" issuer={false} plain={new Map()} onNotice={noop} />)
+    const h = html(<OnboardingPage chainName="Root" issuer={false} plain={new Map()} onNotice={noop} prime={noop} contract={ONB} />)
     expect(h).toContain('Only people with this contract’s Issuer role can see its codes.')
     expect(h).not.toContain('Issue code')
-    expect(html(<OnboardingPage chainName="Root" issuer plain={new Map()} onNotice={noop} />)).not.toContain('Issuer role can see its codes')
+    expect(html(<OnboardingPage chainName="Root" issuer plain={new Map()} onNotice={noop} prime={noop} contract={ONB} />)).not.toContain('Issuer role can see its codes')
+  })
+
+  test('issue and revoke sign through the wallet chosen in Sign with, primed first (none chosen: the default)', async () => {
+    const log: unknown[] = []
+    const ws = {
+      issueCode: async (o: unknown, by?: string) => { log.push(['issue', o, by]); return { code: '205117' } },
+      revokeCode: async (h: Hex, by?: string) => { log.push(['revoke', h, by]) },
+    }
+    const prime = (id?: string) => void log.push(['prime', id])
+    const o = { code: '205117', label: 'Sue', validFor: '1h' as const, uses: 1 }
+    const run = codeActions(ws, 'simple-wallet', prime).issue(o)
+    expect(log).toEqual([['prime', 'simple-wallet'], ['issue', o, 'simple-wallet']]) // primed before any await
+    expect(await run).toEqual({ code: '205117' })
+    log.length = 0
+    await codeActions(ws, 'simple-wallet', prime).revoke(code().hash)
+    expect(log).toEqual([['prime', 'simple-wallet'], ['revoke', code().hash, 'simple-wallet']])
+    log.length = 0
+    await codeActions(ws, undefined, prime).issue(o)
+    expect(log).toEqual([['prime', undefined], ['issue', o, undefined]])
   })
 
   test('issued code shows once with its ?code= link', () => {

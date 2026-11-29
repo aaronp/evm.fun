@@ -4,14 +4,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { WalletError, type GrantRequest } from '@mychain/signer'
 import { conformance } from '@mychain/signer/conformance'
 import { cancelled, text } from '../src/state'
-import { browserWallet, loadChoice, manualWallet, saveChoice, walletFor, type WalletChoice } from '../src/wallets/wallets'
-
-const g = globalThis as { localStorage?: unknown }
-const memoryStorage = () => {
-  const m = new Map<string, string>()
-  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }
-}
-const withStorage = (s: unknown, fn: () => void) => { const was = g.localStorage; g.localStorage = s; try { fn() } finally { g.localStorage = was } }
+import { appWallets, browserWallet, manualWallet } from '../src/wallets/wallets'
 
 /** A key store holding `accounts`, signing without a passphrase. */
 const store = (...accounts: ReturnType<typeof privateKeyToAccount>[]) => ({
@@ -24,31 +17,6 @@ const store = (...accounts: ReturnType<typeof privateKeyToAccount>[]) => ({
 })
 const request = (keys: Address[]): GrantRequest =>
   ({ chain: 'c', chainId: 31337, contract: '0x1000000000000000000000000000000000000001', functions: ['0x12345678'], purpose: 'Add a key', keys })
-
-describe('the wallet setting', () => {
-  test('defaults to this browser; saved choices load back; a bad or unreadable one is this browser', () => {
-    withStorage(memoryStorage(), () => {
-      expect(loadChoice()).toEqual({ kind: 'browser' })
-      for (const c of [{ kind: 'manual' }, { kind: 'window', url: 'http://localhost:5181/' }, { kind: 'browser' }] as WalletChoice[]) {
-        saveChoice(c)
-        expect(loadChoice()).toEqual(c)
-      }
-      for (const raw of ['{', '{"kind":"window"}', '{"kind":"window","url":"javascript:alert(1)"}', '{"kind":"other"}', 'null']) {
-        localStorage.setItem('mychain.wallet', raw)
-        expect(loadChoice()).toEqual({ kind: 'browser' })
-      }
-    })
-  })
-
-  test('survives a throwing localStorage', () => {
-    const throwing = { getItem() { throw new Error('denied') }, setItem() { throw new Error('denied') } }
-    withStorage(throwing, () => {
-      expect(loadChoice()).toEqual({ kind: 'browser' })
-      expect(() => saveChoice({ kind: 'manual' })).not.toThrow()
-    })
-    withStorage(undefined, () => expect(loadChoice()).toEqual({ kind: 'browser' }))
-  })
-})
 
 describe('this browser', () => {
   test('picks the first held key of the request, this browser’s own (me) first; none held: not-found', async () => {
@@ -65,19 +33,34 @@ describe('this browser', () => {
   })
 })
 
-describe('walletFor', () => {
+describe('appWallets', () => {
   const a = privateKeyToAccount(generatePrivateKey())
   const ui = { choose: async () => undefined, paste: async () => undefined }
-  test('this browser: the app’s key store; copy and paste: the dialogs; a URL: a window wallet (opened on first use)', async () => {
-    expect(await walletFor({ kind: 'browser' }, { keys: store(a), manual: ui }).keys()).toEqual([{ address: a.address }])
-    const e = await walletFor({ kind: 'manual' }, { keys: store(a), manual: ui }).grant(request([a.address])).catch((e) => e)
-    expect(e.code).toBe('denied')
-    const w = walletFor({ kind: 'window', url: 'http://localhost:5181/' }, { keys: store(a), manual: ui })
-    expect(typeof w.grant).toBe('function') // nothing opened yet: no window here to open
-    // only a window wallet has a popup to open in the click
-    expect(typeof w.prime).toBe('function')
-    expect(walletFor({ kind: 'browser' }, { keys: store(a), manual: ui }).prime).toBeUndefined()
-    expect(walletFor({ kind: 'manual' }, { keys: store(a), manual: ui }).prime).toBeUndefined()
+  const deps = { keys: store(a), manual: ui, simpleUrl: 'http://localhost:5181' }
+  test('registers this browser, copy and paste, and the simple wallet, by id with their labels', async () => {
+    const { wallets } = appWallets(deps)
+    expect(wallets.list()).toEqual([
+      { id: 'this-browser', label: 'This browser' }, { id: 'manual', label: 'Copy and paste' }, { id: 'simple-wallet', label: 'Simple wallet' }])
+    const browser = wallets.get('this-browser')
+    expect(browser.ok && await browser.wallet.keys()).toEqual([{ address: a.address }])
+    const manual = wallets.get('manual')
+    expect(manual.ok && (await manual.wallet.grant(request([a.address])).catch((e) => e)).code).toBe('denied')
+  })
+
+  test('prime opens the simple wallet’s popup once, in the click; this browser and unknown ids: nothing', () => {
+    const g = globalThis as { window?: unknown }
+    const was = g.window
+    let opened = 0
+    g.window = { open: () => { opened++; return null } } // blocked: the primed open rejects, handled
+    try {
+      const { prime } = appWallets(deps)
+      prime('this-browser')
+      prime('manual')
+      prime('metamask')
+      expect(opened).toBe(0)
+      prime('simple-wallet')
+      expect(opened).toBe(1)
+    } finally { g.window = was }
   })
 })
 

@@ -9,6 +9,7 @@ import { OnboardingPage } from '../src/onboarding/OnboardingPage'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
+const ONB = '0x5000000000000000000000000000000000000005'
 const me = '0x1234567890abcdef1234567890abcdef12345678' as const
 const root: ChainRecord = { id: 'root', name: 'Root', desc: '', createdAt: 0, status: 'shared' }
 const local: ChainRecord = { id: '0e7a1f52-3c1d-4f7e-9a0b-6f2d8c4b1a90', name: 'Household ledger', desc: '', createdAt: 1, status: 'local' }
@@ -67,14 +68,14 @@ describe('contracts', () => {
   })
 
   test('opening onboarding on Root shows the Onboarding page with header "Access · Root"', () => {
-    const h = html(<OnboardingPage chainName="Root" issuer plain={new Map()} onNotice={noop} />)
+    const h = html(<OnboardingPage chainName="Root" issuer plain={new Map()} onNotice={noop} prime={noop} contract={ONB} />)
     expect(h).toContain('>Onboarding</h2>')
     expect(h).toContain('Access · Root')
     expect(h).toContain('Issue code')
   })
 
   test('a non-issuer sees "Only people with this contract’s Issuer role can see its codes." and no Issue code', () => {
-    const h = html(<OnboardingPage chainName="Root" issuer={false} plain={new Map()} onNotice={noop} />)
+    const h = html(<OnboardingPage chainName="Root" issuer={false} plain={new Map()} onNotice={noop} prime={noop} contract={ONB} />)
     expect(h).toContain('Only people with this contract’s Issuer role can see its codes.')
     expect(h).not.toContain('Issue code')
   })

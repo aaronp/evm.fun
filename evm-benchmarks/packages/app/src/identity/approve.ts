@@ -3,6 +3,7 @@
 import type { Abi, Address } from 'viem'
 import { MAX_SESSION_S, abiHash, parseSessionRequest, type ContractView, type SessionRefused, type SessionReply, type SessionRequest } from '@evmb/workspace'
 import { WalletError } from '@mychain/signer'
+import { THIS_BROWSER } from '../wallets/wallets'
 
 export type Inbox = { origin?: string; request?: SessionRequest; seen: Set<string> }
 type Post<M> = { message: M; targetOrigin: string }
@@ -67,8 +68,8 @@ export const NOT_HELD = 'This browser doesn’t hold a key in this chain’s ide
 
 export type Choice = { chain: string; node: string; contract(): Promise<Address>; read: boolean; write: boolean; chainWrite: boolean; seconds: number }
 type Deps = {
-  /** signed with this browser's wallet: one without a key of the chain's identity rejects `not-found` (nothing sent) */
-  approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: { target: Address; read: boolean; write: boolean }[] }): Promise<void>
+  /** signed through wallet `signWith` (this browser's): one without a key of the chain's identity rejects (nothing sent) */
+  approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: { target: Address; read: boolean; write: boolean }[] }, signWith: string): Promise<void>
   remember(origin: string): void
   post(r: Post<SessionReply>): void
   /** unix ms */
@@ -81,7 +82,7 @@ export async function approve(box: Inbox, c: Choice, d: Deps): Promise<void> {
   if (!request || !origin) throw new Error('no request')
   const contract = await c.contract()
   const expiry = Math.floor(d.now() / 1000) + c.seconds
-  await d.approveSession(c.chain, { key: request.key, origin, expiry, chainWrite: c.chainWrite, grants: [{ target: contract, read: c.read, write: c.write }] })
+  await d.approveSession(c.chain, { key: request.key, origin, expiry, chainWrite: c.chainWrite, grants: [{ target: contract, read: c.read, write: c.write }] }, THIS_BROWSER)
     .catch((e) => { throw e instanceof WalletError && e.code === 'not-found' ? new Error(NOT_HELD) : e })
   d.remember(origin)
   d.post(reply(box, { node: c.node, chain: c.chain, contract, expiry, chainWrite: c.chainWrite }))

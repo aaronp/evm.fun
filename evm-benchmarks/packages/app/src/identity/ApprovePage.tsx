@@ -210,7 +210,7 @@ export function ApprovePage() {
   const onApprove = (c: Chosen) => {
     const w = ws!, id = chain!
     run(() => approve(now.current, { ...c, chain: id, node: w.nodeUrl(id), contract: contract(w, id, c) },
-      { approveSession: (x, a) => w.approveSession(x, a, s.browser), remember: rememberSite, post: send, now: Date.now }), () => window.close())
+      { approveSession: (x, a, by) => w.approveSession(x, a, by), remember: rememberSite, post: send, now: Date.now }), () => window.close())
   }
 
   return (

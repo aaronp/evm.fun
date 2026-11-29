@@ -22,7 +22,7 @@ import { ChainKeysCard } from './identity/IdentityCard'
 import { offersChainKeys, stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
 import { WalletPrompt } from './wallets/WalletPrompt'
-import { WalletSetting } from './wallets/WalletSetting'
+import type { WalletOption } from './wallets/SignWith'
 import { NewGroupModal } from './contacts/NewGroupModal'
 import { accessOf, grantRef } from './contacts/access'
 import { contactRows } from './contacts/view'
@@ -117,26 +117,36 @@ export function App() {
   const shared = access && access.id === cloudId && access.ws === ws ? access : undefined
   // the selected chain's identity and (once on) sessions, per chain and Workspace (key): read after its access view on
   // the chain page (so no prompt of its own), or on the You page's Show keys; a read for another chain or key is dropped
-  const [ident, setIdent] = useState<{ id: string; ws: Workspace; v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; error?: string }>()
+  // a chain's identity as read, with the wallets that may sign for its keys (`signers.keys`) and sessions (`signers.sessions`)
+  type Ident = { v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; signers?: { keys: WalletOption[]; sessions: WalletOption[] }; error?: string }
+  const [ident, setIdent] = useState<{ id: string; ws: Workspace } & Ident>()
   const loadIdentity = (w: Workspace, id: string) => {
     const mine = (x?: { id: string; ws: Workspace }) => x?.id === id && x.ws === w
-    const set = (o: { v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; error?: string }) => setIdent((x) => (mine(x) ? { id, ws: w, ...o } : x))
+    const set = (o: Ident) => setIdent((x) => (mine(x) ? { id, ws: w, ...o } : x))
     setIdent({ id, ws: w })
-    // a cancelled passphrase forgets the read, so Show keys offers it again
-    w.identity(id).then(async (v) => { set({ v }); if (v !== 'unsupported' && v?.on) set({ v, sessions: await w.sessions(id) }) })
+    // a cancelled passphrase forgets the read, so Show keys offers it again; unread signers: no Sign with (the default signs)
+    w.identity(id).then(async (v) => {
+      set({ v })
+      if (v === 'unsupported' || !v) return
+      const [keys, sessions] = await Promise.all([w.signers(id, v.keyGroup), w.signers(id, v.sessions)]).catch((): [WalletOption[], WalletOption[]] => [[], []])
+      const signers = { keys, sessions }
+      set({ v, signers })
+      if (v.on) set({ v, signers, sessions: await w.sessions(id) })
+    })
       .catch((e) => (cancelled(e) ? setIdent((x) => (mine(x) ? undefined : x)) : set({ error: openRefusalCopy(text(e)) })))
   }
   const accessRead = shared?.view !== undefined
   useEffect(() => { if (ws && cloudId && accessRead) loadIdentity(ws, cloudId) }, [ws, cloudId, accessRead])
   const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
-  const walletSetting = <WalletSetting choice={s.walletChoice} onChange={s.setWalletChoice} />
+  // a wallet's keys, for Add key: primed first, in the click that chose it
+  const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
   // the copy-and-paste chooser names the chain's keys from its identity, when read
   const keyName = (a: string) => {
     const v = s.walletAsk?.kind === 'choose' ? identOf(s.walletAsk.r.chain)?.v : undefined
     return v && typeof v === 'object' ? v.keys.find((k) => k.key.toLowerCase() === a.toLowerCase())?.name : undefined
   }
-  // set up identity, add or remove a key, revoke a session (signed through the chosen wallet, primed first thing in
-  // the click: a wallet at a URL opens its popup then, not after the awaits): then re-read it all
+  // set up identity, add or remove a key, revoke a session (signed through the wallet chosen in Sign with, primed first
+  // thing in the click: a popup wallet opens then, not after the awaits): then re-read it all
   // (rejects with the message to show) (only while that chain and key are still selected: a slow write mustn't reset the newly selected chain's identity)
   const selectedNow = useRef<{ id?: string; ws?: Workspace }>({})
   selectedNow.current = { id: chain?.id, ws }
@@ -323,12 +333,12 @@ export function App() {
               onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)}
               chainKeys={chain && offersChainKeys(chain.status, inCloud) && (
                 <ChainKeysCard key={chain.id} chain={chain.name} local={chain.status === 'local'} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
-                  wallet={walletSetting}
+                  signers={identOf(chain.id)?.signers?.keys} wallets={s.wallets.list()} onKeys={keysOf}
                   onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
-                  onAdd={(raw, name) => { s.wallet.prime?.(); return identityChange(chain.id)((w) => w.addKey(chain.id, raw, name, s.wallet)) }}
-                  onRemove={async (key) => {
-                    s.wallet.prime?.()
-                    await identityChange(chain.id)((w) => w.removeKey(chain.id, key, s.wallet))
+                  onAdd={(raw, name, keyWallet, by) => { s.prime(by); return identityChange(chain.id)((w) => w.addKey(chain.id, raw, name, keyWallet, by)) }}
+                  onRemove={async (key, by) => {
+                    s.prime(by)
+                    await identityChange(chain.id)((w) => w.removeKey(chain.id, key, by))
                     if (key.toLowerCase() === s.me?.toLowerCase()) await rereadAccess(ws!, chain.id)
                   }} />)} />
           : pickedGroup
@@ -341,7 +351,7 @@ export function App() {
               access={shared?.view} onAccess={changeAccessOf(chain.id)}
               contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)}
               identity={identOf(chain.id)} onSetupIdentity={(name) => identityChange(chain.id)((w) => w.setupIdentity(chain.id, name))}
-              onRevokeSession={(key) => { s.wallet.prime?.(); return identityChange(chain.id)((w) => w.revokeSession(chain.id, key, s.wallet)) }} wallet={walletSetting} />
+              onRevokeSession={(key, by) => { s.prime(by); return identityChange(chain.id)((w) => w.revokeSession(chain.id, key, by)) }} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
         {section === 'contracts' && (shown?.kind === 'deploy'
           ? <DeployPage key={chain!.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} market={market} onMarketUrl={market.setUrl}
@@ -354,7 +364,7 @@ export function App() {
           ? <ContractsPage chain={chain} list={listed?.list} error={listed?.error} market={market} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />
           // Onboarding's page works on root's: only root's opens it
           : chain!.id === 'root' && contractCard(openContract, chain!.name, market).opensOnboarding
-            ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} chainName={chain!.name} />
+            ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />
             : <ContractPage key={openContract.name} ws={ws!} chain={chain!} contract={openContract} market={market}
                 contracts={listed?.list} canAddApi={canInstall} origin={s.workerUrl} me={s.me} contacts={people?.contacts} groups={people?.groups} held={s.held}
                 onOpen={(alias) => setOpened({ id: chain!.id, alias })} onAddApi={(a) => addApiOn(chain!)({ ...a, target: openContract })} />)}

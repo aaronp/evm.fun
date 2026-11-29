@@ -80,10 +80,10 @@ describe('choices', () => {
 
 describe('approve', () => {
   const choice = { chain: 'c1', node: 'http://w', contract: async () => KV, read: true, write: false, chainWrite: true, seconds: 3600 }
-  test('approves, remembers the site, then posts the session to the origin', async () => {
+  test('approves through this browser’s wallet, remembers the site, then posts the session to the origin', async () => {
     const calls: unknown[] = [], posts: unknown[] = [], sites: string[] = []
     await approve(got(), choice, { approveSession: async (...a) => void calls.push(a), remember: (o) => void sites.push(o), post: (r) => void posts.push(r), now: () => 1_000_000 })
-    expect(calls).toEqual([['c1', { key: KEY, origin: SITE, expiry: 4600, chainWrite: true, grants: [{ target: KV, read: true, write: false }] }]])
+    expect(calls).toEqual([['c1', { key: KEY, origin: SITE, expiry: 4600, chainWrite: true, grants: [{ target: KV, read: true, write: false }] }, 'this-browser']]) // signed through this browser's wallet, by id
     expect(sites).toEqual([SITE])
     expect(posts).toEqual([{ targetOrigin: SITE, message: { type: 'evmb:session', v: 1, id: 'r1', node: 'http://w', chain: 'c1', contract: KV, expiry: 4600, chainWrite: true } }])
   })
