@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { PROTOCOL, WalletError, type GrantRequest, type Wallet } from '@mychain/signer'
 import { conformance } from '@mychain/signer/conformance'
 import { memoryWallet } from '@mychain/signer/memory'
-import { memoryLinks, serveWallet, windowWallet } from '../src'
+import { memoryLinks, popupLink, serveWallet, windowWallet } from '../src'
 
 const APP = 'https://app.example'
 const WALLET = 'https://wallet.example'
@@ -127,4 +127,32 @@ test('windowWallet opens on first call, reuses while open, reopens once closed',
   current!.client.close()
   await w.keys()
   expect(opened).toBe(2)
+})
+
+test('prime() opens the popup at once; the open after it takes that window and its ready: one window.open, not two', async () => {
+  const g = globalThis as unknown as Record<string, unknown>
+  const was = { window: g.window, add: g.addEventListener, remove: g.removeEventListener }
+  const popup = { closed: false, postMessage() {}, close() { popup.closed = true } }
+  const listeners: ((ev: { source: unknown; origin: string; data: unknown }) => void)[] = []
+  let opened = 0
+  g.window = { open: () => { opened++; return popup } }
+  g.addEventListener = (_: string, f: never) => void listeners.push(f)
+  g.removeEventListener = () => {}
+  try {
+    const open = popupLink(`${WALLET}/`)
+    open.prime()
+    expect(opened).toBe(1)
+    // its ready arrives before the open (the app was still reading the chain): not missed
+    listeners.forEach(f => f({ source: popup, origin: WALLET, data: { v: PROTOCOL, op: 'ready' } }))
+    const link = await open()
+    expect(opened).toBe(1)
+    expect(link.closed()).toBe(false)
+    open.prime() // a live popup: nothing new
+    expect(opened).toBe(1)
+    link.close()
+    open.prime() // closed: a new one
+    expect(opened).toBe(2)
+  } finally {
+    g.window = was.window; g.addEventListener = was.add; g.removeEventListener = was.remove
+  }
 })

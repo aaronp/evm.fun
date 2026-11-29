@@ -74,6 +74,10 @@ describe('walletFor', () => {
     expect(e.code).toBe('denied')
     const w = walletFor({ kind: 'window', url: 'http://localhost:5181/' }, { keys: store(a), manual: ui })
     expect(typeof w.grant).toBe('function') // nothing opened yet: no window here to open
+    // only a window wallet has a popup to open in the click
+    expect(typeof w.prime).toBe('function')
+    expect(walletFor({ kind: 'browser' }, { keys: store(a), manual: ui }).prime).toBeUndefined()
+    expect(walletFor({ kind: 'manual' }, { keys: store(a), manual: ui }).prime).toBeUndefined()
   })
 })
 

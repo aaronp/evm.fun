@@ -8,7 +8,7 @@ import { IndexedDbWorkspaceStorage, Workspace } from '@evmb/workspace'
 import { WalletError, type Wallet } from '@mychain/signer'
 import type { UnlockPrompt } from './keys/UnlockDialog'
 import type { WalletAsk } from './wallets/WalletPrompt'
-import { browserWallet, loadChoice, saveChoice, walletFor, type ManualUi, type WalletChoice } from './wallets/wallets'
+import { browserWallet, loadChoice, saveChoice, walletFor, type AppWallet, type ManualUi, type WalletChoice } from './wallets/wallets'
 
 export const WORKER_URL: string = import.meta.env.VITE_WORKER_URL ?? 'http://127.0.0.1:8799'
 const ME_KEY = 'evmb-app-me'
@@ -24,8 +24,9 @@ export type AppState = {
   workspace?: Workspace
   issuer: boolean
   prompt?: UnlockPrompt & { seq: number }
-  /** who signs identity actions, as chosen (`walletChoice`); `browser`: this browser's keys, whatever the choice */
-  wallet: Wallet
+  /** who signs identity actions, as chosen (`walletChoice`); `browser`: this browser's keys, whatever the choice.
+   *  Call `wallet.prime?.()` synchronously in the click, before any await. */
+  wallet: AppWallet
   browser: Wallet
   walletChoice: WalletChoice
   setWalletChoice(c: WalletChoice): void
@@ -118,7 +119,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // one wallet object per choice and `me` (the Workspace caches grants per wallet)
   const browser = useMemo(() => browserWallet(core.keys, undefined, me), [me])
   const choiceKey = JSON.stringify(walletChoice)
-  const wallet = useMemo(() => (walletChoice.kind === 'browser' ? browser : walletFor(walletChoice, { keys: core.keys, me, manual: core.manual })), [choiceKey, browser])
+  const wallet = useMemo((): AppWallet => (walletChoice.kind === 'browser' ? browser : walletFor(walletChoice, { keys: core.keys, me, manual: core.manual })), [choiceKey, browser])
 
   const take = () => { const a = answer.current; answer.current = undefined; return a }
   const warn = (e: unknown) => { if (!cancelled(e)) setNotice({ text: text(e), kind: 'warn' }) }

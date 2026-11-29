@@ -77,9 +77,12 @@ export function manualWallet(ui: ManualUi): Wallet {
   }
 }
 
+/** A wallet; `prime`, when there, must run synchronously in the click that leads to signing (a window wallet's popup). */
+export type AppWallet = Wallet & { prime?(): void }
+
 /** The wallet for choice `c`. */
-export function walletFor(c: WalletChoice, deps: { keys: KeyStore; me?: Address; manual: ManualUi; confirm?: LocalPolicy['confirm'] }): Wallet {
-  return c.kind === 'window' ? windowWallet(popupLink(c.url))
-    : c.kind === 'manual' ? manualWallet(deps.manual)
+export function walletFor(c: WalletChoice, deps: { keys: KeyStore; me?: Address; manual: ManualUi; confirm?: LocalPolicy['confirm'] }): AppWallet {
+  if (c.kind === 'window') { const open = popupLink(c.url); return Object.assign(windowWallet(open), { prime: open.prime }) }
+  return c.kind === 'manual' ? manualWallet(deps.manual)
     : browserWallet(deps.keys, deps.confirm, deps.me)
 }

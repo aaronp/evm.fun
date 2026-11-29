@@ -9,10 +9,26 @@ export const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(1
 
 const isReady = (m: unknown) => (m as { v?: unknown; op?: unknown } | null)?.v === PROTOCOL && (m as { op?: unknown }).op === 'ready'
 
-/** The app's end: opens `url` in a popup and resolves once it says ready. Talks only to that window at that origin. */
-export function popupLink(url: string): () => Promise<Link> {
+/**
+ * The app's end: opens `url` in a popup and resolves once it says ready. Talks only to that window at that origin.
+ * `prime()`, called synchronously in a click, opens the popup then (a popup opened after awaits is blocked) unless a
+ * live one exists; the next open takes that primed popup and its `ready`, listened for since the prime.
+ */
+export function popupLink(url: string): (() => Promise<Link>) & { prime(): void } {
   const origin = new URL(url).origin
-  return () => new Promise((resolve, reject) => {
+  let primed: Promise<Link> | undefined
+  let live: Link | undefined
+  const connect = () => {
+    const p = connectPopup(url, origin)
+    p.then(l => { live = l }, () => { if (primed === p) primed = undefined })
+    return p
+  }
+  const open = () => { const p = primed ?? connect(); primed = undefined; return p }
+  return Object.assign(open, { prime() { if (!primed && !(live && !live.closed())) primed = connect() } })
+}
+
+function connectPopup(url: string, origin: string): Promise<Link> {
+  return new Promise((resolve, reject) => {
     const w = window.open(url, 'mychain-wallet', 'popup,width=480,height=720')
     if (!w) return reject(new WalletError('unavailable', 'the wallet window was blocked'))
     const fns = new Set<Listener>()
