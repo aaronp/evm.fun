@@ -1,6 +1,6 @@
-import type { Address } from 'viem'
+import type { Address, Hex } from 'viem'
 import type { LocalAccount } from 'viem/accounts'
-import { inScope, WalletError, type Grant, type GrantRequest, type KeyInfo, type Payload, type Scope, type Wallet } from '@mychain/signer'
+import { inScope, WalletError, type Grant, type GrantRequest, type KeyInfo, type Payload, type Scope, type KeyGenerator, type KeyStore, type Wallet } from '@mychain/signer'
 
 /** What a key store offers (`@evmb/keys` KeyVault fits). */
 export type KeyVault = {
@@ -22,7 +22,10 @@ const scopeOf = ({ purpose: _p, keys: _k, origin: _o, ...scope }: GrantRequest):
 const sameScope = (a: Scope, b: Scope) => JSON.stringify(norm(a)) === JSON.stringify(norm(b))
 const norm = (s: Scope) => [s.chain, s.chainId, s.salt?.toLowerCase(), lc(s.contract), s.functions?.map(lc), s.session?.toLowerCase()]
 
-export function localWallet(ks: KeyVault, policy: LocalPolicy, store?: Storage): Wallet {
+/** Key creation and import, supplied by the host; each is offered only when given. */
+export type LocalKeys = { generate?(): Promise<Address>; importKey?(k: Hex): Promise<Address>; importUi?(): Promise<Hex | null> }
+
+export function localWallet(ks: KeyVault, policy: LocalPolicy, store?: Storage, keys?: LocalKeys): Wallet {
   const memory = new Map<string, string>()
   const read = (k: string) => store ? store.getItem(k) : memory.get(k) ?? null
   const drop = (k: string) => { if (store) store.removeItem(k); else memory.delete(k) }
@@ -31,7 +34,25 @@ export function localWallet(ks: KeyVault, policy: LocalPolicy, store?: Storage):
   const id = (r: GrantRequest, key: Address) => `${r.origin ?? ''}|${r.chain}|${lc(r.contract)}|${lc(key)}`
   const heldBy = async (keys: Address[]) => { const have = (await ks.list()).map(lc); return keys.filter(k => have.includes(lc(k))) }
 
+  const { generate, importKey, importUi } = keys ?? {}
+  const generator: KeyGenerator | undefined = generate && {
+    algorithms: ['secp256k1'],
+    async generate({ algorithm }) {
+      if (algorithm !== 'secp256k1') throw new WalletError('unavailable')
+      return { address: await generate() }
+    },
+  }
+  const keyStore: KeyStore | undefined = importKey && importUi && {
+    async import() {
+      const k = await importUi()
+      if (!k) throw new WalletError('denied')
+      return { address: await importKey(k) }
+    },
+  }
+
   return {
+    ...(generator && { generator }),
+    ...(keyStore && { store: keyStore }),
     async keys() { return (await ks.list()).map((address): KeyInfo => ({ address })) },
     async grant(r) {
       const held = await heldBy(r.keys)

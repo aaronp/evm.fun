@@ -16,7 +16,9 @@ async function setup(mode: 'wallet' | 'session', policy: 'auto' | 'confirm' = 'a
     async decide(_r, h): Promise<Decision> { decides++; return next === 'deny' ? 'deny' : { key: h[0]!, mode, policy } },
     confirm: async () => confirm(),
   }
-  return { ks, held, wallet: localWallet(ks, p, store), answer: (n: 'approve' | 'deny') => { next = n }, decides: () => decides }
+  let ui: 'ok' | 'cancel' = 'ok'
+  const keys = { generate: () => ks.generate(), importKey: (k: Hex) => ks.importKey(k), importUi: async () => ui === 'ok' ? generatePrivateKey() : null }
+  return { ks, held, wallet: localWallet(ks, p, store, keys), importUi: (a: 'ok' | 'cancel') => { ui = a }, answer: (n: 'approve' | 'deny') => { next = n }, decides: () => decides }
 }
 
 conformance('local', () => setup('wallet'))
@@ -85,4 +87,22 @@ test('local: a session-mode decision for a request without a Session rejects den
   expect(e).toMatchObject({ code: 'denied', message: 'Session mode needs a Session contract.' })
   await h.wallet.grant(r).catch(() => {})
   expect(h.decides()).toBe(2)
+})
+
+test('local: importing a held key lists it once', async () => {
+  const persistence = new MemoryKeyPersistence()
+  const ks = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+  const k = generatePrivateKey()
+  const w = localWallet(ks, { decide: async () => 'deny', confirm: async () => false }, undefined, { importKey: x => ks.importKey(x), importUi: async () => k })
+  const a = await w.store!.import()
+  const b = await w.store!.import()
+  expect(b.address).toBe(a.address)
+  expect((await w.keys()).filter(x => x.address === a.address).length).toBe(1)
+})
+
+test('local: without keys there is neither generator nor store', async () => {
+  const h = await setup('wallet')
+  const w = localWallet(h.ks, { decide: async () => 'deny', confirm: async () => false })
+  expect(w.generator).toBeUndefined()
+  expect(w.store).toBeUndefined()
 })
