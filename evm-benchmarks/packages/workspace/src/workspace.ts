@@ -4,7 +4,8 @@ import { toAccount } from 'viem/accounts'
 import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, toHex, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
-import { keyStoreSigner, type KeyStore, type Signer } from '@evmb/keys'
+import type { KeyStore } from '@evmb/keys'
+import { WalletError, type Grant, type GrantRequest, type Payload, type Wallet } from '@mychain/signer'
 import { Aliases, ChainAccess, HttpApi, KeyGroup, Onboarding, Profile, Session } from '@evmb/contracts'
 import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, issueTx, liveSync, mined, parseMapping, redeemTx, revokeTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
@@ -31,20 +32,21 @@ export const OLD_CHAIN = 'This chain was created before sessions; create a new c
 /** A chain's identity: its `me` KeyGroup, Profile and Session; `on` when ChainAccess points at that Session. */
 export type IdentityView = { keyGroup: Address; profile: Address; sessions: Address; on: boolean; keys: KeyView[] }
 export type SessionView = { key: Address; siteHash: Hex; expiry: number; chainWrite: boolean; grants: { target: Address; name?: string; read: boolean; write: boolean }[]; approvedBy: Address; approvedAt: number; revoked: boolean }
-type Grant = { target: Address; read: boolean; write: boolean }
+export type SessionGrant = { target: Address; read: boolean; write: boolean }
 type Call = { to: Address; abi: Abi; fn: string; args: unknown[] }
 type Options = {
   workerUrl: string; keys: KeyStore; me: Address; storage: WorkspaceStorage; wasm: NodeConfig['wasm']
   /** where followers keep their copies (keyed by chain id); none: each follower boots from the cloud */
   followerStore?: FollowerStore
-  /** who signs identity actions (default: `keys`) */
-  signer?: Signer
+  /** who signs identity actions (`keys` signs as `me` only: the txs that carry them, and their role calls) */
+  wallet: Wallet
 }
 
 const CHAIN_ID = 31337
 /** the prototype's contact colours, cycled for new contacts and groups */
 const PALETTE = ['#3B5BDB', '#107569', '#6941C6', '#B54708', '#C11574', '#175CD3', '#344054']
 const NOT_ALLOWED = 'not allowed to create this chain'
+const SESSION_DAYS = 30
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 /** Why granting `a` `role` would change nothing on a chain with access `v` (already the admin / a writer / a reader), else undefined. */
@@ -70,6 +72,7 @@ const cloud = <A>(p: Promise<A>): Promise<A> => p.catch((e) => {
 const reader = (n: SlimNode): Reader => ({ read: (fn) => fn(n) })
 const message = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Error ? e.message : String(e))
 
+const encode = (c: Call) => encodeFunctionData({ abi: c.abi, functionName: c.fn, args: c.args } as never)
 const deployData = (c: Install) => encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args: c.args } as never)
 const register = (a: Alias) => encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: [a.name, a.target, a.recipe, a.params, a.access] })
 const registerData = (c: Install, target: Address, params: string) => register({ name: c.name, target, recipe: c.recipe, params, access: zeroAddress })
@@ -109,6 +112,8 @@ export class Workspace {
   private rootReads: Promise<unknown> = Promise.resolve()
   /** txs on one chain one at a time, by chain id (root's: issue, revoke, a create's redeem): each reads my nonce then sends */
   private queues = new Map<string, Promise<unknown>>()
+  /** identity-action grants, by wallet, then `<chain id>|<contract, lowercase>` */
+  private grants = new WeakMap<Wallet, Map<string, Grant>>()
 
   private constructor(private o: Options, records: ChainRecord[]) {
     this.records = new Map(records.map((c) => [c.id, c]))
@@ -427,23 +432,26 @@ export class Workspace {
     return { ...v, on: true }
   }
 
-  /**
-   * Add the key `raw` (an address or 0x04 public key) to `me` as `name`, signed by `by` (default: my key), and make it a
-   * writer and deployer (admin only). `by` not held here: its PendingAction, nothing sent.
-   */
-  async addKey(id: string, raw: string, name: string, by?: Address): Promise<PendingAction | void> {
+  /** Who may sign `action` on `contract` on chain `id`: the chain's `me` members. */
+  async eligible(id: string, _contract: Address, _action: string): Promise<Address[]> {
+    // ponytail: every action takes `me`'s members; the chain's policy will choose by `contract` and `action`
+    return (await this.identityOf(id)).v.keys.map((k) => k.key)
+  }
+
+  /** Add the key `raw` (an address or 0x04 public key) to `me` as `name`, signed through `wallet`, and make it a writer and deployer (admin only). */
+  async addKey(id: string, raw: string, name: string, wallet?: Wallet): Promise<void> {
     const key = keyAddress(raw)
     if (!key) throw new Error('bad key')
     const { v, access } = await this.identityOf(id)
-    return this.act(id, `Add ${name} to your keys`, by, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'add', args: [key, 'secp256k1', name, ''] },
-      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] })
+    return this.act(id, `Add ${name} to your keys`, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'add', args: [key, 'secp256k1', name, ''] },
+      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] }, wallet)
   }
 
-  /** Remove `key` from `me`, signed by `by` (as addKey), and take its writer (and deployer) role. */
-  async removeKey(id: string, key: Address, by?: Address): Promise<PendingAction | void> {
+  /** Remove `key` from `me`, signed through `wallet` (as addKey), and take its writer (and deployer) role. */
+  async removeKey(id: string, key: Address, wallet?: Wallet): Promise<void> {
     const { v, access } = await this.identityOf(id)
-    return this.act(id, `Remove ${short(key)} from your keys`, by, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'remove', args: [key] },
-      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] })
+    return this.act(id, `Remove ${short(key)} from your keys`, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'remove', args: [key] },
+      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] }, wallet)
   }
 
   /** Whether ChainAccess's admin is `keyGroup` (root): its members are admins by membership, so no role txs are needed. */
@@ -462,42 +470,89 @@ export class Workspace {
     }))
   }
 
-  /** Approve session key `a.key` for the site `a.origin` until `a.expiry` (seconds); a revert throws its reason (`key belongs to another site`). */
-  async approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: Grant[] }, by?: Address): Promise<PendingAction | void> {
+  /** Approve session key `a.key` for the site `a.origin` until `a.expiry` (seconds), signed through `wallet`; a revert throws its reason (`key belongs to another site`). */
+  async approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: SessionGrant[] }, wallet?: Wallet): Promise<void> {
     const { v } = await this.identityOf(id)
-    return this.act(id, `Approve a session for ${a.origin}`, by, { to: v.sessions, abi: Session.abi, fn: 'approve', args: [a.key, siteHash(a.origin, a.key), BigInt(a.expiry), a.chainWrite, a.grants] })
+    return this.act(id, `Approve a session for ${a.origin}`, { to: v.sessions, abi: Session.abi, fn: 'approve', args: [a.key, siteHash(a.origin, a.key), BigInt(a.expiry), a.chainWrite, a.grants] }, undefined, wallet)
   }
 
-  async revokeSession(id: string, key: Address, by?: Address): Promise<PendingAction | void> {
+  async revokeSession(id: string, key: Address, wallet?: Wallet): Promise<void> {
     const { v } = await this.identityOf(id)
-    return this.act(id, `Revoke session ${short(key)}`, by, { to: v.sessions, abi: Session.abi, fn: 'revoke', args: [key] })
-  }
-
-  /** Submit `p` with `sig` (pasted from outside): refused here, nothing sent, unless it's `p.by`'s; a revert throws its reason (`expired`, `nonce used`). */
-  async submitSigned(p: PendingAction, sig: Hex): Promise<void> {
-    if (!await checkSignature(p, sig)) throw new Error(`That signature isn’t from ${short(p.by)}.`)
-    await this.serial(() => this.sendAct(p, sig), p.chain)
+    return this.act(id, `Revoke session ${short(key)}`, { to: v.sessions, abi: Session.abi, fn: 'revoke', args: [key] }, undefined, wallet)
   }
 
   /**
-   * `x` on chain `id` as an Action signed by `by` (default `me`), simulated as `by` first so a revert throws before signing. Held
-   * here: signed and sent from `me`, with `role` (a ChainAccess call from `me`) after it in the same submit. Not held: the
-   * PendingAction (refused when there's a `role`: only a key this browser holds can sign on a chain whose admin isn't `me`).
+   * A grant from `wallet` to use `contract` on chain `id` for the site `origin`. A session-mode grant also approves `me` as
+   * the site's session key, for SESSION_DAYS, reading and writing `contract` (that Session.approve signed through the grant).
    */
-  private act(id: string, purpose: string, by: Address = this.o.me, x: Call, role?: Call): Promise<PendingAction | void> {
-    const signer = this.o.signer ?? keyStoreSigner(this.o.keys)
+  async sessionGrant(id: string, contract: Address, purpose: string, origin: string, wallet = this.o.wallet): Promise<Grant> {
+    const { v } = await this.identityOf(id)
+    const keys = await this.eligible(id, contract, 'session')
+    const { chainId, salt } = await this.domainOf(id, v.sessions)
+    const r: GrantRequest = { chain: id, chainId, salt, contract, session: v.sessions, purpose, keys }
+    const g = this.checked(r, await wallet.grant(r))
+    if (g.mode !== 'session') return g
+    const { me } = this.o
+    const expiry = BigInt(Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400)
+    const x: Call = { to: v.sessions, abi: Session.abi, fn: 'approve', args: [me, siteHash(origin, me), expiry, false, [{ target: contract, read: true, write: true }]] }
+    await this.serial(() => this.signed(id, purpose, g, x), id)
+    return g
+  }
+
+  /**
+   * `x` on chain `id` as an Action signed through a grant from `wallet` (cached per wallet, chain and contract), with `role`
+   * (a ChainAccess call from `me`) after it in the same submit. A cached grant the wallet has revoked or forgotten is dropped
+   * and asked for once more.
+   */
+  private act(id: string, purpose: string, x: Call, role?: Call, wallet = this.o.wallet): Promise<void> {
     return this.serial(async () => {
-      const held = await signer.has(by)
-      if (!held && role) throw new Error('Sign with a key this browser holds on this chain.')
-      const encode = (c: Call) => encodeFunctionData({ abi: c.abi, functionName: c.fn, args: c.args } as never)
-      const p = await this.onChain(await this.record(id), async (f) => {
-        await simulate(f, by, x.to, encode(x), x.abi)
-        if (role) await simulate(f, this.o.me, role.to, encode(role), role.abi)
-        return pendingAction(f, id, by, purpose, x.to, x.abi, encode(x))
-      })
-      if (!held) return p
-      await this.sendAct(p, await signer.signTypedData(by, p), role && { to: role.to, data: encode(role) })
+      const keys = await this.eligible(id, x.to, x.fn)
+      const selector = encode(x).slice(0, 10) as Hex
+      const { chainId, salt } = await this.domainOf(id, x.to)
+      const r: GrantRequest = { chain: id, chainId, salt, contract: x.to, functions: [selector], purpose, keys }
+      const cache = this.grants.get(wallet) ?? new Map<string, Grant>()
+      this.grants.set(wallet, cache)
+      const slot = `${id}|${x.to.toLowerCase()}`
+      // a cached grant for another function of this contract doesn't cover this one
+      const had = cache.get(slot)
+      const cached = had && (!had.scope.functions || had.scope.functions.some((f) => same(f, selector))) ? had : undefined
+      const ask = async () => { cache.delete(slot); const g = this.checked(r, await wallet.grant(r)); cache.set(slot, g); return g }
+      try {
+        await this.signed(id, purpose, cached ?? await ask(), x, role)
+      } catch (e) {
+        if (!cached || !(e instanceof WalletError && (e.code === 'revoked' || e.code === 'not-found'))) throw e
+        await this.signed(id, purpose, await ask(), x, role)
+      }
     }, id)
+  }
+
+  /** `g` if it's a grant for `r`: one of `r.keys`, over `r`'s scope; else the refusal. */
+  private checked(r: GrantRequest, g: Grant): Grant {
+    if (!r.keys.some((k) => same(k, g.key.address))) throw new Error(`This wallet's key isn't one this chain allows for ${r.purpose}.`)
+    const s = g.scope, eq = (a?: string, b?: string) => a?.toLowerCase() === b?.toLowerCase()
+    if (!same(s.contract, r.contract) || s.chainId !== r.chainId || !eq(s.salt, r.salt) || !eq(s.session, r.session)) throw new Error('The wallet granted a different scope than was asked.')
+    return g
+  }
+
+  /** `to`'s EIP-712 domain on chain `id` (its `eip712Domain()`; KeyGroup's ABI for a Session's too, as in sendAct). */
+  private async domainOf(id: string, to: Address) {
+    return (await this.onChain(await this.record(id), (f) => pendingAction(f, id, this.o.me, '', to, KeyGroup.abi, '0x'))).typedData.domain
+  }
+
+  /**
+   * `x` simulated as `g`'s key (and `role` as `me`), so a revert throws before signing; signed through `g`, the signature
+   * checked as `g`'s key's, then sent from `me` with `role`. Inside serial(…, id).
+   */
+  private async signed(id: string, purpose: string, g: Grant, x: Call, role?: Call): Promise<void> {
+    const by = g.key.address
+    const p = await this.onChain(await this.record(id), async (f) => {
+      await simulate(f, by, x.to, encode(x), x.abi)
+      if (role) await simulate(f, this.o.me, role.to, encode(role), role.abi)
+      return pendingAction(f, id, by, purpose, x.to, x.abi, encode(x))
+    })
+    const sig = await g.signer().sign({ kind: 'typed', typedData: p.typedData } as Payload, purpose)
+    if (!await checkSignature(p, sig)) throw new Error(`That signature isn’t from ${short(by)}.`)
+    await this.sendAct(p, sig, role && { to: role.to, data: encode(role) })
   }
 
   /** `p`'s `act(…, sig)` from `me`, then `role`, in one submit. Inside serial(…, p.chain). */
