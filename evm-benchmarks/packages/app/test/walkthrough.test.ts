@@ -118,4 +118,9 @@ describe('Root moves to a wallet', () => {
     const r = await w.steps[2]!.check({ ws: { identity: async () => { throw new Error('refused') } } as unknown as Workspace, wallets: {} as Wallets, state: {} })
     expect(r).toEqual({ pass: false, why: 'Couldn’t read root: refused' })
   })
+
+  test('a cancelled passphrase prompt rejects (so the ribbon stops re-checking) rather than failing the step', async () => {
+    const ws = { identity: async () => { throw new Error('cancelled') } } as unknown as Workspace
+    await expect(w.steps[2]!.check({ ws, wallets: {} as Wallets, state: {} })).rejects.toThrow('cancelled')
+  })
 })

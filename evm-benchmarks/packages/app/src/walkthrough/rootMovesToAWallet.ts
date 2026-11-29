@@ -1,6 +1,7 @@
 // "Root moves to a wallet": root's admin key hands root over to this browser's own key and the simple wallet's.
 // Every check reads root afresh; `state.root` (step 1) and `state.code` (step 4) carry what later steps compare against.
 import type { KeyView, Workspace } from '@evmb/workspace'
+import { cancelled } from '../state'
 import { short } from '../theme'
 import type { Check, Walkthrough } from './types'
 
@@ -14,8 +15,11 @@ async function rootKeys(ws: Workspace): Promise<KeyView[]> {
   if (!v || v === 'unsupported') throw new Error('root has no identity')
   return v.keys
 }
-/** `fn`, a read that fails saying why */
-const reading = (fn: Check): Check => (ctx) => fn(ctx).catch((e) => ({ pass: false, why: `Couldn’t read root: ${message(e)}` }))
+/** `fn`, a read that fails saying why; a cancelled passphrase prompt rejects, so the ribbon stops re-asking */
+const reading = (fn: Check): Check => (ctx) => fn(ctx).catch((e) => {
+  if (cancelled(e)) throw e
+  return { pass: false, why: `Couldn’t read root: ${message(e)}` }
+})
 const noRoot = { pass: false, why: 'The ROOT key wasn’t recorded: go back to step 1.' }
 
 export const rootMovesToAWallet: Walkthrough = {
