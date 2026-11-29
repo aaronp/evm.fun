@@ -83,10 +83,11 @@ Known limits:
 
 ## Key groups across wallets (plan 34, t-185)
 
-In a chain's detail, the **Wallets** card lists the registered wallets (Wallet, Id, Keys on this chain); **Show keys** lists the keys the wallet itself holds (a popup wallet opens in the click). The **Key groups** table lists the chain's key groups (Name, Address, Keys, and Wallets as the mix, e.g. `This browser ×1 · Simple wallet ×2`), with **New key group** (a name and a first key from any wallet). A row opens that group's keys in the Chain keys card, which has a Wallet column, Add key and Remove for any group, and **Remove group** (not for `me`), which unlists it. A group's changes are signed by its own members through the wallet holding their key; writer and deployer roles stay with `me`.
+In a chain's detail, the **Wallets** card lists the registered wallets (Wallet, Id, Keys on this chain); **Show keys** lists the keys the wallet itself holds (a popup wallet opens in the click). The **Key groups** table lists the chain's key groups (Name, Address, Keys, and Wallets as the mix, e.g. `This browser ×1 · Simple wallet ×2`), with **New key group** (a name and a first key from any wallet). Its name opens that group's keys in the Chain keys card, which has a Wallet column, Add key and Remove for any group, and **Remove group** (not for `me`), which unlists it. A group's changes are signed by its own members through the wallet holding their key; writer and deployer roles stay with `me`.
 
 The walkthrough **Key groups across wallets** (`key-groups-across-wallets`, profile menu, then Walkthroughs) has four steps, each checked against chain state: create a group with a This browser key; add a Simple wallet key; add a key by copy and paste; remove the This browser key, signed by the simple wallet. Run the simple wallet with `make wallet` (5181).
 
 Known limits:
 - Progress lives only in the page; a reload or Exit restarts the walkthrough.
+- Creating a group on root needs this browser's key to be root's admin (in root's `me`, e.g. after "Root moves to a wallet", with root opened in this browser); otherwise New key group shows "Only the chain's admin can create key groups."
 - Jumping to the Key groups card may not scroll on the first visit.

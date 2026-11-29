@@ -12,8 +12,9 @@ export function walletMix(keys: KeyView[], walletOf: (k: KeyView) => string, lab
   return [...known, ...other].join(' · ')
 }
 
-/** Each wallet in `list` with how many of this chain's keys (across `groups`, each key once per wallet) it holds. */
-export function walletRows(list: Label[], groups: KeyGroupView[], walletOf: (k: KeyView) => string): (Label & { onChain: number })[] {
+/** Each wallet in `list` with how many of this chain's keys (across `groups`, each key once per wallet) it holds; `onChain` undefined while `groups` is. */
+export function walletRows(list: Label[], groups: KeyGroupView[] | undefined, walletOf: (k: KeyView) => string): (Label & { onChain?: number })[] {
+  if (!groups) return list.map((w) => ({ ...w }))
   const held = new Set(groups.flatMap((g) => g.keys.map((k) => `${walletOf(k)}|${k.key.toLowerCase()}`)))
   return list.map((w) => ({ ...w, onChain: [...held].filter((h) => h.startsWith(`${w.id}|`)).length }))
 }

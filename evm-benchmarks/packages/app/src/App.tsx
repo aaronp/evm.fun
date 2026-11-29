@@ -23,7 +23,7 @@ import { ChainKeysCard } from './identity/IdentityCard'
 import { KeyGroupsCard } from './keygroups/KeyGroupsCard'
 import { WalletsCard } from './keygroups/WalletsCard'
 import { walletRows } from './keygroups/view'
-import { keyActions, losesAccess, offersChainKeys, stillSelected } from './identity/view'
+import { keyActions, losesAccess, offersChainKeys, rereadIdent, stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
 import { WalletPrompt } from './wallets/WalletPrompt'
 import type { WalletOption } from './wallets/SignWith'
@@ -135,8 +135,9 @@ export function App() {
   const [ident, setIdent] = useState<{ id: string; ws: Workspace } & Ident>()
   const loadIdentity = (w: Workspace, id: string) => {
     const mine = (x?: { id: string; ws: Workspace }) => x?.id === id && x.ws === w
-    const set = (o: Ident) => setIdent((x) => (mine(x) ? { id, ws: w, ...o } : x))
-    setIdent({ id, ws: w })
+    // each step keeps the groups shown until their re-read lands (Wallets and Key groups stay as they were)
+    const set = (o: Ident) => setIdent((x) => (mine(x) ? { id, ws: w, groups: x!.groups, ...o } : x))
+    setIdent((x) => rereadIdent(x, id, w))
     // a cancelled passphrase forgets the read, so Show keys offers it again; unread signers: no Sign with (the default signs)
     w.identity(id).then(async (v) => {
       set({ v })
@@ -144,7 +145,7 @@ export function App() {
       const [keys, sessions] = await Promise.all([w.signers(id, v.keyGroup), w.signers(id, v.sessions)]).catch((): [WalletOption[], WalletOption[]] => [[], []])
       const signers = { keys, sessions }
       set({ v, signers })
-      const groups = await w.keyGroups(id).then((groups) => ({ groups }), (e) => ({ groupsError: openRefusalCopy(text(e)) }))
+      const groups = await w.keyGroups(id).then((groups) => ({ groups }), (e) => ({ groups: undefined, groupsError: openRefusalCopy(text(e)) }))
       set({ v, signers, ...groups })
       if (v.on) set({ v, signers, ...groups, sessions: await w.sessions(id) })
     })
@@ -385,7 +386,7 @@ export function App() {
               identity={identOf(chain.id)} onSetupIdentity={(name) => identityChange(chain.id)((w) => w.setupIdentity(chain.id, name))}
               onRevokeSession={keyActions(chain.id, identityChange(chain.id), s.prime).revoke}
               keyGroups={<>
-                <WalletsCard rows={walletRows(s.wallets.list(), identOf(chain.id)?.groups ?? [], (k) => ws!.walletOf(k))} onKeys={keysOf} />
+                <WalletsCard rows={walletRows(s.wallets.list(), identOf(chain.id)?.groupsError ? [] : identOf(chain.id)?.groups, (k) => ws!.walletOf(k))} onKeys={keysOf} />
                 <KeyGroupsCard chain={chain.name} groups={identOf(chain.id)?.groups} error={identOf(chain.id)?.groupsError} me={s.me}
                   wallets={s.wallets.list()} walletOf={(k) => ws!.walletOf(k)} onKeys={keysOf} signersOf={(g) => ws!.signers(chain.id, g)}
                   onCreate={async (name, first) => { await identityChange(chain.id)((w) => w.createKeyGroup(chain.id, name, first)) }}

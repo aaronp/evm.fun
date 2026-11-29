@@ -30,7 +30,7 @@ export const keyGroupsAcrossWallets: Walkthrough = {
   steps: [
     {
       id: 'create-group', title: 'Create a key group with a This browser key', go: 'key-groups',
-      text: 'On Root’s Key groups, New key group: give it a name and, as its first key, one of This browser’s keys.',
+      text: 'Only Root’s admin can create key groups: this browser’s key must be in Root’s me (as after Root moves to a wallet). On Root’s Key groups, New key group: give it a name and, as its first key, one of This browser’s keys.',
       // the first check, when the step opens, notes the groups already there: only a group created since passes
       check: reading(async ({ ws, state }) => {
         const gs = await ws.keyGroups(CHAIN)

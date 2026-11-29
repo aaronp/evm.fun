@@ -1799,7 +1799,7 @@ If key groups are Aliases entries of kind `key-group` and the key methods take a
 ## Solution: Aliases entries of kind key-group, signed by their own members
 - Workspace: `keyGroups(id)` lists Aliases entries whose recipe id is `key-group`, `me` first; `createKeyGroup(id, name, {raw, name, wallet})`; `removeKeyGroup(id, name)` unlists it (`me can't be removed`, `no such key group`; a contract can't be destroyed).
 - `addKey` and `removeKey` take an optional `group`. A KeyGroup governs itself, so a group's changes are signed by its own members, narrowed to the chosen wallet as in plan 33. Writer and deployer roles are only for `me`.
-- App: a Wallets card, a Key groups table (with the wallet mix per group) and New key group; a row opens the group's keys in the Chain keys card with a Wallet column and Remove group.
+- App: a Wallets card, a Key groups table (with the wallet mix per group) and New key group; its name opens the group's keys in the Chain keys card with a Wallet column and Remove group.
 - Walkthrough "Key groups across wallets" (`key-groups-across-wallets`), four steps on plan 33's engine.
 - The entity diagram in `docs/architecture.md` is the source of truth for how access resolves to keys and wallets.
 

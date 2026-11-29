@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { KeyGroupView, KeyView } from '@evmb/workspace'
 import { keyGroupError, walletMix, walletRows } from '../src/keygroups/view'
-import { losesAccess } from '../src/identity/view'
+import { losesAccess, rereadIdent } from '../src/identity/view'
 
 const LABELS = [{ id: 'this-browser', label: 'This browser' }, { id: 'manual', label: 'Copy and paste' }, { id: 'simple-wallet', label: 'Simple wallet' }]
 const key = (n: number, walletId: string): KeyView => ({ key: `0x${String(n).repeat(40)}` as KeyView['key'], algorithm: 'secp256k1', name: `k${n}`, signingUrl: walletId, walletId, addedAt: 0 })
@@ -26,6 +26,9 @@ describe('walletRows', () => {
       { id: 'simple-wallet', label: 'Simple wallet', onChain: 2 },
     ])
   })
+  test('groups not read yet: no counts', () => {
+    expect(walletRows(LABELS, undefined, walletOf).map((r) => r.onChain)).toEqual([undefined, undefined, undefined])
+  })
 })
 
 describe('keyGroupError', () => {
@@ -47,5 +50,17 @@ describe('losesAccess', () => {
   test("another key, or this device's key from another group: not", () => {
     expect(losesAccess('0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', ME, MEG, MEG)).toBe(false)
     expect(losesAccess(ME, ME, OPS, MEG)).toBe(false)
+  })
+})
+
+describe('rereadIdent', () => {
+  const W = {}, V = { on: false }, G = [{ name: 'me' }]
+  const x = { id: 'c', ws: W, v: V, groups: G, signers: [], error: 'e' }
+  test('re-reading the shown chain keeps its identity and groups (their cards stay mounted)', () =>
+    expect(rereadIdent(x, 'c', W)).toEqual({ id: 'c', ws: W, v: V, groups: G }))
+  test('another chain or key starts empty', () => {
+    expect(rereadIdent(x, 'd', W)).toEqual({ id: 'd', ws: W })
+    expect(rereadIdent(x, 'c', {})).toEqual({ id: 'c', ws: {} })
+    expect(rereadIdent(undefined, 'c', W)).toEqual({ id: 'c', ws: W })
   })
 })

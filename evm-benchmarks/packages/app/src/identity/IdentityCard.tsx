@@ -187,7 +187,7 @@ export function ChainKeysCard(p: {
   const add = () => run(() => p.onAdd(pickKey.raw, pickKey.name, pickKey.wallet!, signWith), pickKey.reset)
   const remove = (key: Address) => p.onRemove(key, signWith)
   const title = g ? `Key group ${g.name}` : `Your keys on ${p.chain}`
-  const last = g ? 'A key group needs at least one key.' : 'A chain keeps at least one key.'
+  const last = 'A key group needs at least one key.'
   return (
     <section aria-label={title} style={{ ...card, padding: 20, gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>

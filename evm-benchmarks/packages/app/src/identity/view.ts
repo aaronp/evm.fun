@@ -33,6 +33,13 @@ export const grantLabel = (g: SessionView['grants'][number], short: (a: string) 
 /** Whether a write's reload (for chain `write.id`, by Workspace `write.ws`) still applies: that chain and key are still the selected ones. */
 export const stillSelected = <W>(write: { id: string; ws: W }, now: { id?: string; ws?: W }) => write.id === now.id && write.ws === now.ws
 
+/**
+ * The identity state as a re-read of chain `id` (by Workspace `ws`) starts: re-reading the shown chain keeps its identity
+ * and key groups (so their cards stay mounted and an open group stays open); another chain or key starts empty.
+ */
+export const rereadIdent = <W, V, G>(x: { id: string; ws: W; v?: V; groups?: G } | undefined, id: string, ws: W): { id: string; ws: W; v?: V; groups?: G } =>
+  x?.id === id && x.ws === ws ? { id, ws, v: x.v, groups: x.groups } : { id, ws }
+
 /** Whether the You page offers a chain's keys card: a local chain (says it needs the cloud) or one in the cloud, root included. */
 export const offersChainKeys = (status: string, inCloud: boolean): boolean => status === 'local' || inCloud
 

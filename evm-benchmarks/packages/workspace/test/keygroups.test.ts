@@ -78,6 +78,15 @@ test('roles only for me', async () => {
   expect(await sent()).toBe(n + 2) // `me`: the act and its role call
 })
 
+test('a name or address that is not a key group is refused, nothing sent', async () => {
+  const n = await sent()
+  await expect(ws.removeKeyGroup(id, 'nope')).rejects.toThrow('no such key group')
+  const v = await ws.identity(id)
+  if (!v || v === 'unsupported') throw new Error('no identity')
+  await expect(ws.addKey(id, X(4), 'x4', '', undefined, v.profile)).rejects.toThrow('no such key group')
+  expect(await sent()).toBe(n)
+})
+
 test('remove a group', async () => {
   await expect(ws.removeKeyGroup(id, 'me')).rejects.toThrow('me can\'t be removed')
   await ws.removeKeyGroup(id, 'team')

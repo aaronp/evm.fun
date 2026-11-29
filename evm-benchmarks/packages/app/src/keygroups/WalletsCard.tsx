@@ -6,10 +6,10 @@ import { C, FONT, short } from '../theme'
 import { Table } from './Table'
 
 /**
- * The registered wallets (`rows`: from `walletRows`) with how many of this chain's keys each holds; Show keys lists the
+ * The registered wallets (`rows`: from `walletRows`) with how many of this chain's keys each holds (`Reading…` until the groups are read); Show keys lists the
  * keys a wallet itself holds, read by `onKeys` (which primes a popup wallet, so it's called in the click).
  */
-export function WalletsCard(p: { rows: { id: string; label: string; onChain: number }[]; onKeys(id: string): Promise<KeyInfo[]> }) {
+export function WalletsCard(p: { rows: { id: string; label: string; onChain?: number }[]; onKeys(id: string): Promise<KeyInfo[]> }) {
   const [shown, setShown] = useState<{ id: string; keys?: KeyInfo[]; error?: string }>()
   const show = (id: string) => {
     setShown({ id })
@@ -26,7 +26,7 @@ export function WalletsCard(p: { rows: { id: string; label: string; onChain: num
       <Table rows={p.rows} empty="No wallets are set up." columns={[
         { title: 'Wallet', cell: (r) => <span style={{ fontWeight: 600 }}>{r.label}</span> },
         { title: 'Id', cell: (r) => <span style={{ fontFamily: FONT.mono, fontSize: 13 }}>{r.id}</span> },
-        { title: 'Keys on this chain', cell: (r) => r.onChain },
+        { title: 'Keys on this chain', cell: (r) => r.onChain ?? 'Reading…' },
         { title: '', cell: (r) => <button type="button" onClick={() => show(r.id)} aria-label={`Show keys in ${r.label}`} className="hov" style={small(true)}>Show keys</button> },
       ]} />
       {shown && <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
