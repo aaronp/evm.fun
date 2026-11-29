@@ -1353,7 +1353,7 @@ Add or remove a key on a chain, or revoke a session, with a key this browser doe
   - Doing @ 2026-11-29T13:36:22Z by Claude
 
 ```md
-The app asks a wallet for a grant scoped to a chain, contract and functions; the wallet picks the key and the grant signs typed data only inside that scope. `@mychain/signer` (types, `inScope`, `mychain-wallet/1`, conformance, `memoryWallet`), `@mychain/wallet-local`, `@mychain/wallet-window`, `examples/simple-wallet` on 5181; workspace `Options.wallet`, `eligible()`, `sessionGrant`; the app's wallet choice (This browser, A wallet at a URL, Copy and paste). `submitSigned` and `PendingAction` are gone. ADR-0030, risks R96 and R97 (ratings proposed, left for Aaron). Design: `docs/superpowers/specs/2026-11-29-wallet-grant-signer-design.md`.
+The app asks a wallet for a grant scoped to a chain, contract and functions; the wallet picks the key and the grant signs typed data only inside that scope. `@mychain/signer` (types, `inScope`, `mychain-wallet/1`, conformance, `memoryWallet`), `@mychain/wallet-local`, `@mychain/wallet-window`, `examples/simple-wallet` on 5181; workspace `Options.wallet`, `eligible()`, `sessionGrant`; the app's wallet choice (This browser, A wallet at a URL, Copy and paste). `submitSigned` is removed and no workspace method returns a `PendingAction`. ADR-0030, risks R96 and R97 (ratings proposed, left for Aaron). Design: `docs/superpowers/specs/2026-11-29-wallet-grant-signer-design.md`.
 ```
 
 ```dod

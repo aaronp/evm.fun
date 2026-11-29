@@ -1693,12 +1693,12 @@ If the app asks a wallet for a grant scoped to one chain, contract and set of fu
 - Wallets sign typed data only. The app's own key (`o.me`) signs worker requests and transactions, and relays signed actions, since anyone may submit an `act` (ADR-0029).
 - Implementations: `@mychain/wallet-local` (any KeyStore; grants remembered per origin, chain, contract and key, revoke forgets them; policies `auto` and `confirm`), `@mychain/wallet-window` (the `mychain-wallet/1` protocol over `postMessage`, `windowWallet` and `serveWallet`), and `memoryWallet` for tests. `examples/simple-wallet` serves wallet-local through wallet-window on 5181. A conformance suite is run against each.
 - The wallet-window origin is the browser event's, never the message's; a message that supplies one is rejected. Grant ids are bound to the origin that got them. A popup reload or navigation ends the link. `popupLink.prime()` opens the popup synchronously in the click, so blockers allow it.
-- Workspace: `Options.wallet`; `eligible(chain, contract, action)` returns the keys allowed to sign, today the chain's `me` members. The wallet's key must be eligible and its signature must be 65 bytes from that key; otherwise the refusal copy is shown and nothing is sent. `sessionGrant` covers data contracts. `submitSigned` and `PendingAction` are removed; copy and paste is a Wallet with a dialog.
+- Workspace: `Options.wallet`; `eligible(chain, contract, action)` returns the keys allowed to sign, today the chain's `me` members. The wallet's key must be eligible and its signature must be 65 bytes from that key; otherwise the refusal copy is shown and nothing is sent. `sessionGrant` covers data contracts. `submitSigned` is removed and no workspace method returns a `PendingAction`; copy and paste is a Wallet with a dialog.
 - App: a wallet choice (This browser, A wallet at a URL, Copy and paste), on the identity card and the You page's keys card. The approval page still signs with this browser's wallet.
 - The key store's `Grant` type is renamed `Unlocked`.
 
 Pros:
-- The app depends on `@mychain/signer` only; wallets are interchangeable
+- The workspace depends on `@mychain/signer` only (the app picks the wallet); wallets are interchangeable
 - Scope is checked in the signer, not trusted to the caller
 - `eligible()` is the one place the chain policy plugs in
 
