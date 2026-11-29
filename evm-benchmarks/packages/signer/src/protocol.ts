@@ -7,10 +7,12 @@ export type Request = { v: typeof PROTOCOL; id: string } & (
   | { op: 'keys' }
   | { op: 'grant'; request: Omit<GrantRequest, 'origin'> }
   | { op: 'sign'; grant: string; payload: Payload; purpose: string }
-  | { op: 'revoke'; grant: string })
+  | { op: 'revoke'; grant: string }
+  | { op: 'generate'; algorithm: string }
+  | { op: 'import' })
 export type Reply = { v: typeof PROTOCOL; id: string } & ({ ok: true; result: unknown } | { ok: false; code: WalletErrorCode; message: string })
 export type Ready = { v: typeof PROTOCOL; op: 'ready' }
-/** A grant's result over the wire. */
+/** A grant's result over the wire; `generate` and `import` results are `KeyInfo`. */
 export type GrantResult = { grant: string; key: KeyInfo; scope: Scope; mode: Grant['mode'] }
 
 const obj = (m: unknown): m is Record<string, unknown> => typeof m === 'object' && m !== null && !Array.isArray(m)
@@ -36,6 +38,8 @@ export function parseRequest(m: unknown): Request | undefined {
     || (m.op === 'grant' && obj(m.request) && grantRequest(m.request))
     || (m.op === 'sign' && str(m.grant) && obj(m.payload) && payload(m.payload) && str(m.purpose))
     || (m.op === 'revoke' && str(m.grant))
+    || (m.op === 'generate' && str(m.algorithm) && m.algorithm !== '')
+    || m.op === 'import'
   return ok ? m as Request : undefined
 }
 

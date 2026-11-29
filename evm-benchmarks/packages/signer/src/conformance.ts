@@ -4,8 +4,8 @@ import { encodeFunctionData, parseAbi, recoverTypedDataAddress, type Address, ty
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts'
 import { WalletError, type Grant, type GrantRequest, type Payload, type Scope, type Wallet } from './types'
 
-/** A wallet under test holding `held`; `answer` sets how it answers the next grant prompt. */
-export type Harness = { wallet: Wallet; held: Address; answer(next: 'approve' | 'deny'): void; close?(): Promise<void> }
+/** A wallet under test holding `held`; `answer` sets how it answers the next grant prompt, `importUi` how its import screen answers next. */
+export type Harness = { wallet: Wallet; held: Address; answer(next: 'approve' | 'deny'): void; importUi?(answer: 'ok' | 'cancel'): void; close?(): Promise<void> }
 
 const SESSION_APPROVE = parseAbi(['function approve(address key, bytes32 siteHash, uint64 expiry, bool chainWrite, (address target, bool read, bool write)[] grants)'])
 const ACTION = { Action: [{ name: 'data', type: 'bytes' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint64' }] }
@@ -94,5 +94,29 @@ export function conformance(name: string, setup: () => Promise<Harness>): void {
   run('a grant for keys it does not hold rejects not-found', async h => {
     h.answer('approve')
     await rejects(h.wallet.grant(request([random()])), 'not-found')
+  })
+
+  // Optional: each case passes without checking anything when the wallet lacks the property.
+  const listed = async (h: Harness, a: Address) => expect((await h.wallet.keys()).map(k => k.address.toLowerCase())).toContain(a.toLowerCase())
+  run('generated key is listed', async h => {
+    const g = h.wallet.generator
+    if (!g) return
+    await listed(h, (await g.generate({ algorithm: g.algorithms[0]! })).address)
+  })
+  run('unknown algorithm is unavailable', async h => {
+    if (!h.wallet.generator) return
+    await rejects(h.wallet.generator.generate({ algorithm: 'no-such-algorithm' }), 'unavailable')
+  })
+  run('imported key is listed', async h => {
+    if (!h.wallet.store) return
+    h.importUi?.('ok')
+    await listed(h, (await h.wallet.store.import()).address)
+  })
+  run('cancelled import is denied', async h => {
+    if (!h.wallet.store || !h.importUi) return
+    const before = (await h.wallet.keys()).length
+    h.importUi('cancel')
+    await rejects(h.wallet.store.import(), 'denied')
+    expect((await h.wallet.keys()).length).toBe(before)
   })
 }

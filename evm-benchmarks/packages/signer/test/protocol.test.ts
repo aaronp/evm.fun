@@ -7,6 +7,8 @@ const requests: Request[] = [
   { v: PROTOCOL, id: '2', op: 'grant', request: { chain: 'c', chainId: 1, contract: '0x00000000000000000000000000000000000000c0', purpose: 'p', keys: [] } },
   { v: PROTOCOL, id: '3', op: 'sign', grant: 'g', payload, purpose: 'p' },
   { v: PROTOCOL, id: '4', op: 'revoke', grant: 'g' },
+  { v: PROTOCOL, id: '5', op: 'generate', algorithm: 'secp256k1' },
+  { v: PROTOCOL, id: '6', op: 'import' },
 ]
 
 test('parseRequest round-trips each op', () => {
@@ -18,6 +20,10 @@ test('parseRequest: not ours or malformed is undefined', () => {
   expect(parseRequest({ v: PROTOCOL, id: '1', op: 'steal' })).toBeUndefined()
   expect(parseRequest({ v: PROTOCOL, id: '3', op: 'sign', grant: 'g' })).toBeUndefined()
   for (const m of [null, undefined, 'keys', 42, []]) expect(parseRequest(m)).toBeUndefined()
+})
+test('parseRequest: generate needs a non-empty algorithm', () => {
+  for (const algorithm of [undefined, '', 1, null]) expect(parseRequest({ v: PROTOCOL, id: '5', op: 'generate', algorithm })).toBeUndefined()
+  expect(parseRequest({ v: PROTOCOL, id: '5', op: 'generate' })).toBeUndefined()
 })
 test('parseRequest: a malformed grant request is undefined', () => {
   const grant = requests[1] as Extract<Request, { op: 'grant' }>

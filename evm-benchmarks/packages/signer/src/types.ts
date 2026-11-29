@@ -14,7 +14,12 @@ export type TypedDataJson = {
 }
 export type Payload = { kind: 'typed'; typedData: TypedDataJson }
 
-export interface Wallet { keys(): Promise<KeyInfo[]>; grant(r: GrantRequest): Promise<Grant> }
+/** `generator` and `store` are optional: a wallet with neither is complete. */
+export interface Wallet { keys(): Promise<KeyInfo[]>; grant(r: GrantRequest): Promise<Grant>; readonly generator?: KeyGenerator; readonly store?: KeyStore }
+/** Makes new keys; an algorithm not in `algorithms` rejects `unavailable`. */
+export interface KeyGenerator { readonly algorithms: string[]; generate(o: { algorithm: string }): Promise<KeyInfo> }
+/** Takes an existing secret on the wallet's own screen, never from the app; a cancelled screen rejects `denied`. */
+export interface KeyStore { import(): Promise<KeyInfo> }
 export interface Grant { readonly key: KeyInfo; readonly scope: Scope; readonly mode: 'wallet' | 'session'; signer(): Signer; revoke(): Promise<void> }
 /** `sign` resolves a 65-byte signature. */
 export interface Signer { readonly key: KeyInfo; sign(p: Payload, purpose: string): Promise<Hex> }
