@@ -18,9 +18,12 @@ const action = (o: { chainId?: number; salt?: Hex; to?: Address; data?: Hex } = 
   },
 })
 const APPROVE = parseAbi(['function approve(address key, bytes32 siteHash, uint64 expiry, bool chainWrite, (address target, bool read, bool write)[] grants)'])
-const approve = (target: Address, to: Address = session) => action({
-  to,
-  data: encodeFunctionData({ abi: APPROVE, functionName: 'approve', args: [other, `0x${'11'.repeat(32)}`, 1n, false, [{ target, read: true, write: true }]] }),
+const days = (n: number) => BigInt(Math.floor(Date.now() / 1000) + n * 24 * 3600)
+type Approve = { to?: Address; expiry?: bigint; chainWrite?: boolean; grants?: { target: Address; read: boolean; write: boolean }[] }
+const approve = (target: Address, o: Approve = {}) => action({
+  to: o.to ?? session,
+  data: encodeFunctionData({ abi: APPROVE, functionName: 'approve',
+    args: [other, `0x${'11'.repeat(32)}`, o.expiry ?? days(30), o.chainWrite ?? false, o.grants ?? [{ target, read: true, write: true }]] }),
 })
 
 test('wallet mode: a matching Action is in scope', () => {
@@ -34,12 +37,23 @@ test('wallet mode: another chainId, salt, verifyingContract or selector is not',
   expect(inScope(scope, 'wallet', action({ to: other }))).toBe(false)
   expect(inScope(scope, 'wallet', action({ data: '0xdeadbeef00' }))).toBe(false)
 })
+test('wallet mode: data shorter than a selector is not', () => {
+  expect(inScope(scope, 'wallet', action({ data: '0x1234' }))).toBe(false)
+  expect(inScope({ ...scope, functions: undefined }, 'wallet', action({ data: '0x' }))).toBe(false)
+  expect(inScope({ ...scope, functions: ['0x12345678'] }, 'wallet', action({ data: '0x12345678' }))).toBe(true)
+})
 test('session mode: an approve targeting scope.contract on scope.session is in scope', () => {
   expect(inScope(scope, 'session', approve(contract))).toBe(true)
 })
+test('session mode: chainWrite, no grants, or an expiry past 31 days is not', () => {
+  expect(inScope(scope, 'session', approve(contract, { chainWrite: true }))).toBe(false)
+  expect(inScope(scope, 'session', approve(contract, { grants: [] }))).toBe(false)
+  expect(inScope(scope, 'session', approve(contract, { expiry: days(40) }))).toBe(false)
+  expect(inScope(scope, 'session', approve(contract, { expiry: days(30) }))).toBe(true)
+})
 test('session mode: another target, or another verifyingContract, is not', () => {
   expect(inScope(scope, 'session', approve(other))).toBe(false)
-  expect(inScope(scope, 'session', approve(contract, contract))).toBe(false)
+  expect(inScope(scope, 'session', approve(contract, { to: contract }))).toBe(false)
   expect(inScope(scope, 'session', action({ to: session }))).toBe(false)
   expect(inScope({ ...scope, session: undefined }, 'session', approve(contract))).toBe(false)
 })

@@ -45,6 +45,7 @@ export function localWallet(ks: KeyStore, policy: LocalPolicy, store?: Storage):
       if (!d) {
         const x = await policy.decide(r, held)
         if (x === 'deny') throw new WalletError('denied')
+        if (x.mode === 'session' && !r.session) throw new WalletError('denied', 'Session mode needs a Session contract.')
         d = { ...x, scope: scopeOf(r) }
         write(id(r, d.key), JSON.stringify(d))
       }

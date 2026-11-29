@@ -76,3 +76,13 @@ test('local: confirm returning true signs', async () => {
   const r = req([h.held])
   expect(await (await h.wallet.grant(r)).signer().sign(action(r), 'p')).toMatch(/^0x[0-9a-fA-F]{130}$/)
 })
+
+test('local: a session-mode decision for a request without a Session rejects denied, nothing remembered', async () => {
+  const h = await setup('session')
+  const { session: _s, ...r } = req([h.held])
+  const e = await h.wallet.grant(r).then(() => undefined, (e: unknown) => e)
+  expect(e).toBeInstanceOf(WalletError)
+  expect(e).toMatchObject({ code: 'denied', message: 'Session mode needs a Session contract.' })
+  await h.wallet.grant(r).catch(() => {})
+  expect(h.decides()).toBe(2)
+})

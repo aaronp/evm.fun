@@ -58,7 +58,7 @@ export function openerLink(): Link {
   const fns = new Set<Listener>()
   let origin: string | undefined
   addEventListener('message', ev => {
-    if (!opener || ev.source !== opener || (origin !== undefined && ev.origin !== origin)) return
+    if (!opener || ev.source !== opener || ev.origin === 'null' || (origin !== undefined && ev.origin !== origin)) return
     origin = ev.origin
     fns.forEach(f => f(ev.data, ev.origin))
   })

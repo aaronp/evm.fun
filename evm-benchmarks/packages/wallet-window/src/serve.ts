@@ -21,12 +21,19 @@ export function serveWallet(wallet: Wallet, link: Link, o: { origins?: string[] 
         return { grant: id, key: grant.key, scope: grant.scope, mode: grant.mode } satisfies GrantResult
       }
       case 'sign': return held(r.grant, origin).signer().sign(r.payload, r.purpose)
-      case 'revoke': await held(r.grant, origin).revoke(); grants.delete(r.grant); return null
+      case 'revoke': {
+        // forgotten first: a sign arriving while the wallet revokes is already refused
+        const g = held(r.grant, origin)
+        grants.delete(r.grant)
+        await g.revoke()
+        return null
+      }
     }
   }
 
   const off = link.onMessage(async (m, origin) => {
-    if (o.origins && !o.origins.includes(origin)) return
+    // an opaque origin (a sandboxed or data: page) is no one in particular: never answer it
+    if (origin === 'null' || (o.origins && !o.origins.includes(origin))) return
     const r = parseRequest(m)
     if (!r) return
     try {

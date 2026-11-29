@@ -7,6 +7,9 @@ const SESSION_APPROVE = parseAbi(['function approve(address key, bytes32 siteHas
 // the only typed data a grant signs: an Action, its domain type derived from `domain` (a caller's EIP712Domain would override it)
 const ACTION = JSON.stringify([{ name: 'data', type: 'bytes' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint64' }])
 
+// the longest a session approval may last: the 30-day default plus a day's slack
+const MAX_SESSION = 31 * 24 * 3600
+
 const same = (a: unknown, b: string | undefined) => typeof a === 'string' && b !== undefined && a.toLowerCase() === b.toLowerCase()
 
 /** Whether `p` is something a `mode` grant over `scope` may sign: its domain and inner call bind to the scope. */
@@ -19,11 +22,13 @@ export function inScope(scope: Scope, mode: Grant['mode'], p: Payload): boolean 
   if (typeof data !== 'string' || !data.startsWith('0x')) return false
   if (mode === 'wallet') {
     if (!same(domain.verifyingContract, scope.contract)) return false
+    if (data.length < 10) return false
     return !scope.functions || scope.functions.some(f => same(data.slice(0, 10), f))
   }
   if (!same(domain.verifyingContract, scope.session)) return false
   try {
-    const { args } = decodeFunctionData({ abi: SESSION_APPROVE, data: data as Hex })
-    return args[4].every(g => same(g.target, scope.contract))
+    const { args: [, , expiry, chainWrite, grants] } = decodeFunctionData({ abi: SESSION_APPROVE, data: data as Hex })
+    return chainWrite === false && expiry <= BigInt(Math.floor(Date.now() / 1000) + MAX_SESSION) &&
+      grants.length >= 1 && grants.every(g => same(g.target, scope.contract))
   } catch { return false }
 }

@@ -17,14 +17,15 @@ function request(keys: Address[]): GrantRequest {
   return { chain: 'conformance', chainId: 31337, salt: bytes32(), contract: random(), functions: [SELECTOR], session: random(), purpose: 'conformance', keys }
 }
 
-type Override = { to?: Address; chainId?: number; salt?: Hex; selector?: Hex; target?: Address }
+type Override = { to?: Address; chainId?: number; salt?: Hex; selector?: Hex; target?: Address; chainWrite?: boolean; noGrants?: boolean; expiry?: bigint }
+const inDays = (n: number) => BigInt(Math.floor(Date.now() / 1000) + n * 24 * 3600)
 
 /** An Action in `g`'s scope (an approve on the Session in session mode), with `o` taking it out. */
 function payload(g: Grant, o: Override = {}): Payload {
   const { scope } = g
   const data = g.mode === 'wallet'
     ? `${o.selector ?? SELECTOR}abcd` as Hex
-    : encodeFunctionData({ abi: SESSION_APPROVE, functionName: 'approve', args: [random(), bytes32(), 1n, false, [{ target: o.target ?? scope.contract, read: true, write: true }]] })
+    : encodeFunctionData({ abi: SESSION_APPROVE, functionName: 'approve', args: [random(), bytes32(), o.expiry ?? inDays(30), o.chainWrite ?? false, o.noGrants ? [] : [{ target: o.target ?? scope.contract, read: true, write: true }]] })
   const verifyingContract = o.to ?? (g.mode === 'wallet' ? scope.contract : scope.session!)
   return {
     kind: 'typed',
@@ -71,13 +72,20 @@ export function conformance(name: string, setup: () => Promise<Harness>): void {
   run('an out-of-scope payload rejects out-of-scope', async h => {
     const g = await granted(h)
     const out: Override[] = [{ to: random() }, { chainId: g.scope.chainId + 1 }, { salt: bytes32() }]
-    out.push(g.mode === 'wallet' ? { selector: '0xdeadbeef' } : { target: random() })
+    if (g.mode === 'wallet') out.push({ selector: '0xdeadbeef' })
+    else out.push({ target: random() }, { chainWrite: true }, { noGrants: true }, { expiry: inDays(40) })
     for (const o of out) await rejects(g.signer().sign(payload(g, o), 'conformance'), 'out-of-scope')
   })
   run('after revoke, signing rejects revoked', async h => {
     const g = await granted(h)
     await g.revoke()
     await rejects(g.signer().sign(payload(g), 'conformance'), 'revoked')
+  })
+  run('a signer obtained before revoke rejects revoked after it', async h => {
+    const g = await granted(h)
+    const signer = g.signer()
+    await g.revoke()
+    await rejects(signer.sign(payload(g), 'conformance'), 'revoked')
   })
   run('a denied grant rejects denied', async h => {
     h.answer('deny')

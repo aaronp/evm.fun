@@ -521,7 +521,17 @@ export class Workspace {
       // a cached grant for another function of this contract isn't this one's
       const had = cache.get(slot)
       const cached = had && sameScope(had.scope, r) ? had : undefined
-      const ask = async () => { cache.delete(slot); const g = this.checked(r, await wallet.grant(r)); cache.set(slot, g); return g }
+      const ask = async () => {
+        cache.delete(slot)
+        const g = this.checked(r, await wallet.grant(r))
+        // an identity action is signed by the wallet's key itself, never through a session
+        if (g.mode !== 'wallet') {
+          await g.revoke().catch(() => {})
+          throw new Error('This wallet offered a session; identity changes need the wallet\'s own signature.')
+        }
+        cache.set(slot, g)
+        return g
+      }
       try {
         await this.signed(id, purpose, cached ?? await ask(), x, role)
       } catch (e) {

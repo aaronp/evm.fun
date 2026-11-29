@@ -43,7 +43,7 @@ const labelled = (name: string, s: HTMLSelectElement) => { const l = document.cr
 
 const wallet = localWallet(store, {
   decide(r, held) {
-    const key = select(held), mode = select(['wallet', 'session']), policy = select(['auto', 'confirm'])
+    const key = select(held), mode = select(r.session ? ['wallet', 'session'] : ['wallet']), policy = select(['auto', 'confirm'])
     return card('Grant request', describe(r), [labelled('key', key), labelled('mode', mode), labelled('policy', policy)],
       () => ({ key: key.value as Address, mode: mode.value as 'wallet' | 'session', policy: policy.value as 'auto' | 'confirm' }), 'deny' as const)
   },

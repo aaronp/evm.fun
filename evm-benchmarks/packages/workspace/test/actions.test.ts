@@ -122,6 +122,19 @@ test('a cached grant since revoked: asked for once more; revoked again surfaces 
   expect(await sent()).toBe(n)
 })
 
+test('an identity action through a session-mode grant: refused, the grant revoked, nothing sent', async () => {
+  let revokes = 0
+  const c = counting(session.wallet, (g) => ({ ...g, revoke: async () => { revokes++; throw new Error('wallet gone') } }))
+  const n = await sent()
+  await expect(ws.addKey('root', B(8), 'b8', c.wallet)).rejects.toThrow('This wallet offered a session; identity changes need the wallet\'s own signature.')
+  expect(revokes).toBe(1)
+  expect(await sent()).toBe(n)
+  expect(await members()).not.toContain(B(8))
+  // not cached: the next action asks again
+  await expect(ws.addKey('root', B(8), 'b8', c.wallet)).rejects.toThrow('identity changes need')
+  expect(c.n).toBe(2)
+})
+
 test('sessionGrant from a session-mode wallet: me approved for the site, granted the contract', async () => {
   const { profile } = (await ws.identity('root'))!
   const origin = 'http://site.test'

@@ -40,6 +40,36 @@ test('a request from an origin outside origins gets no reply and never reaches t
   expect(asked).toBe(1)
 })
 
+test('a request from the opaque origin null gets no reply and never reaches the wallet', async () => {
+  const links = memoryLinks(APP, WALLET)
+  let asked = 0
+  serveWallet({ keys: async () => { asked++; return [] }, grant: async () => { asked++; throw new Error() } }, links.wallet)
+  const got = received(links.client)
+  links.forge('wallet', { v: PROTOCOL, id: 'x', op: 'keys' }, 'null')
+  links.forge('wallet', { v: PROTOCOL, id: 'g', op: 'grant', request: grantRequest([]) }, 'null')
+  await tick()
+  expect(asked).toBe(0)
+  expect(got.filter(m => (m as { id?: string }).id !== undefined)).toEqual([])
+})
+
+test('a sign arriving while the wallet revokes is refused revoked', async () => {
+  const h = memoryWallet()
+  let finish = () => {}
+  const slow: Wallet = { keys: h.wallet.keys, grant: async r => ({ ...await h.wallet.grant(r), revoke: () => new Promise<void>(res => { finish = res }) }) }
+  const links = memoryLinks(APP, WALLET)
+  serveWallet(slow, links.wallet)
+  const got = received(links.client)
+  links.forge('wallet', { v: PROTOCOL, id: 'g', op: 'grant', request: grantRequest([h.held]) }, APP)
+  await tick()
+  const id = (got.find(m => (m as { id?: string }).id === 'g') as { result: { grant: string } }).result.grant
+  links.forge('wallet', { v: PROTOCOL, id: 'r', op: 'revoke', grant: id }, APP)
+  await tick()
+  links.forge('wallet', { v: PROTOCOL, id: 's', op: 'sign', grant: id, purpose: 'p', payload: { kind: 'typed', typedData: { domain: {}, types: {}, primaryType: 'Action', message: {} } } }, APP)
+  await tick()
+  expect(got.find(m => (m as { id?: string }).id === 's')).toMatchObject({ ok: false, code: 'revoked' })
+  finish()
+})
+
 test('the client ignores a reply from another origin', async () => {
   const links = memoryLinks(APP, WALLET)
   links.wallet.onMessage(async (m) => {
