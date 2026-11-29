@@ -54,10 +54,10 @@ export async function checkSetup(signer: string, setup: unknown): Promise<void> 
   }
 }
 
-/** A contract creation (no `to`); anything unparseable is left to the node to refuse. */
 const ACT = toFunctionSelector(getAbiItem({ abi: KeyGroup.abi, name: 'act' }))
-/** A plain call (has `to`, no authorizationList) to `act(...)`: the contract checks the signature, so any submitter may send it. */
-const isAct = (raw: Hex) => { try { const t = parseTransaction(raw); return !!t.to && !('authorizationList' in t) && !!t.data?.startsWith(ACT) } catch { return false } }
+/** The target of a plain zero-value call (has `to`, no authorizationList) to `act(...)`; admitted only if that target is a SignedActions (see #submit). */
+const actTarget = (raw: Hex): Address | undefined => { try { const t = parseTransaction(raw); return t.to && !('authorizationList' in t) && !t.value && t.data?.startsWith(ACT) ? t.to : undefined } catch { return undefined } }
+/** A contract creation (no `to`); anything unparseable is left to the node to refuse. */
 const isCreation = (raw: Hex) => { try { return !parseTransaction(raw).to } catch { return false } }
 
 export class ChainService {
@@ -176,7 +176,7 @@ export class ChainService {
   /**
    * Mine `txs` (one block, or two when a tx is funded by an earlier one; see ChainNode.apply) and answer each in order: a tx already on chain answers its block (a resend is
    * idempotent), the rest are mined or refused by the node. The signer must be a writer, or a session key whose session grants each
-   * tx's target (refused per tx otherwise); any submitter's plain `act` call is admitted (the contract checks the signature); tx senders are not checked.
+   * tx's target (refused per tx otherwise); any submitter's zero-value `act` call to a SignedActions is admitted (the contract checks the signature); tx senders are not checked.
    */
   submit(signer: string, txs: Hex[], timestamp: number): Promise<SubmitResult> {
     return this.#write(() => this.#submit(signer, txs, timestamp))
@@ -194,8 +194,21 @@ export class ChainService {
     // only the submitting key is checked; what a tx's own sender may do is up to the contracts
     const a = signer.toLowerCase()
     const writer = await this.canWrite(a)
+    // a non-writer's signed action is admitted when its target answers eip712Domain() as "mychain" (a SignedActions: it checks the signature);
+    // not a contract's fallback(). One eth_call per target per request; a revert or bad decode is not admitted.
+    const acts = new Set<Hex>()
+    if (!writer) {
+      const domains = new Map<string, Promise<boolean>>()
+      for (const t of txs) {
+        const to = actTarget(t)
+        if (!to) continue
+        const k = to.toLowerCase()
+        if (!domains.has(k)) domains.set(k, this.call(KeyGroup.abi, 'eip712Domain', [], to).then((d) => d[1] === 'mychain', () => false))
+        if (await domains.get(k)) acts.add(keccak256(t))
+      }
+    }
     // not a writer: a session key, if sessions are on, may send txs to the targets its session grants (worker clock `timestamp`)
-    if (!writer && !(await this.acl.sessions()) && !txs.some(isAct)) throw new ServiceError(403, `${a} is not a writer on this chain`)
+    if (!writer && !(await this.acl.sessions()) && !acts.size) throw new ServiceError(403, `${a} is not a writer on this chain`)
     const hashes = txs.map((t) => keccak256(t))
     let fresh = txs.filter((_, i) => this.store.blockOf(hashes[i]!) === undefined)
     // a refused tx is refused alone, the rest of the batch goes on
@@ -205,7 +218,7 @@ export class ChainService {
       const grants = new Map<string, Promise<boolean | null>>() // one canCall per target per request
       for (const t of txs) {
         // a signed action is admitted (its result is reported: it was admitted); the contract checks the signature
-        if (isAct(t)) continue
+        if (acts.has(keccak256(t))) continue
         let tx: ReturnType<typeof parseTransaction>
         try { tx = parseTransaction(t) } catch (e) { refusals.set(keccak256(t), `bad tx: ${msg(e)}`); continue }
         // 7702 authorizations set code and nonces on other accounts: outside any grant (as claim and redeem refuse them)

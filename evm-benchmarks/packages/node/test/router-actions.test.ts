@@ -39,11 +39,18 @@ function worker() {
   return { as: (a: LocalAccount) => new NodeClient(`http://localhost:${srv.port}`, a), svc: () => hosts.get('root')!.service as any }
 }
 
-/** `who` submits `datas` (to, data) in one request. */
-async function sendAll(w: ReturnType<typeof worker>, who: LocalAccount, txs: [Address | undefined, Hex][]) {
+/** `who` submits `txs` (to, data, value?) in one request. */
+async function sendAll(w: ReturnType<typeof worker>, who: LocalAccount, txs: [Address | undefined, Hex, bigint?][]) {
   const c = w.as(who)
   const n = await c.nonce('root')
-  return c.submit('root', await Promise.all(txs.map(([to, data], i) => who.signTransaction({ ...txBase, nonce: n + i, to, data, gas: 5_000_000n }))))
+  return c.submit('root', await Promise.all(txs.map(([to, data, value], i) => who.signTransaction({ ...txBase, nonce: n + i, to, data, value, gas: 5_000_000n }))))
+}
+/** Init code for a contract whose runtime is a lone STOP: every call, act-prefixed or not, hits its "fallback" and succeeds. */
+const FALLBACK = '0x600060005360016000f3' as Hex
+/** `root` deploys `data` (a creation); its address. */
+async function deploy(w: ReturnType<typeof worker>, data: Hex): Promise<Address> {
+  mined(await sendAll(w, root, [[undefined, data]]))
+  return getContractAddress({ from: root.address, nonce: BigInt((await w.as(root).nonce('root')) - 1) })
 }
 const err = (p: Promise<unknown>) => p.then(() => 0, (e) => (e as NodeError).status)
 
@@ -86,6 +93,12 @@ describe('root identity (sessions on): a stranger submits signed actions', () =>
     expect(r.results).toMatchObject([{ result: 'mined', reverted: 'bad signature' }])
   })
 
+  test("an act-prefixed tx to a contract's fallback is refused", async () => {
+    const fb = await deploy(w, FALLBACK), T = acct('act-nobody') // not S: S is a member of root's identity by now
+    const r = await sendAll(w, T, [[fb, await act(w, root, me, addB)]])
+    expect(r.results).toMatchObject([{ result: 'refused', reason: `${lc(T.address)} can't write to ${lc(fb)} on this chain` }])
+  })
+
   test('a creation is still refused', async () => {
     const data = encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [S.address, 'secp256k1', 'x', '', salt()] } as never)
     const r = await sendAll(w, acct('act-nobody'), [[undefined, data]])
@@ -95,13 +108,19 @@ describe('root identity (sessions on): a stranger submits signed actions', () =>
 
 describe('sessions off', () => {
   const w = worker()
-  let kg: Address
+  let kg: Address, fb: Address
   beforeAll(async () => {
     await w.as(root).createChain({ dump, setup: await setupTxs(root, 0, 31337) })
-    const c = w.as(root)
-    const data = encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [root.address, 'secp256k1', 'g', '', salt()] } as never)
-    mined(await sendAll(w, root, [[undefined, data]]))
-    kg = getContractAddress({ from: root.address, nonce: BigInt((await c.nonce('root')) - 1) })
+    kg = await deploy(w, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [root.address, 'secp256k1', 'g', '', salt()] } as never))
+    fb = await deploy(w, FALLBACK)
+  })
+
+  test("a non-writer's act-prefixed tx to a contract's fallback is 403", async () => {
+    expect(await err(sendAll(w, S, [[fb, await act(w, root, kg, addB)]]))).toBe(403)
+  })
+
+  test('an act with value > 0 is 403', async () => {
+    expect(await err(sendAll(w, S, [[kg, await act(w, root, kg, addB), 1n]]))).toBe(403)
   })
 
   test('a non-writer batch with no act is 403, with an act it is admitted', async () => {

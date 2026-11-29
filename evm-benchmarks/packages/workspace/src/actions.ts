@@ -23,5 +23,7 @@ export async function pendingAction(f: Reader, chain: string, by: Address, purpo
 
 /** Whether `sig` is `p.by`'s signature of `p`'s typed data (a malformed one: false). */
 export async function checkSignature(p: PendingAction, sig: Hex): Promise<boolean> {
+  // 65 bytes only: OZ's ECDSA refuses EIP-2098 compact (64-byte) signatures on chain
+  if (!/^0x[0-9a-fA-F]{130}$/.test(sig)) return false
   try { return (await recoverTypedDataAddress({ ...p.typedData, signature: sig })).toLowerCase() === p.by.toLowerCase() } catch { return false }
 }

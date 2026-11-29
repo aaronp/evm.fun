@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { keccak256, toBytes, type Abi, type Address } from 'viem'
+import { keccak256, parseSignature, serializeCompactSignature, signatureToCompactSignature, toBytes, type Abi, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { KeyGroup } from '@evmb/contracts'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
@@ -52,6 +52,8 @@ test('removeKey by X: PendingAction, signed from its json, lands; the same signa
   expect(JSON.parse(p.json).types.EIP712Domain.map((f: { name: string }) => f.name)).toEqual(['name', 'version', 'chainId', 'verifyingContract', 'salt'])
   const sig = await signX(p)
   expect(await checkSignature(p, sig)).toBe(true)
+  // the same signature in EIP-2098 compact form (64 bytes) recovers to X, but OZ refuses it on chain
+  expect(await checkSignature(p, serializeCompactSignature(signatureToCompactSignature(parseSignature(sig))))).toBe(false)
   await ws.submitSigned(p, sig)
   expect(await members()).not.toContain(admin.address)
   await expect(ws.submitSigned(p, sig)).rejects.toThrow('nonce used')

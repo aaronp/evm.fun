@@ -502,6 +502,7 @@ export class Workspace {
 
   /** `p`'s `act(…, sig)` from `me`, then `role`, in one submit. Inside serial(…, p.chain). */
   private async sendAct(p: PendingAction, sig: Hex, role?: { to: Address; data: Hex }): Promise<void> {
+    // KeyGroup's ABI for a Session's act too: both inherit SignedActions, so the selector and encoding are the same
     const data = encodeFunctionData({ abi: KeyGroup.abi, functionName: 'act', args: [p.typedData.message as ActionMessage, sig] } as never)
     await this.submitTxs(p.chain, p.purpose, [{ to: p.to, data }, ...(role ? [role] : [])])
   }
