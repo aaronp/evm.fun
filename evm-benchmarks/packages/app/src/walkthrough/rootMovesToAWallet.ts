@@ -1,6 +1,7 @@
 // "Root moves to a wallet": root's admin key hands root over to this browser's own key and the simple wallet's.
 // Every check reads root afresh; `state.root` (step 1) and `state.code` (step 4) carry what later steps compare against.
 import type { KeyView, Workspace } from '@evmb/workspace'
+import type { Wallets } from '@mychain/signer'
 import { cancelled } from '../state'
 import { short } from '../theme'
 import type { Check, Walkthrough } from './types'
@@ -14,6 +15,11 @@ async function rootKeys(ws: Workspace): Promise<KeyView[]> {
   const v = await ws.identity('root')
   if (!v || v === 'unsupported') throw new Error('root has no identity')
   return v.keys
+}
+/** the addresses this browser's wallet holds now */
+async function held(wallets: Wallets): Promise<string[]> {
+  const f = wallets.get(THIS_BROWSER)
+  return f.ok ? (await f.wallet.keys()).map((k) => k.address) : []
 }
 /** `fn`, a read that fails saying why; a cancelled passphrase prompt rejects, so the ribbon stops re-asking */
 const reading = (fn: Check): Check => (ctx) => fn(ctx).catch((e) => {
@@ -31,9 +37,8 @@ export const rootMovesToAWallet: Walkthrough = {
       id: 'import-root', title: 'Import the ROOT key', go: 'you',
       text: 'Import root’s admin key (ROOT_ADMIN_KEY in .env.local) with the profile menu’s Import key…. The app then uses it. If Root isn’t in your chains, open it: Open a chain → root.',
       check: reading(async ({ ws, wallets, state }) => {
-        const f = wallets.get(THIS_BROWSER)
-        const held = f.ok ? (await f.wallet.keys()).map((k) => k.address) : []
-        const k = (await rootKeys(ws)).find((k) => held.some((a) => same(a, k.key)))
+        const mine = await held(wallets)
+        const k = (await rootKeys(ws)).find((k) => mine.some((a) => same(a, k.key)))
         if (!k) return { pass: false, why: 'This browser holds no key root lists yet.' }
         state.root = k.key
         return { pass: true, why: `This browser holds ${short(k.key)}, a key of root’s.` }
@@ -42,16 +47,19 @@ export const rootMovesToAWallet: Walkthrough = {
     {
       id: 'add-browser-key', title: 'Add this browser’s own key to root', go: 'you',
       text: 'Under Root’s keys, Add key: this browser’s own key (not the ROOT key), signed by the ROOT key with This browser. Then switch the app to that key (profile menu → Use …), so it can still read root after step 5.',
-      check: reading(async ({ ws, me, state }) => {
+      check: reading(async ({ ws, wallets, me, state }) => {
         if (!state.root) return noRoot
-        const k = (await rootKeys(ws)).find((k) => ws.walletOf(k) === THIS_BROWSER && !same(k.key, state.root))
-        if (!k) return { pass: false, why: 'Root lists no key of this browser’s besides the ROOT key.' }
+        const mine = await held(wallets)
+        const k = (await rootKeys(ws)).find((k) => ws.walletOf(k) === THIS_BROWSER && !same(k.key, state.root) && mine.some((a) => same(a, k.key)))
+        if (!k) return { pass: false, why: 'Root lists no key this browser holds besides the ROOT key.' }
+        // step 5 removes the ROOT key: an app still using it could no longer read root
+        if (same(state.root, me)) return { pass: false, why: `Root lists ${short(k.key)} from this browser, but the app still uses the ROOT key. Switch the app to ${short(k.key)}: profile menu → Use ….` }
         return { pass: true, why: `Root lists ${short(k.key)} from this browser.${same(k.key, me) ? '' : ' Switch the app to it: profile menu → Use ….'}` }
       }),
     },
     {
       id: 'add-simple-wallet-key', title: 'Add a simple wallet key to root', go: 'you',
-      text: 'Open the simple wallet (localhost:5181). Under Root’s keys, Add key from Simple wallet, signed by the ROOT key with This browser. Approve in Simple wallet.',
+      text: 'Open the simple wallet (localhost:5181). Under Root’s keys, Add key from Simple wallet, signed with This browser. Approve in Simple wallet.',
       check: reading(async ({ ws }) => {
         const k = (await rootKeys(ws)).find((k) => ws.walletOf(k) === SIMPLE)
         return k ? { pass: true, why: `Root lists ${short(k.key)} from Simple wallet.` } : { pass: false, why: 'Root lists no key from Simple wallet yet.' }
@@ -87,8 +95,8 @@ export const rootMovesToAWallet: Walkthrough = {
       check: reading(async ({ ws, state }) => {
         if (!state.code) return { pass: false, why: 'No code was recorded: go back to step 4.' }
         const grants = (await ws.codes()).find((c) => c.hash === state.code)?.grants ?? []
-        const chain = ws.chains().find((c) => grants.some((g) => g.chainId === c.id))
-        return chain ? { pass: true, why: `“${chain.name}” was created with the code.` } : { pass: false, why: 'No chain here was created with that code yet.' }
+        const chain = ws.chains().find((c) => c.status === 'deployed' && grants.some((g) => g.chainId === c.id))
+        return chain ? { pass: true, why: `“${chain.name}” was created with the code.` } : { pass: false, why: 'No deployed chain here was created with that code yet.' }
       }),
     },
   ],

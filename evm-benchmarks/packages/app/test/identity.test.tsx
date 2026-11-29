@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
-import { OLD_CHAIN, siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView } from '@evmb/workspace'
+import { OLD_CHAIN, siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView, type Workspace } from '@evmb/workspace'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
 import { AddKeyForm, ChainKeysCard, addable, IdentityCard, loseAccess, noKeys, ownKeyConfirm, stopsApproving } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
-import { approvedSites, offersChainKeys, rememberSite, siteFor, stillSelected } from '../src/identity/view'
+import { approvedSites, keyActions, offersChainKeys, rememberSite, siteFor, stillSelected } from '../src/identity/view'
 import { SignWith, chosen } from '../src/wallets/SignWith'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -233,5 +233,26 @@ describe('your keys on a chain', () => {
     expect(other).toContain('0xbbbb…bbbb')
     expect(other).toContain('>Add key<')
     expect(other).toMatch(/<button[^>]*disabled[^>]*>Remove</) // the last key stays
+  })
+})
+
+describe('keyActions (App’s Add key / Remove / Revoke wiring)', () => {
+  test('each primes the Sign with wallet, then passes it to the workspace as signWith; Add key passes keyWallet too', async () => {
+    const log: unknown[][] = []
+    const ws = {
+      addKey: async (...a: unknown[]) => void log.push(['addKey', ...a]),
+      removeKey: async (...a: unknown[]) => void log.push(['removeKey', ...a]),
+      revokeSession: async (...a: unknown[]) => void log.push(['revokeSession', ...a]),
+    } as unknown as Workspace
+    const change = <T,>(fn: (w: Workspace) => Promise<T>) => (log.push(['change']), fn(ws))
+    const a = keyActions('root', change, (by) => void log.push(['prime', by]))
+    await a.add(KEY, 'Phone', 'simple-wallet', 'this-browser')
+    await a.remove(PHONE, 'simple-wallet')
+    await a.revoke(KEY, 'manual')
+    expect(log).toEqual([
+      ['prime', 'this-browser'], ['change'], ['addKey', 'root', KEY, 'Phone', 'simple-wallet', 'this-browser'],
+      ['prime', 'simple-wallet'], ['change'], ['removeKey', 'root', PHONE, 'simple-wallet'],
+      ['prime', 'manual'], ['change'], ['revokeSession', 'root', KEY, 'manual'],
+    ])
   })
 })

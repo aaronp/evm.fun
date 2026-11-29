@@ -175,6 +175,24 @@ test('a cached grant since revoked: asked for once more; revoked again surfaces 
   expect(await sent()).toBe(n)
 })
 
+test('a cached grant whose key is no longer eligible: not reused, asked for again', async () => {
+  // a wallet holding two keys of `me`, granting whichever the request lists first
+  const a = memoryWallet(), b = memoryWallet()
+  const pair = counting({
+    keys: async () => [...await a.wallet.keys(), ...await b.wallet.keys()],
+    grant: (r) => (r.keys.some((k) => k.toLowerCase() === a.held.toLowerCase()) ? a : b).wallet.grant(r),
+  })
+  wallets.register('pair', pair.wallet)
+  for (const h of [a, b]) await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [h.held, 'secp256k1', 'k', 'pair'])
+  await ws.addKey('root', B(10), 'b10', '', 'pair')
+  expect(pair.last!.key.address).toBe(a.held)
+  await w.adminCall(w.me, KeyGroup.abi as Abi, 'remove', [a.held])
+  await ws.addKey('root', B(11), 'b11', '', 'pair')
+  expect(pair.n).toBe(2)
+  expect(pair.last!.key.address).toBe(b.held)
+  expect(await members()).toEqual(expect.arrayContaining([B(10), B(11)]))
+})
+
 test('an identity action through a session-mode grant: refused, the grant revoked, nothing sent', async () => {
   let revokes = 0
   const c = counting(session.wallet, (g) => ({ ...g, revoke: async () => { revokes++; throw new Error('wallet gone') } }))

@@ -1,4 +1,5 @@
-import { siteHash, type SessionView } from '@evmb/workspace'
+import type { Address } from 'viem'
+import { siteHash, type SessionView, type Workspace } from '@evmb/workspace'
 
 const SITES = 'evmb-app-sites'
 
@@ -34,3 +35,13 @@ export const stillSelected = <W>(write: { id: string; ws: W }, now: { id?: strin
 
 /** Whether the You page offers a chain's keys card: a local chain (says it needs the cloud) or one in the cloud, root included. */
 export const offersChainKeys = (status: string, inCloud: boolean): boolean => status === 'local' || inCloud
+
+/**
+ * Chain `id`'s Add key, Remove and Revoke as the cards call them: each primes `by` (the Sign with wallet) first, in the click,
+ * then runs through `change` with `by` as signWith (and Add key's `keyWallet` as the new key's wallet id).
+ */
+export const keyActions = (id: string, change: <T>(fn: (w: Workspace) => Promise<T>) => Promise<T>, prime: (by?: string) => void) => ({
+  add: (raw: string, name: string, keyWallet: string, by?: string) => { prime(by); return change((w) => w.addKey(id, raw, name, keyWallet, by)) },
+  remove: (key: Address, by?: string) => { prime(by); return change((w) => w.removeKey(id, key, by)) },
+  revoke: (key: Address, by?: string) => { prime(by); return change((w) => w.revokeSession(id, key, by)) },
+})

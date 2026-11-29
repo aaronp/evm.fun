@@ -12,7 +12,7 @@ type Code = { hash: string; issuer: string; grants: { chainId: string }[] }
 
 /** A world the checks read: root's `me`, this browser's keys, the codes and the chain list. */
 function world() {
-  const o = { me: [key(ROOT)], held: [] as string[], codes: [] as Code[], chains: [] as { id: string }[] }
+  const o = { me: [key(ROOT)], held: [] as string[], codes: [] as Code[], chains: [] as { id: string; status: string }[], app: undefined as string | undefined }
   const ws = {
     identity: async (id: string) => (id === 'root' ? { keyGroup: '0x', profile: '0x', sessions: '0x', on: false, keys: o.me } : null),
     walletOf: (k: { walletId: string }) => k.walletId || 'this-browser',
@@ -24,7 +24,7 @@ function world() {
     list: () => [],
   } as unknown as Wallets
   const state: Record<string, string> = {}
-  const check = (id: string) => w.steps.find((s) => s.id === id)!.check({ ws, wallets, state })
+  const check = (id: string) => w.steps.find((s) => s.id === id)!.check({ ws, wallets, me: o.app as `0x${string}` | undefined, state })
   return { o, state, check }
 }
 
@@ -64,6 +64,7 @@ describe('Root moves to a wallet', () => {
   test('2: fails while only the ROOT key is this browser’s; passes on this browser’s own key, recorded with or without an id', async () => {
     const { o, state, check } = world()
     state.root = ROOT
+    o.held = [ROOT, MINE]
     expect((await check('add-browser-key')).pass).toBe(false)
     o.me = [key(ROOT), key(MINE, 'manual')]
     expect((await check('add-browser-key')).pass).toBe(false)
@@ -73,6 +74,29 @@ describe('Root moves to a wallet', () => {
     expect((await check('add-browser-key')).pass).toBe(true)
     delete state.root
     expect((await check('add-browser-key')).pass).toBe(false)
+  })
+
+  test('2: a key root lists as this browser’s but this browser doesn’t hold (pasted) fails', async () => {
+    const { o, state, check } = world()
+    state.root = ROOT
+    o.held = [ROOT]
+    o.me = [key(ROOT), key(MINE)]
+    expect(await check('add-browser-key')).toEqual({ pass: false, why: 'Root lists no key this browser holds besides the ROOT key.' })
+    o.held = [ROOT, MINE]
+    expect((await check('add-browser-key')).pass).toBe(true)
+  })
+
+  test('2: a held key while the app still uses the ROOT key fails, saying to switch; passes once switched', async () => {
+    const { o, state, check } = world()
+    state.root = ROOT
+    o.held = [ROOT, MINE]
+    o.me = [key(ROOT), key(MINE)]
+    o.app = ROOT
+    const r = await check('add-browser-key')
+    expect(r.pass).toBe(false)
+    expect(r.why).toContain('the app still uses the ROOT key. Switch the app to')
+    o.app = MINE
+    expect(await check('add-browser-key')).toEqual({ pass: true, why: 'Root lists 0x2222…2222 from this browser.' })
   })
 
   test('3: passes once root lists a simple-wallet key', async () => {
@@ -102,15 +126,17 @@ describe('Root moves to a wallet', () => {
     expect((await check('remove-root')).pass).toBe(true)
   })
 
-  test('6: passes once a chain on the list was granted by step 4’s code', async () => {
+  test('6: passes once a deployed chain on the list was granted by step 4’s code', async () => {
     const { o, state, check } = world()
     state.code = '0xnew'
     o.codes = [{ hash: '0xnew', issuer: SIMPLE, grants: [] }, { hash: '0xold', issuer: SIMPLE, grants: [{ chainId: 'c1' }] }]
-    o.chains = [{ id: 'c1' }]
+    o.chains = [{ id: 'c1', status: 'deployed' }]
     expect((await check('create-chain')).pass).toBe(false)
     o.codes[0]!.grants = [{ chainId: 'c2' }]
     expect((await check('create-chain')).pass).toBe(false) // granted, but not on this list
-    o.chains.push({ id: 'c2' })
+    o.chains.push({ id: 'c2', status: 'unfinished' })
+    expect((await check('create-chain')).pass).toBe(false) // on the list, but not deployed
+    o.chains[1]!.status = 'deployed'
     expect((await check('create-chain')).pass).toBe(true)
   })
 

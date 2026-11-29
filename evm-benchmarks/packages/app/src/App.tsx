@@ -19,7 +19,7 @@ import { ContactDetail } from './contacts/ContactDetail'
 import { ContactsList } from './contacts/ContactsList'
 import { GroupDetail } from './contacts/GroupDetail'
 import { ChainKeysCard } from './identity/IdentityCard'
-import { offersChainKeys, stillSelected } from './identity/view'
+import { keyActions, offersChainKeys, stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
 import { WalletPrompt } from './wallets/WalletPrompt'
 import type { WalletOption } from './wallets/SignWith'
@@ -352,10 +352,9 @@ export function App() {
                 <ChainKeysCard key={chain.id} chain={chain.name} local={chain.status === 'local'} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
                   signers={identOf(chain.id)?.signers?.keys} wallets={s.wallets.list()} onKeys={keysOf}
                   onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
-                  onAdd={(raw, name, keyWallet, by) => { s.prime(by); return identityChange(chain.id)((w) => w.addKey(chain.id, raw, name, keyWallet, by)) }}
+                  onAdd={keyActions(chain.id, identityChange(chain.id), s.prime).add}
                   onRemove={async (key, by) => {
-                    s.prime(by)
-                    await identityChange(chain.id)((w) => w.removeKey(chain.id, key, by))
+                    await keyActions(chain.id, identityChange(chain.id), s.prime).remove(key, by)
                     if (key.toLowerCase() === s.me?.toLowerCase()) await rereadAccess(ws!, chain.id)
                   }} />)} />
           : pickedGroup
@@ -368,7 +367,7 @@ export function App() {
               access={shared?.view} onAccess={changeAccessOf(chain.id)}
               contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)}
               identity={identOf(chain.id)} onSetupIdentity={(name) => identityChange(chain.id)((w) => w.setupIdentity(chain.id, name))}
-              onRevokeSession={(key, by) => { s.prime(by); return identityChange(chain.id)((w) => w.revokeSession(chain.id, key, by)) }} />
+              onRevokeSession={keyActions(chain.id, identityChange(chain.id), s.prime).revoke} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
         {section === 'contracts' && (shown?.kind === 'deploy'
           ? <DeployPage key={chain!.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} market={market} onMarketUrl={market.setUrl}

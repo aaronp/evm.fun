@@ -62,10 +62,10 @@ A site that isn't you can read and write one contract on your chain, with a key 
 
 ## Signed actions and wallets (plans 31 and 32, t-163, t-164)
 
-Add key, Remove (Chain keys card) and Revoke (Sessions card) are signed by a **wallet**, chosen in a setting on the identity card and on the You page's keys card:
+Add key, Remove (Chain keys card) and Revoke (Sessions card) are signed by a **wallet**, picked per action with **Sign with** (see "Wallets by id" below):
 
 - **This browser**: `localWallet` over the app's own key store. A held key signs as before.
-- **A wallet at a URL**: a popup to a wallet serving `mychain-wallet/1` (try `examples/simple-wallet`, on 5181). The popup opens in the click, and the wallet shows its own consent. Closing or reloading it ends the call.
+- **Simple wallet**: a popup to a wallet serving `mychain-wallet/1` (`examples/simple-wallet`, on 5181). The popup opens in the click, and the wallet shows its own consent. Closing or reloading it ends the call.
 - **Copy and paste**: `SignDialog` shows the action JSON (Copy), the `cast wallet sign --data '<json>' --interactive` command and a bun/viem script, and a paste field for the signature that is checked locally before Submit.
 
 The app asks the wallet for a grant whose scope equals the request exactly; the wallet's key must be one the chain's `me` group lists (`eligible()`), and the signature must be 65 bytes from it. Otherwise the refusal is shown and nothing is sent. The wallet's `WalletError` codes: denied is treated as a cancel and shows nothing; the other codes (unavailable, revoked, out of scope and so on) show plain copy. The app's own key still signs worker requests and transactions, and the approval page (`?approve`) signs with this browser's wallet. The deadline is 1 hour, and the inner call is simulated before you are asked to sign. See ADR-0029 and ADR-0030.

@@ -153,7 +153,7 @@ imported ROOT key unreachable.
 - workspace: an action routed to a wallet by id; not-found and no-key refusals send nothing; a key added records its
   wallet id; `issueCode` via a wallet grant.
 - app: walkthrough engine (steps advance only on a passing check; auto), "Sign with" lists only wallets holding an
-  eligible key, Add key records the chosen wallet id, import uses `imported`.
+  eligible key, Add key records the chosen wallet id, import uses `this-browser`.
 - **Browser check:** run the walkthrough end to end on a fresh deploy with the simple wallet on 5181.
 
 ## Left to the builder

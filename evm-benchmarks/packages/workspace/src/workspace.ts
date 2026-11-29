@@ -546,9 +546,9 @@ export class Workspace {
       const cache = this.grants.get(wallet) ?? new Map<string, Grant>()
       this.grants.set(wallet, cache)
       const slot = `${id}|${x.to.toLowerCase()}`
-      // a cached grant for another function of this contract isn't this one's
+      // a cached grant for another function of this contract, or for a key no longer eligible, isn't this one's
       const had = cache.get(slot)
-      const cached = had && sameScope(had.scope, r) ? had : undefined
+      const cached = had && sameScope(had.scope, r) && r.keys.some((k) => same(k, had.key.address)) ? had : undefined
       const ask = async () => {
         cache.delete(slot)
         const g = this.checked(r, await wallet.grant(r))
