@@ -17,8 +17,10 @@ export function popupLink(url: string): () => Promise<Link> {
     if (!w) return reject(new WalletError('unavailable', 'the wallet window was blocked'))
     const fns = new Set<Listener>()
     let ready = false
+    let dead = false // the popup reloaded or navigated away: its page no longer holds our pending ids or grants
     const onMsg = (ev: MessageEvent) => {
-      if (ev.origin !== origin || ev.source !== w) return
+      if (ev.source !== w) return
+      if (ev.origin !== origin || (ready && isReady(ev.data))) { if (ready) dead = true; return }
       if (!ready && isReady(ev.data)) { ready = true; clearInterval(t); resolve(link) }
       fns.forEach(f => f(ev.data, ev.origin))
     }
@@ -26,7 +28,7 @@ export function popupLink(url: string): () => Promise<Link> {
     const link: Link = {
       post: m => w.postMessage(m, origin),
       onMessage: fn => { fns.add(fn); return () => { fns.delete(fn) } },
-      closed: () => { if (w.closed) stop(); return w.closed },
+      closed: () => { if (dead || w.closed) stop(); return dead || w.closed },
       close: () => { stop(); w.close() },
     }
     const t = setInterval(() => { if (w.closed) { stop(); reject(new WalletError('unavailable', 'the wallet window closed')) } }, 250)
@@ -53,16 +55,20 @@ export function openerLink(): Link {
   }
 }
 
-/** Two linked ends in memory, for tests. The client end accepts only `walletOrigin`, as popupLink does.
- *  `forge` delivers `m` to one end as if sent from `origin`. */
+/** Two linked ends in memory, for tests. The client end accepts only `walletOrigin`, as popupLink does, and a second
+ *  `ready` from it closes the link, as a popup reload does. `forge` delivers `m` to one end as if sent from `origin`. */
 export function memoryLinks(clientOrigin: string, walletOrigin: string) {
   let closed = false
+  let ready = false
   const ends = { client: new Set<Listener>(), wallet: new Set<Listener>() }
   type End = keyof typeof ends
   const forge = (to: End, m: unknown, origin: string) => {
     if (closed) return
     const copy = structuredClone(m)
-    setTimeout(() => { if (!closed) ends[to].forEach(f => f(copy, origin)) })
+    setTimeout(() => {
+      if (to === 'client' && origin === walletOrigin && isReady(copy)) { if (ready) closed = true; ready = true }
+      if (!closed) ends[to].forEach(f => f(copy, origin))
+    })
   }
   const end = (mine: End, other: End, from: string, accept?: string): Link => ({
     post: m => forge(other, m, from),

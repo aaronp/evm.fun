@@ -64,6 +64,26 @@ test('closing the link mid-grant rejects unavailable within a second', async () 
   expect((e as WalletError).code).toBe('unavailable')
 })
 
+test('the wallet page reloading mid-grant rejects unavailable, and the next call reopens', async () => {
+  let opened = 0
+  let current: ReturnType<typeof memoryLinks>
+  const w = windowWallet(async () => {
+    opened++
+    current = memoryLinks(APP, WALLET)
+    serveWallet({ keys: async () => [], grant: () => new Promise(() => {}) }, current.wallet)
+    return current.client
+  })
+  const p = w.grant(grantRequest([]))
+  await tick()
+  const t = Date.now()
+  current!.wallet.post({ v: PROTOCOL, op: 'ready' }) // the reloaded page says ready again
+  const e = await p.catch(e => e)
+  expect(Date.now() - t).toBeLessThan(1000)
+  expect((e as WalletError).code).toBe('unavailable')
+  await w.keys()
+  expect(opened).toBe(2)
+})
+
 test('the wallet sees the client origin, not one the request claims', async () => {
   const h = memoryWallet()
   const seen: (string | undefined)[] = []
