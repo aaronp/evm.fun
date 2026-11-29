@@ -52,7 +52,16 @@ export const useApp = () => {
 
 /** a passphrase prompt cancelled, or a wallet's prompt closed or denied: the user's choice, nothing to show */
 export const cancelled = (e: unknown) => e instanceof Error && e.message === 'cancelled' || e instanceof WalletError && e.code === 'denied'
-export const text = (e: unknown) => (e instanceof Error ? e.message : String(e))
+/** a wallet refusal that carries only its code, as copy (`denied` is shown as nothing: see `cancelled`) */
+export const WALLET_COPY: Record<Exclude<WalletError['code'], 'denied'>, string> = {
+  'not-found': 'This wallet doesn\'t hold a key this chain allows.',
+  'out-of-scope': 'The wallet refused: that isn\'t what it was asked to sign.',
+  revoked: 'The wallet\'s permission was withdrawn. Try again.',
+  unavailable: 'The wallet isn\'t reachable. Is its window open?',
+}
+export const text = (e: unknown) =>
+  e instanceof WalletError && e.message === e.code && e.code !== 'denied' ? WALLET_COPY[e.code]
+    : e instanceof Error ? e.message : String(e)
 const remember = (a: Address) => { try { localStorage.setItem(ME_KEY, a) } catch {} }
 const remembered = () => { try { return localStorage.getItem(ME_KEY) } catch { return null } }
 

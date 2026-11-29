@@ -3,7 +3,7 @@ import type { Address } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { WalletError, type GrantRequest } from '@mychain/signer'
 import { conformance } from '@mychain/signer/conformance'
-import { cancelled } from '../src/state'
+import { cancelled, text } from '../src/state'
 import { browserWallet, loadChoice, manualWallet, saveChoice, walletFor, type WalletChoice } from '../src/wallets/wallets'
 
 const g = globalThis as { localStorage?: unknown }
@@ -98,6 +98,21 @@ test('a wallet prompt closed or denied shows nothing, as a cancelled passphrase;
   expect(cancelled(new Error('cancelled'))).toBe(true)
   expect(cancelled(new WalletError('not-found'))).toBe(false)
   expect(cancelled(new Error('denied'))).toBe(false)
+})
+
+test('a wallet refusal with only its code shows as copy; one with its own message keeps it', async () => {
+  expect(text(new WalletError('not-found'))).toBe('This wallet doesn\'t hold a key this chain allows.')
+  expect(text(new WalletError('out-of-scope'))).toBe('The wallet refused: that isn\'t what it was asked to sign.')
+  expect(text(new WalletError('revoked'))).toBe('The wallet\'s permission was withdrawn. Try again.')
+  expect(text(new WalletError('unavailable'))).toBe('The wallet isn\'t reachable. Is its window open?')
+  expect(cancelled(new WalletError('denied'))).toBe(true) // shown as nothing
+  expect(text(new WalletError('unavailable', 'the wallet window was blocked'))).toBe('the wallet window was blocked')
+  expect(text(new Error('nonce used'))).toBe('nonce used')
+  // this browser holding none of the chain's keys: the grant's refusal, as the card shows it
+  const none = browserWallet({ list: async () => [], resolve: async () => { throw new Error('not held') } })
+  const e = await none.grant(request([privateKeyToAccount(generatePrivateKey()).address])).catch((e) => e)
+  expect(cancelled(e)).toBe(false)
+  expect(text(e)).toBe('This wallet doesn\'t hold a key this chain allows.')
 })
 
 conformance('manual', async () => {
