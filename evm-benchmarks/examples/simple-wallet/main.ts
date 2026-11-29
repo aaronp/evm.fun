@@ -4,6 +4,7 @@ import { BrowserKeyVault, IndexedDbKeyPersistence, passphraseProvider } from '..
 import { localWallet } from '../../packages/wallet-local/src'
 import { openerLink, serveWallet } from '../../packages/wallet-window/src'
 import { describe } from './describe'
+import { simpleKeys } from './keys'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const persistence = new IndexedDbKeyPersistence()
@@ -48,7 +49,9 @@ const wallet = localWallet(store, {
       () => ({ key: key.value as Address, mode: mode.value as 'wallet' | 'session', policy: policy.value as 'auto' | 'confirm' }), 'deny' as const)
   },
   confirm: (_r, payload, purpose) => card('Sign request', describe({ payload, purpose }), [], () => true, false),
-}, localStorage)
+}, localStorage, simpleKeys(
+  { generate: () => store.generate().finally(show), importKey: k => store.importKey(k).finally(show) }, // keys added by a request show up too
+  { box: $('import-form'), key: $<HTMLInputElement>('import-pk'), ok: $('import-ok'), cancel: $('import-cancel') }))
 
 show()
 if (window.opener) serveWallet(wallet, openerLink())

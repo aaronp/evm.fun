@@ -28,6 +28,12 @@ export function serveWallet(wallet: Wallet, link: Link, o: { origins?: string[] 
         await g.revoke()
         return null
       }
+      case 'generate':
+        if (!wallet.generator) throw new WalletError('unavailable', 'this wallet does not generate keys')
+        return wallet.generator.generate({ algorithm: r.algorithm })
+      case 'import':
+        if (!wallet.store) throw new WalletError('unavailable', 'this wallet does not import keys')
+        return wallet.store.import()
     }
   }
 

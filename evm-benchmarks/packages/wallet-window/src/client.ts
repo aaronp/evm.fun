@@ -4,8 +4,11 @@ import { randomId, type Link } from './links'
 
 type Body = Request extends infer R ? R extends unknown ? Omit<R, 'v' | 'id'> : never : never
 
-/** Opens the link on first use, reuses it while open, reopens it once closed. No deadline: consent may take minutes. */
-export function windowWallet(open: () => Promise<Link>): Wallet {
+/**
+ * Opens the link on first use, reuses it while open, reopens it once closed. No deadline: consent may take minutes.
+ * `o.generator` (its algorithms) and `o.store` say what the wallet behind the link offers; each property exists only when given.
+ */
+export function windowWallet(open: () => Promise<Link>, o: { generator?: string[]; store?: boolean } = {}): Wallet {
   let link: Promise<Link> | undefined
   let opened: Link | undefined
   const current = () => {
@@ -31,7 +34,10 @@ export function windowWallet(open: () => Promise<Link>): Wallet {
     })
   }
 
+  const algorithms = o.generator
   return {
+    ...(algorithms && { generator: { algorithms, generate: ({ algorithm }: { algorithm: string }) => call<KeyInfo>({ op: 'generate', algorithm }) } }),
+    ...(o.store && { store: { import: () => call<KeyInfo>({ op: 'import' }) } }),
     keys: () => call<KeyInfo[]>({ op: 'keys' }),
     async grant(r) {
       const { origin: _o, ...request } = r // the serving end sets origin from the browser event

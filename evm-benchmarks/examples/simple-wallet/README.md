@@ -1,6 +1,6 @@
 # simple wallet
 
-A plain-DOM browser wallet on its own origin (5181): holds keys (generate or import), shows grant and sign cards, answers mychain's `mychain-wallet/1` popup protocol. Private keys stay on this page.
+A plain-DOM browser wallet on its own origin (5181): holds keys (generate or import), shows grant and sign cards, answers mychain's `mychain-wallet/1` popup protocol, including an app's `generate` and `import` requests (import shows a form here, Import / Cancel; the app never sees the key). Private keys stay on this page.
 
     make wallet   # or: bun examples/simple-wallet/serve.ts — http://localhost:5181
 

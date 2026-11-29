@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test'
+import { WalletError } from '../../packages/signer/src'
+import { localWallet } from '../../packages/wallet-local/src'
 import { describe } from './describe'
+import { simpleKeys } from './keys'
 
 const a = '0x1111111111111111111111111111111111111111'
 const sel = (n: number) => `0x${n.toString(16).padStart(8, '0')}` as const
@@ -17,4 +20,34 @@ test('describe of a sign request shows the inner selector and deadline', () => {
   expect(all).toContain('move')
   expect(all).toContain('0xdeadbeef')
   expect(all).toContain(new Date(1700000000 * 1000).toISOString())
+})
+
+test('the wallet generates through the vault and imports through its import form; Cancel is denied', async () => {
+  const added: string[] = []
+  const vault = {
+    list: async () => [] as `0x${string}`[],
+    resolve: async () => { throw new Error() },
+    generate: async () => a,
+    importKey: async (k: string) => { added.push(k); return a },
+  }
+  const el = () => ({ onclick: null as null | (() => void) })
+  const form = { box: { hidden: true }, key: { value: '' }, ok: el(), cancel: el() }
+  const w = localWallet(vault, { decide: async () => 'deny', confirm: async () => false }, undefined, simpleKeys(vault, form))
+  expect(w.generator?.algorithms).toEqual(['secp256k1'])
+  expect(await w.generator!.generate({ algorithm: 'secp256k1' })).toEqual({ address: a })
+
+  const p = w.store!.import()
+  expect(form.box.hidden).toBe(false)
+  form.key.value = ' 0xabc '
+  form.ok.onclick!()
+  expect(await p).toEqual({ address: a })
+  expect(added).toEqual(['0xabc'])
+  expect(form).toMatchObject({ box: { hidden: true }, key: { value: '' } })
+
+  const q = w.store!.import()
+  form.key.value = '0xdef'
+  form.cancel.onclick!()
+  expect(await q.catch(e => (e as WalletError).code)).toBe('denied')
+  expect(added).toEqual(['0xabc'])
+  expect(form.box.hidden).toBe(true)
 })

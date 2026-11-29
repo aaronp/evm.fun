@@ -13,7 +13,34 @@ conformance('window', async () => {
   const h = memoryWallet()
   const { client, wallet } = memoryLinks(APP, WALLET)
   const stop = serveWallet(h.wallet, wallet)
-  return { ...h, wallet: windowWallet(async () => client), close: async () => { stop(); client.close() } }
+  // generate and import relayed: the served memory wallet has both, its import screen answering as importUi says
+  return { ...h, wallet: windowWallet(async () => client, { generator: ['secp256k1'], store: true }), close: async () => { stop(); client.close() } }
+})
+
+test('windowWallet without options offers neither generator nor store', () => {
+  const w = windowWallet(async () => memoryLinks(APP, WALLET).client)
+  expect('generator' in w).toBe(false)
+  expect('store' in w).toBe(false)
+})
+
+test('generate and import to a served wallet without generator or store answer unavailable, not ok', async () => {
+  const links = memoryLinks(APP, WALLET)
+  serveWallet({ keys: async () => [], grant: async () => { throw new Error() } }, links.wallet)
+  const got = received(links.client)
+  links.forge('wallet', { v: PROTOCOL, id: 'g', op: 'generate', algorithm: 'secp256k1' }, APP)
+  links.forge('wallet', { v: PROTOCOL, id: 'i', op: 'import' }, APP)
+  await tick()
+  expect(got.find(m => (m as { id?: string }).id === 'g')).toMatchObject({ ok: false, code: 'unavailable' })
+  expect(got.find(m => (m as { id?: string }).id === 'i')).toMatchObject({ ok: false, code: 'unavailable' })
+})
+
+test('closing the link mid-import rejects unavailable', async () => {
+  const links = memoryLinks(APP, WALLET)
+  serveWallet({ keys: async () => [], grant: async () => { throw new Error() }, store: { import: () => new Promise(() => {}) } }, links.wallet)
+  const p = windowWallet(async () => links.client, { store: true }).store!.import()
+  await tick()
+  links.wallet.close()
+  expect(await p.catch(e => (e as WalletError).code)).toBe('unavailable')
 })
 
 const grantRequest = (keys: GrantRequest['keys']) =>
