@@ -1684,13 +1684,13 @@ Any key in `me` can remove the rest (review finding D4). Recovery and thresholds
 - driver: Claude
 - approver: Aaron
 
-Rating proposed by Claude, left for Aaron. The worker admits a non-writer's `act` call, so anyone can send them. A bad signature or used nonce reverts, but still costs a tx slot and a block entry.
+Rating proposed by Claude, left for Aaron. The worker admits a non-writer's `act` tx only for a zero-value call to a contract that answers `eip712Domain()` as "mychain", but anyone can send those. A bad signature or used nonce reverts, but still costs a tx slot and a block entry.
 
 ### Controls
 | Control | Type | Effectiveness |
 |---|---|---|
-| Only the `act` selector is admitted; other txs from a non-writer are refused | Preventive | Partial |
-| Reverts are cheap: signature, deadline and nonce are checked first | Preventive | Partial |
+| Only a zero-value `act` call to a contract answering `eip712Domain()` as "mychain" is admitted; other txs from a non-writer are refused | Preventive | Partial |
+| Reverts are cheap: the checks run before any state change | Preventive | Partial |
 
 ## R95 · Blind signing
 - impact: 3
@@ -1701,7 +1701,7 @@ Rating proposed by Claude, left for Aaron. The worker admits a non-writer's `act
 - driver: Claude
 - approver: Aaron
 
-Rating proposed by Claude, left for Aaron. The signer signs `data` as bytes; a wallet or `cast` shows hex, not "remove this key". Someone who sends you the JSON to sign could ask for a different action than described. The dialog shows the JSON, but not a decoded call.
+Rating proposed by Claude, left for Aaron. The signer signs `data` as bytes; a wallet or `cast` shows hex, not "remove this key". Someone who sends you the JSON to sign could ask for a different action than described. The dialog shows the JSON, but not a decoded call. `purpose` is not bound to the signed bytes, so a hostile app could show one purpose and ask for a different call. A signature whose submit reverted stays valid until its deadline, because the nonce is consumed only on success.
 
 ### Controls
 | Control | Type | Effectiveness |

@@ -49,7 +49,7 @@ the imported key) and pasted back.
 ## Constraints
 
 - secp256k1, EIP-712 (`eth_signTypedData_v4`), so `cast wallet sign --data` and viem's `signTypedData` work.
-- House style of `KeyGroup.sol`, `Session.sol`; Solidity ^0.8.20.
+- House style of `KeyGroup.sol`, `Session.sol`; Solidity ^0.8.28 for SignedActions (transient).
 - The worker gate's split stays: it checks the request signer. Signed actions are a new, narrow admission (below).
 - Local only; no deploys.
 
@@ -80,9 +80,10 @@ the imported key) and pasted back.
 
 ### Worker gate (`packages/node/src/service.ts`)
 
-A tx from a non-writer is admitted when it is a plain call (not a creation, no authorisations) to `act` (by
-selector). The contract is the authority; a bad signature reverts like any other tx. **Claude's call**: no list of
-contracts that accept actions, since any contract may implement `act` and decides for itself. On a chain with
+A tx from a non-writer is admitted when it is a plain zero-value call (not a creation, no authorisations) to `act` (by
+selector) on a contract that answers `eip712Domain()` with name `mychain` (one `eth_call` per target per request; a
+revert or bad decode is not admitted, so a contract's `fallback()` can't be reached this way). The contract is the
+authority; a bad signature reverts like any other tx. **Claude's call**: no list of contracts that accept actions. On a chain with
 sessions off, the same admission applies (today such a non-writer is 403'd before any tx is read).
 
 ### Signer seam (`packages/keys`, `packages/workspace`)
@@ -120,7 +121,7 @@ interface Signer { has(key: Address): Promise<boolean>; signTypedData(key: Addre
 - **Spam via `act`.** Anyone reaching the gate can submit reverting `act` txs. Accepted locally; rate limits or a
   submitter policy later.
 - **Blind signing.** Copy/paste shows JSON; welive.here should render `purpose` and the decoded call. The dialog shows
-  both; the wallet side is step 3.
+  purpose and the JSON; the decoded call is the wallet's job (step 3).
 - **Sessions outlive their approver** (S3) and **a stolen `me` key removes the others** (D4): still open; thresholds
   are step 4.
 

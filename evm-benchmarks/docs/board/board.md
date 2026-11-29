@@ -1325,7 +1325,7 @@ Browser checklist (Aaron; also in `.superpowers/sdd/2026-11-24-plan21-follow-and
   - Doing @ 2026-11-28T12:00:00Z by Claude
 
 ```md
-Add and remove keys, approve and revoke sessions, with a key this browser doesn't hold. `SignedActions.act(Action, sig)` (EIP-712, salt per instance, random nonces, any submitter) on KeyGroup and Session; the worker admits a non-writer's `act`; workspace `Signer`/`keyStoreSigner`, `PendingAction`, `submitSigned`; the app's "Sign with" choice and `SignDialog` (JSON, `cast` and bun/viem scripts, paste and local check). ADR-0029, risks R94 and R95 (ratings proposed, left for Aaron). Design: `docs/superpowers/specs/2026-11-28-signed-actions-design.md`.
+Add or remove a key on a chain, or revoke a session, with a key this browser doesn't hold. The contract also allows a signed `Session.approve`, but the app's approval popup still needs a held key. `SignedActions.act(Action, sig)` (EIP-712, salt per instance, random nonces, any submitter) on KeyGroup and Session; the worker admits a non-writer's `act`; workspace `Signer`/`keyStoreSigner`, `PendingAction`, `submitSigned`; the app's "Sign with" choice and `SignDialog` (JSON, `cast` and bun/viem scripts, paste and local check). ADR-0029, risks R94 and R95 (ratings proposed, left for Aaron). Design: `docs/superpowers/specs/2026-11-28-signed-actions-design.md`.
 ```
 
 ```dod

@@ -1641,7 +1641,7 @@ If KeyGroup and Session accept an EIP-712 signature from a member and any accoun
 
 - Domain: name `mychain`, version `1`, chainId, verifyingContract and a per-instance `salt` given to the constructor, so a signature is for one contract on one chain. `eip712Domain()` (EIP-5267) lets a wallet or script read it.
 - Nonces are random 32-byte values kept in a set, not a counter, so signatures can be made offline in any order and none blocks another.
-- Anyone may submit. The signer is what counts, so the worker admits a non-writer's plain call whose data starts with the `act` selector. The sessions-off 403 applies only when no tx in the request is an act call; other txs from a non-writer are refused as before.
+- Anyone may submit. The signer is what counts, so the worker admits a non-writer's plain zero-value call whose data starts with the `act` selector, to a contract that answers `eip712Domain()` with name `mychain` (one `eth_call` per target per request). The sessions-off 403 applies only when no tx in the request is such an admitted act call; other txs from a non-writer are refused as before.
 - Reverts: `expired`, `nonce used`, `bad signature`, `nested act` (an `act` inside an `act` is refused so the signer can't be switched mid-call). The inner call's own revert bubbles up.
 
 Pros:
@@ -1653,7 +1653,7 @@ Cons:
 - Anyone can submit an act, so it is a free way to spend a chain's gas (risk R94)
 
 ## Decision
-signed-actions. Claude's calls: the deadline is now + 1 hour; the app simulates the inner call before asking for a signature; an unheld `by` key on a chain whose ChainAccess admin isn't its `me` group throws, since it could never land.
+signed-actions. Claude's calls: the deadline is now + 1 hour; the app simulates the inner call before asking for a signature; for Add key and Remove, an unheld `by` key on a chain whose ChainAccess admin isn't its `me` group throws, since they need a ChainAccess role call that only a held key can send (approve and revoke have none, so they don't throw).
 
 ## Consequences
 - Amends ADR-0025 and ADR-0027 only in who may submit an `act`; the sessions gate and signer-only reads are unchanged.
