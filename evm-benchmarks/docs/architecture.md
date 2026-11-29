@@ -42,6 +42,40 @@ Date: 2026-11-28 · Status: draft · Related: [`identity.md`](identity.md), ADRs
    `Members` may deploy a personal chain") are evaluated by the host, which can read every chain; a contract can only
    check its own chain.
 
+## Entities (the source of truth)
+
+How access resolves to keys and wallets. A contract's rule points at a **key set**; a key set resolves to keys; each
+key records which wallet holds it. The app reaches a wallet only by its id.
+
+```mermaid
+erDiagram
+  APP ||--o{ WALLET : "registers by id"
+  WALLET ||--o{ KEY : "holds (walletId)"
+  KEY_GROUP ||--|{ KEY : holds
+  KEY_SET ||--o{ KEY : "resolves to"
+  KEY_GROUP |o--|| KEY_SET : "is a"
+  ALLOW_LIST |o--|| KEY_SET : "is a"
+  CONTRACT ||--o{ RULE : "guarded by (plan 35)"
+  RULE }o--|| KEY_SET : "allows"
+  CHAIN ||--o{ CONTRACT : "lists (Aliases)"
+
+  WALLET { string id "opaque, app-local" string label }
+  KEY { address key string algorithm string name string walletId "KeyGroup signingUrl; empty = default" uint addedAt }
+  KEY_GROUP { address address "Aliases kind key-group; governs itself" }
+  KEY_SET { address address "IAllows: is this signer one of these keys?" }
+  RULE { address contract bytes4 action "selector, or READ/WRITE" }
+  CONTRACT { string name "Aliases" string kind }
+```
+
+- **Wallet**: registered in the app with `createWallets().register(id, impl, label)`; how it signs (this browser,
+  copy and paste, a popup wallet, later a library or a phone) is invisible to the app.
+- **Key**: a public key in a KeyGroup, with its wallet id as metadata.
+- **KeyGroup**: keys plus metadata; `me` is a convention for one. Today each governs itself (members add and remove).
+- **Key set**: anything answering `IAllows.allows(caller)`: KeyGroup, AllowList; later Session keys, any-of groups.
+- **Rule** (plan 35): a contract's action points at a key set.
+- Known overlaps (access-control audit card): ChainAccess's own `IKeyGroup` beside `IAllows`; AllowList and KeyGroup
+  are both self-governing key lists; the app's off-chain contact "groups" are not key groups.
+
 ## Domains in this repo
 
 | Domain | Packages today | Direction |

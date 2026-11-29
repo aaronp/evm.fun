@@ -1,4 +1,8 @@
-# Plan 34: The chain policy — Implementation Plan
+# Plan 35: The chain policy — Implementation Plan
+
+> **Status: to revise after plan 34.** Plan 34 (key groups across wallets) now owns key-group create/list and the
+> keys-of-any-group UI (this draft's Tasks 5–6); the contracts table becomes a column on the existing ContractsPage;
+> rules point at key sets. Revise before executing.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -194,4 +198,4 @@ judged on a transaction's recovered sender; the workspace's `eligible()` resolve
 **Files:** `docs/adr/decisions.md` (ADR-0032: the chain policy — Policy/Guarded, selector actions, READ/WRITE, bootstrap, sender-judged worker, approach C), `docs/risks/risks.md` (R100: two admission paths during C; rating proposed, left for Aaron), `docs/board/board.md` (t-174 in Doing with the spec's browser check unticked; new Backlog cards: "Audit access controls for inconsistencies", "Session grants as an IAllows", "Any-of / all-of groups"), `docs/architecture.md` (roadmap 1: the policy built; `eligible()` from the policy), `docs/identity.md` (questions 1, 3: answered by the policy for these contracts), `packages/app/README.md` (the three tables; `read` gates what the worker serves, not who can read storage). Confirm ids are free.
 
 - [ ] **Step 1:** Write them in each file's existing format.
-- [ ] **Step 2: Commit** `docs: plan 34 the chain policy (ADR-0032, R100, backlog)`.
+- [ ] **Step 2: Commit** `docs: plan 35 the chain policy (ADR-0032, R100, backlog)`.

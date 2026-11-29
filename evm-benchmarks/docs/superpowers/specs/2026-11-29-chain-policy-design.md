@@ -1,21 +1,23 @@
 # The chain policy: one question, asked by contracts and the worker — design
 
-Date: 2026-11-29 · Status: draft for approval · Card: t-174
+Date: 2026-11-29 · Status: approved; **plan 35**, after plan 34 (key groups across wallets,
+[`2026-11-29-key-groups-across-wallets-design.md`](2026-11-29-key-groups-across-wallets-design.md)) · Card: t-174 ·
+Entities: [`docs/architecture.md`](../../architecture.md#entities-the-source-of-truth)
 Background: [`docs/architecture.md`](../../architecture.md) (roadmap 1, "Next: the chain policy"),
 [`docs/identity.md`](../../identity.md) (open questions 1, 3, 4), plan 33
 ([`2026-11-29-wallets-registry-walkthrough-design.md`](2026-11-29-wallets-registry-walkthrough-design.md)).
 
 ## Intent
 
-Aaron's model: a KeyGroup is just keys plus metadata (`me` is a convention). One **policy** per chain says which
-group of keys may do which action on which contract. Contracts and the worker ask it the same question, so access is
+Aaron's model: a KeyGroup is just keys plus metadata (`me` is a convention). A **policy** says which key set
+(a KeyGroup, or anything answering `IAllows`) may do which action on which contract. Contracts and the worker ask it the same question, so access is
 simple, reusable, consistent and easy to reason about: "may this signer do this action on this contract?" It
 replaces hard-coded issuers and admin checks, and gives key rotation and moderation (a group governed by itself or by
 an admin group) without new mechanisms.
 
 ## Goals
 
-- **`IPolicy.allows(caller, target, action)`**, answered by one `Policy` contract per chain.
+- **`IPolicy.allows(caller, target, action)`**, answered by a `Policy` contract; a contract is given the policy it asks (set-up gives a chain's contracts one).
 - **A rule is `(target, action) → IAllows`**: a KeyGroup, an AllowList, or anything answering `allows`.
 - **An action is both** (Aaron): a function selector (`msg.sig`) on a contract, or the chain-level `READ` / `WRITE`.
 - **A `Guarded` base** that any contract extends: its constructor takes the policy; a guarded function uses one
@@ -23,10 +25,10 @@ an admin group) without new mechanisms.
 - **The worker asks the same question** before admitting a transaction, and for reads.
 - **Scope now (Aaron: approach C):** `Policy`, `Guarded`, Onboarding `issue`/`revoke`, KeyGroup `add`/`remove`,
   ChainAccess's admin functions, the worker gate, and the app showing and changing rules.
-- **More than one key group (Aaron: include it):** create key groups, list a chain's key groups, and "Sign with"
-  offers the keys of whichever group the policy names for the action.
-- **Clear tabular views (Aaron):** key groups, policy rules and contracts each shown as a table, each with a way to
-  create a new one.
+- **Key groups are plan 34's** (create, list, keys across wallets). This plan adds: "Sign with" offers the keys of
+  whichever key set the policy names for the action.
+- **Clear tabular views (Aaron):** policy rules as a table with a way to create one, in the style of plan 34's key
+  groups table; contracts stay on the existing ContractsPage, which gains a "who may write" column.
 - A backlog card: **audit access controls for inconsistencies** (Aaron).
 
 ## Non-goals
@@ -178,10 +180,6 @@ Policy                                              [New rule]
  Onboarding   issue           issuers    #42
  Policy       any write       me         #1
  ChainAccess  roles (old)     admin: me  —
-
-Contracts                                       [New contract]
- Name         Address      Kind        Who may write
- Onboarding   0x56…ef      onboarding  issue: issuers · other: me
 ```
 
 - **Key groups**: a row opens the group's keys (the existing Chain keys card, generalised from `me` to any group:
@@ -190,9 +188,9 @@ Contracts                                       [New contract]
   **New rule**: contract (from Aliases), action (a function from its ABI, *any write*, or the chain's *read*), group
   (from Key groups); signed through "Sign with" (`setRule` via `act`). A row offers change and clear. The lock-out
   refusal shows as copy, not a raw revert.
-- **Contracts**: the chain's Aliases entries with their kind and a "who may write" summary from the policy; **New
-  contract** opens the existing Studio deploy (contracts are deployed through it today; new guarded ones take the
-  policy as their first constructor argument).
+- **Contracts**: the existing ContractsPage (no new table) gains a "who may write" summary from the policy, e.g.
+  `issue: issuers · other: me`; contracts are deployed through the existing Studio, and new guarded ones take the
+  policy as their first constructor argument.
 - The Onboarding page's "can issue" asks the policy for `(onboarding, issue)` instead of `me` membership.
 - The plan-33 walkthrough keeps working: the default rules point at `me`.
 
