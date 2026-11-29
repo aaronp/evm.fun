@@ -1,7 +1,7 @@
 import { bytesToHex, getAddress, hexToBytes, type Address, type Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount, type LocalAccount } from 'viem/accounts'
 import { aesKey, decrypt, encrypt, randomBytes } from './crypto'
-import { KeyNotFound, WrongPassphrase, type Grant, type KeyGenerator, type KeyPersistence, type KeyScope, type KeyStore, type StoredKey, type UnlockProvider } from './types'
+import { KeyNotFound, WrongPassphrase, type Unlocked, type KeyGenerator, type KeyPersistence, type KeyScope, type KeyStore, type StoredKey, type UnlockProvider } from './types'
 
 /** Keys encrypted at rest (AES-256-GCM, key from the provider's grant); decrypted signers kept until lock() or idle. */
 export class BrowserKeyStore implements KeyStore, KeyGenerator {
@@ -54,7 +54,7 @@ export class BrowserKeyStore implements KeyStore, KeyGenerator {
     return (this.salt ??= this.persistence.ensureMeta('wallet-salt', () => randomBytes(32)).catch((e) => { this.salt = undefined; throw e }))
   }
 
-  private async withKey<A>(purpose: string, fn: (key: CryptoKey, g: Grant) => Promise<A>): Promise<A> {
+  private async withKey<A>(purpose: string, fn: (key: CryptoKey, g: Unlocked) => Promise<A>): Promise<A> {
     const salt = await this.walletSalt()
     return this.provider.withUnlocked({ salt, purpose }, async (g) => fn(await aesKey(g.secret, salt), g))
   }

@@ -25,6 +25,8 @@ const norm = (s: Scope) => [s.chain, s.chainId, s.salt?.toLowerCase(), lc(s.cont
 export function localWallet(ks: KeyStore, policy: LocalPolicy, store?: Storage): Wallet {
   const memory = new Map<string, string>()
   const read = (k: string) => store ? store.getItem(k) : memory.get(k) ?? null
+  const drop = (k: string) => { if (store) store.removeItem(k); else memory.delete(k) }
+  const live = new Map<string, { revoked: boolean }>() // per grant id, shared by every grant and signer issued for it
   const write = (k: string, v: string) => store ? store.setItem(k, v) : void memory.set(k, v)
   const id = (r: GrantRequest, key: Address) => `${r.origin ?? ''}|${r.chain}|${lc(r.contract)}|${lc(key)}`
   const heldBy = async (keys: Address[]) => { const have = (await ks.list()).map(lc); return keys.filter(k => have.includes(lc(k))) }
@@ -46,16 +48,18 @@ export function localWallet(ks: KeyStore, policy: LocalPolicy, store?: Storage):
         d = { ...x, scope: scopeOf(r) }
         write(id(r, d.key), JSON.stringify(d))
       }
+      const gid = id(r, d.key)
       const { key: address, mode, policy: how, scope } = d
       const key: KeyInfo = { address }
-      let revoked = false
+      const state = live.get(gid) ?? { revoked: false }
+      live.set(gid, state)
       return {
         key, scope, mode,
-        async revoke() { revoked = true },
+        async revoke() { state.revoked = true; live.delete(gid); drop(gid) },
         signer: () => ({
           key,
           async sign(p, purpose) {
-            if (revoked) throw new WalletError('revoked')
+            if (state.revoked) throw new WalletError('revoked')
             if (!inScope(scope, mode, p)) throw new WalletError('out-of-scope')
             if (how === 'confirm' && !await policy.confirm(r, p, purpose)) throw new WalletError('denied')
             const scoped = await ks.resolve(address, purpose)

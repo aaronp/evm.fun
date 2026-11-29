@@ -1,6 +1,6 @@
 import { bytesToHex } from 'viem'
 import { pbkdf2, randomBytes } from './crypto'
-import type { Grant, KeyPersistence, UnlockProvider, UnlockRef, UnlockOptions } from './types'
+import type { Unlocked, KeyPersistence, UnlockProvider, UnlockRef, UnlockOptions } from './types'
 
 /** ask(purpose) returns the passphrase or null (cancelled → throws Error "cancelled"). Stores its PBKDF2 salt under meta "passphrase-salt". */
 export function passphraseProvider(o: {
@@ -19,7 +19,7 @@ export function passphraseProvider(o: {
     return s
   })().catch((e) => { init = undefined; throw e }))
 
-  async function withUnlocked<A>(a: UnlockOptions | ((g: Grant) => Promise<A>), b?: (g: Grant) => Promise<A>): Promise<A> {
+  async function withUnlocked<A>(a: UnlockOptions | ((g: Unlocked) => Promise<A>), b?: (g: Unlocked) => Promise<A>): Promise<A> {
     const [opts, fn] = typeof a === 'function' ? [{} as UnlockOptions, a] : [a, b!]
     const pbkdfSalt = await salt()
     const passphrase = await o.ask(opts.purpose ?? '')

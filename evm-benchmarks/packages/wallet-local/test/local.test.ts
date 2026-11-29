@@ -6,17 +6,17 @@ import { conformance } from '@mychain/signer/conformance'
 import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '../../keys/src'
 import { localWallet, type Decision, type LocalPolicy } from '../src'
 
-async function setup(mode: 'wallet' | 'session', policy: 'auto' | 'confirm' = 'auto', confirm = async () => true, store?: Storage) {
+async function setup(mode: 'wallet' | 'session', policy: 'auto' | 'confirm' = 'auto', confirm = async () => true, store?: Storage, shared?: { ks: BrowserKeyStore; held: Address }) {
   const persistence = new MemoryKeyPersistence()
-  const ks = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
-  const held = await ks.generate()
+  const ks = shared?.ks ?? new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+  const held = shared?.held ?? await ks.generate()
   let next: 'approve' | 'deny' = 'approve'
   let decides = 0
   const p: LocalPolicy = {
     async decide(_r, h): Promise<Decision> { decides++; return next === 'deny' ? 'deny' : { key: h[0]!, mode, policy } },
     confirm: async () => confirm(),
   }
-  return { held, wallet: localWallet(ks, p, store), answer: (n: 'approve' | 'deny') => { next = n }, decides: () => decides }
+  return { ks, held, wallet: localWallet(ks, p, store), answer: (n: 'approve' | 'deny') => { next = n }, decides: () => decides }
 }
 
 conformance('local', () => setup('wallet'))
@@ -29,16 +29,37 @@ const action = (r: GrantRequest): Payload => ({ kind: 'typed', typedData: {
   types: { Action: [{ name: 'data', type: 'bytes' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint64' }] }, primaryType: 'Action',
   message: { data: '0x12345678ab' as Hex, nonce: generatePrivateKey(), deadline: 99999999999 } } })
 
-test('local: a remembered grant skips decide, and survives a new wallet over the same storage', async () => {
+const mapStore = () => {
   const map = new Map<string, string>()
-  const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) } as Storage
+  return { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v), removeItem: (k: string) => void map.delete(k) } as Storage
+}
+
+test('local: a remembered grant skips decide, also in a new wallet over the same storage', async () => {
+  const store = mapStore()
   const h = await setup('wallet', 'auto', async () => true, store)
   const r = req([h.held])
   await h.wallet.grant(r)
   await h.wallet.grant(r)
   expect(h.decides()).toBe(1)
-  await h.wallet.grant({ ...r, salt: generatePrivateKey() }) // a different scope asks again
+  const h2 = await setup('wallet', 'auto', async () => true, store, h)
+  await h2.wallet.grant(r)
+  expect(h2.decides()).toBe(0)
+  await h2.wallet.grant({ ...r, salt: generatePrivateKey() }) // a different scope asks again
+  expect(h2.decides()).toBe(1)
+})
+
+test('local: revoke forgets the grant and refuses earlier signers', async () => {
+  const h = await setup('wallet', 'auto', async () => true, mapStore())
+  const r = req([h.held])
+  const g = await h.wallet.grant(r)
+  const signer = g.signer()
+  await g.revoke()
+  const e = await signer.sign(action(r), 'p').then(() => undefined, (e: unknown) => e)
+  expect((e as WalletError).code).toBe('revoked')
+  const g2 = await h.wallet.grant(r)
   expect(h.decides()).toBe(2)
+  expect(await g2.signer().sign(action(r), 'p')).toMatch(/^0x[0-9a-fA-F]{130}$/)
+  expect(((await signer.sign(action(r), 'p').then(() => undefined, (e: unknown) => e)) as WalletError).code).toBe('revoked')
 })
 
 test('local: confirm returning false rejects denied', async () => {
