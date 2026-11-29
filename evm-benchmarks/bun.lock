@@ -187,6 +187,13 @@
         "viem": "^2.58.1",
       },
     },
+    "packages/wallet-window": {
+      "name": "@mychain/wallet-window",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mychain/signer": "workspace:*",
+      },
+    },
     "packages/web": {
       "name": "@evmb/web",
       "dependencies": {
@@ -492,6 +499,8 @@
     "@mychain/signer": ["@mychain/signer@workspace:packages/signer"],
 
     "@mychain/wallet-local": ["@mychain/wallet-local@workspace:packages/wallet-local"],
+
+    "@mychain/wallet-window": ["@mychain/wallet-window@workspace:packages/wallet-window"],
 
     "@noble/ciphers": ["@noble/ciphers@1.3.0", "", {}, "sha512-2I0gnIVPtfnMw9ee9h1dJG7tp81+8Ob3OJb3Mv37rx5L40/b0i7djjCVvGOVqc9AEIQyvyu1i6ypKdFw8R8gQw=="],
 

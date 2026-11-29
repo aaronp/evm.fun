@@ -1,0 +1,110 @@
+import { expect, test } from 'bun:test'
+import { PROTOCOL, WalletError, type GrantRequest, type Wallet } from '@mychain/signer'
+import { conformance } from '@mychain/signer/conformance'
+import { memoryWallet } from '@mychain/signer/memory'
+import { memoryLinks, serveWallet, windowWallet } from '../src'
+
+const APP = 'https://app.example'
+const WALLET = 'https://wallet.example'
+const EVIL = 'https://evil.example'
+const tick = (ms = 30) => new Promise(r => setTimeout(r, ms))
+
+conformance('window', async () => {
+  const h = memoryWallet()
+  const { client, wallet } = memoryLinks(APP, WALLET)
+  const stop = serveWallet(h.wallet, wallet)
+  return { ...h, wallet: windowWallet(async () => client), close: async () => { stop(); client.close() } }
+})
+
+const grantRequest = (keys: GrantRequest['keys']) =>
+  ({ chain: 'c', chainId: 1, contract: '0x0000000000000000000000000000000000000001', purpose: 'p', keys }) as GrantRequest
+
+/** Messages arriving at the client end, ready included. */
+function received(l: ReturnType<typeof memoryLinks>['client']) {
+  const got: unknown[] = []
+  l.onMessage(m => got.push(m))
+  return got
+}
+
+test('a request from an origin outside origins gets no reply and never reaches the wallet', async () => {
+  const links = memoryLinks(APP, WALLET)
+  let asked = 0
+  serveWallet({ keys: async () => { asked++; return [] }, grant: async () => { throw new Error() } }, links.wallet, { origins: [APP] })
+  const got = received(links.client)
+  links.forge('wallet', { v: PROTOCOL, id: 'x', op: 'keys' }, EVIL)
+  await tick()
+  expect(asked).toBe(0)
+  expect(got.filter(m => (m as { id?: string }).id === 'x')).toEqual([])
+  links.forge('wallet', { v: PROTOCOL, id: 'y', op: 'keys' }, APP)
+  await tick()
+  expect(asked).toBe(1)
+})
+
+test('the client ignores a reply from another origin', async () => {
+  const links = memoryLinks(APP, WALLET)
+  links.wallet.onMessage(async (m) => {
+    const id = (m as { id: string }).id
+    links.forge('client', { v: PROTOCOL, id, ok: true, result: [{ address: '0xbad' }] }, EVIL)
+    await tick()
+    links.wallet.post({ v: PROTOCOL, id, ok: true, result: [{ address: '0xgood' }] })
+  })
+  expect(await windowWallet(async () => links.client).keys()).toEqual([{ address: '0xgood' as never }])
+})
+
+test('closing the link mid-grant rejects unavailable within a second', async () => {
+  const links = memoryLinks(APP, WALLET)
+  serveWallet({ keys: async () => [], grant: () => new Promise(() => {}) }, links.wallet)
+  const p = windowWallet(async () => links.client).grant(grantRequest([]))
+  await tick()
+  const t = Date.now()
+  links.wallet.close()
+  const e = await p.catch(e => e)
+  expect(Date.now() - t).toBeLessThan(1000)
+  expect(e).toBeInstanceOf(WalletError)
+  expect((e as WalletError).code).toBe('unavailable')
+})
+
+test('the wallet sees the client origin, not one the request claims', async () => {
+  const h = memoryWallet()
+  const seen: (string | undefined)[] = []
+  const spy: Wallet = { keys: h.wallet.keys, grant: r => { seen.push(r.origin); return h.wallet.grant(r) } }
+  const links = memoryLinks(APP, WALLET)
+  serveWallet(spy, links.wallet)
+  const w = windowWallet(async () => links.client)
+  await w.grant(grantRequest([h.held]))
+  await w.grant({ ...grantRequest([h.held]), origin: EVIL })
+  expect(seen).toEqual([APP, APP])
+
+  // A raw message carrying origin fails to parse: no reply, the wallet is not asked.
+  const got = received(links.client)
+  links.client.post({ v: PROTOCOL, id: 'claim', op: 'grant', request: { ...grantRequest([h.held]), origin: EVIL } })
+  await tick()
+  expect(seen).toEqual([APP, APP])
+  expect(got).toEqual([])
+})
+
+test('a non-WalletError from the wallet reaches the client as unavailable', async () => {
+  const links = memoryLinks(APP, WALLET)
+  serveWallet({ keys: async () => { throw new Error('secret detail') }, grant: async () => { throw new WalletError('denied') } }, links.wallet)
+  const w = windowWallet(async () => links.client)
+  expect(await w.keys().catch(e => e.code)).toBe('unavailable')
+  expect(await w.grant(grantRequest([])).catch(e => e.code)).toBe('denied')
+})
+
+test('windowWallet opens on first call, reuses while open, reopens once closed', async () => {
+  let opened = 0
+  let current: ReturnType<typeof memoryLinks>
+  const w = windowWallet(async () => {
+    opened++
+    current = memoryLinks(APP, WALLET)
+    serveWallet(memoryWallet().wallet, current.wallet)
+    return current.client
+  })
+  expect(opened).toBe(0)
+  await Promise.all([w.keys(), w.keys()])
+  await w.keys()
+  expect(opened).toBe(1)
+  current!.client.close()
+  await w.keys()
+  expect(opened).toBe(2)
+})

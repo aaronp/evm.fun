@@ -1,0 +1,17 @@
+{
+  "name": "@mychain/wallet-window",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "A Wallet over postMessage to another origin's window, and the serving end on the wallet's page.",
+  "scripts": {
+    "test": "bun test test/window.test.ts",
+    "build": "bun build ./src/index.ts --outdir dist --target browser --packages external"
+  },
+  "dependencies": {
+    "@mychain/signer": "workspace:*"
+  },
+  "exports": {
+    ".": { "bun": "./src/index.ts", "default": "./dist/index.js" }
+  },
+  "files": ["dist", "src"]
+}

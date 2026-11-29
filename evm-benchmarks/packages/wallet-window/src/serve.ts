@@ -1,0 +1,41 @@
+// The wallet page's end: answers protocol requests on a Link with a Wallet.
+import { PROTOCOL, WalletError, parseRequest, type Grant, type GrantResult, type Request, type Wallet } from '@mychain/signer'
+import { randomId, type Link } from './links'
+
+/** Answers requests until the returned function is called. The grant's origin is the event's, never the message's. */
+export function serveWallet(wallet: Wallet, link: Link, o: { origins?: string[] } = {}): () => void {
+  const grants = new Map<string, { grant: Grant; origin: string }>()
+  const held = (id: string, origin: string) => {
+    const g = grants.get(id)
+    if (!g || g.origin !== origin) throw new WalletError('revoked')
+    return g.grant
+  }
+
+  async function answer(r: Request, origin: string): Promise<unknown> {
+    switch (r.op) {
+      case 'keys': return wallet.keys()
+      case 'grant': {
+        const grant = await wallet.grant({ ...r.request, origin })
+        const id = randomId()
+        grants.set(id, { grant, origin })
+        return { grant: id, key: grant.key, scope: grant.scope, mode: grant.mode } satisfies GrantResult
+      }
+      case 'sign': return held(r.grant, origin).signer().sign(r.payload, r.purpose)
+      case 'revoke': await held(r.grant, origin).revoke(); grants.delete(r.grant); return null
+    }
+  }
+
+  const off = link.onMessage(async (m, origin) => {
+    if (o.origins && !o.origins.includes(origin)) return
+    const r = parseRequest(m)
+    if (!r) return
+    try {
+      link.post({ v: PROTOCOL, id: r.id, ok: true, result: await answer(r, origin) })
+    } catch (e) {
+      const known = e instanceof WalletError
+      link.post({ v: PROTOCOL, id: r.id, ok: false, code: known ? e.code : 'unavailable', message: known ? e.message : 'the wallet failed' })
+    }
+  })
+  link.post({ v: PROTOCOL, op: 'ready' })
+  return off
+}
