@@ -1010,6 +1010,17 @@ Show the decoded call in signing prompts so users do not blind-sign (R95).
 A standalone page under `examples/` with `createWallets()` registering `built-in` and `remote`, a KeyGroup with keys in both, and a contract policy needing one. After t-174.
 ```
 
+### Audit access controls for inconsistencies
+- id: t-186
+- parent: t-151
+- tags: identity, access, size-M
+- history:
+  - Backlog @ 2026-11-29T22:00:00Z by Claude
+
+```md
+Audit the access controls for inconsistencies (found in plan 34, see the entities section of `docs/architecture.md`): ChainAccess's own `IKeyGroup` beside `IAllows`; AllowList and KeyGroup are both self-governing key lists; the app's off-chain contact "groups" are not key groups. Settle one key-set model before or with t-174.
+```
+
 ## Next
 
 ### Documentation
@@ -1272,6 +1283,7 @@ See t-152 (ADR-0025): no deployer list; the deploy role is checked on the submit
 - history:
   - Backlog @ 2026-11-29T18:00:00Z by Claude
   - Next @ 2026-11-29T21:00:00Z by Claude (the chain policy is next, roadmap step 1)
+  - Next @ 2026-11-29T22:00:00Z by Claude (after plan 34 (key groups across wallets); plan 35 to revise)
 
 ```md
 The chain policy: replace `ROOT_ADMIN` and Onboarding's code rules (roadmap step 2). Backlog 8 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
@@ -1566,6 +1578,23 @@ The app finds wallets by opaque id (`createWallets`: `register`, `get`, `list`) 
 - [x] Signer registry, contracts, workspace, app and walkthrough built and tested
 - [x] ADR-0031, READMEs, architecture, risk R99 and the 13 backlog cards written
 - [ ] Checked in a browser (Aaron): run the walkthrough end to end on a fresh deploy with the simple wallet on 5181
+```
+
+### Plan 34: key groups across wallets
+- id: t-185
+- parent: t-151
+- tags: identity, wallets, app, size-L
+- history:
+  - Doing @ 2026-11-29T22:00:00Z by Claude
+
+```md
+Key groups hold keys from different wallets. Workspace: `keyGroups`, `createKeyGroup`, `removeKeyGroup` (unlists; `me` can't be removed), and `addKey`/`removeKey` take a `group`, signed by that group's own members; writer and deployer roles stay with `me`. App: a Wallets card (Wallet, Id, Keys on this chain, Show keys), a Key groups table (Name, Address, Keys, Wallets mix such as `This browser ×1 · Simple wallet ×2`, New key group) and a group's keys in the Chain keys card with a Wallet column and Remove group. A walkthrough, "Key groups across wallets" (`key-groups-across-wallets`), opens from the profile menu's Walkthroughs item. Known limits: progress lives only in the page; jumping to the Key groups card may not scroll on the first visit; run the simple wallet with `make wallet` (5181). ADR-0032. Design: `docs/superpowers/specs/2026-11-29-key-groups-across-wallets-design.md`.
+```
+
+```dod
+- [x] Workspace, app and walkthrough built and tested
+- [x] ADR-0032, READMEs and the access audit card (t-186) written
+- [ ] Checked in a browser (Aaron): run the Key groups across wallets walkthrough end to end with the simple wallet on 5181 (make wallet)
 ```
 
 ## Done

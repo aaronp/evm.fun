@@ -1771,3 +1771,51 @@ wallets-by-id. Claude's calls: a registry instance per app; one built-in wallet 
 - Thirteen follow-ups are on the board as t-167 to t-179.
 - Risk R99.
 - approver: Aaron
+
+---
+id: ADR-0032
+title: "Key groups across wallets"
+status: accepted
+date: 2026-11-29
+tags: architecture, identity, wallets, key-groups
+decision: key-groups-as-aliases
+---
+
+## Goal
+Show that a key group holds public keys from different wallets, and that key groups can be created, read, updated and removed, before the chain policy (plan 35) builds on them.
+
+## Hypothesis
+If key groups are Aliases entries of kind `key-group` and the key methods take a group, the existing KeyGroup contract, Aliases and the Chain keys card cover create, read, update and delete without a new contract.
+
+## People
+- Aaron, who wants key groups tracking their wallet ids as the primary thing
+- The chain policy (plan 35), which points rules at key sets
+
+## Criteria
+- no contract changes; reuse KeyGroup, Aliases, `install()` and the Chain keys card
+- no branching on wallet ids in app or workspace logic, except walkthrough checks
+- every walkthrough step passes only when chain state says so
+
+## Solution: Aliases entries of kind key-group, signed by their own members
+- Workspace: `keyGroups(id)` lists Aliases entries whose recipe id is `key-group`, `me` first; `createKeyGroup(id, name, {raw, name, wallet})`; `removeKeyGroup(id, name)` unlists it (`me can't be removed`, `no such key group`; a contract can't be destroyed).
+- `addKey` and `removeKey` take an optional `group`. A KeyGroup governs itself, so a group's changes are signed by its own members, narrowed to the chosen wallet as in plan 33. Writer and deployer roles are only for `me`.
+- App: a Wallets card, a Key groups table (with the wallet mix per group) and New key group; a row opens the group's keys in the Chain keys card with a Wallet column and Remove group.
+- Walkthrough "Key groups across wallets" (`key-groups-across-wallets`), four steps on plan 33's engine.
+- The entity diagram in `docs/architecture.md` is the source of truth for how access resolves to keys and wallets.
+
+Pros:
+- No contract change; the same code serves `me` and any group
+- Key groups from different wallets are shown and checked on the chain
+
+Cons:
+- Until the policy, a group governs itself, so any member can change it
+- Walkthrough progress lives only in the page
+- Overlapping key-set models remain (audit card t-186)
+
+## Decision
+key-groups-as-aliases. Claude's calls: signers read from the group's own rule rather than assumed to be `me`; unlisting rather than destroying on delete; roles stay with `me`.
+
+## Consequences
+- Builds on ADR-0031 (wallets by id) and ADR-0030; plan 35 (the chain policy, t-174) revises who may change a group.
+- Card t-185; audit of access controls t-186.
+- approver: Aaron
