@@ -1,0 +1,11 @@
+# @mychain/signer
+
+The signing seam: an app asks a `Wallet` for a `Grant` scoped to a chain, contract and purpose; the wallet picks
+the key; the grant gives a `Signer` that signs EIP-712 typed data (65-byte signatures) only within its scope.
+
+- `@mychain/signer`: the types, `WalletError`, `inScope(scope, mode, payload)`, and the `mychain-wallet/1` protocol
+  (`parseRequest`, `parseReply`).
+- `@mychain/signer/conformance`: `conformance(name, setup)` registers the `bun:test` cases every wallet must pass.
+- `@mychain/signer/memory`: `memoryWallet()`, one random key in memory, for tests.
+
+Depends only on `viem` (peer). `bun run build` writes `dist/`; tests run one file at a time (`bun run test`).
