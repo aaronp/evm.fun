@@ -52,7 +52,7 @@ describe('shared chains', () => {
     const g = globalThis as { location?: unknown }
     const opened: string[] = []
     const workspace = { chains: () => [], onChange: () => noop, openShared: async (id: string) => { opened.push(id); throw new Error('unused') } }
-    const state = { workerUrl: 'http://127.0.0.1:8799', held: [], issuer: false, workspace, setNotice: noop } as unknown as AppState
+    const state = { workerUrl: 'http://127.0.0.1:8799', held: [], issuer: false, workspace, wallets: { list: () => [] }, setNotice: noop } as unknown as AppState
     g.location = { search: '?chain=ABC', href: 'http://localhost:5174/?chain=ABC' }
     try {
       const h = html(<Ctx.Provider value={state}><App /></Ctx.Provider>)

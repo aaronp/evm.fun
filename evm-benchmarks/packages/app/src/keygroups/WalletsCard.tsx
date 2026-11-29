@@ -7,9 +7,9 @@ import { Table } from './Table'
 
 /**
  * The registered wallets (`rows`: from `walletRows`) with how many of this chain's keys each holds (`Reading…` until the groups are read); Show keys lists the
- * keys a wallet itself holds, read by `onKeys` (which primes a popup wallet, so it's called in the click).
+ * keys a wallet itself holds, read by `onKeys` (which primes a popup wallet, so it's called in the click); Open in Wallets (`onOpen`) goes to its page.
  */
-export function WalletsCard(p: { rows: { id: string; label: string; onChain?: number }[]; onKeys(id: string): Promise<KeyInfo[]> }) {
+export function WalletsCard(p: { rows: { id: string; label: string; onChain?: number }[]; onKeys(id: string): Promise<KeyInfo[]>; onOpen?(id: string): void }) {
   const [shown, setShown] = useState<{ id: string; keys?: KeyInfo[]; error?: string }>()
   const show = (id: string) => {
     setShown({ id })
@@ -27,7 +27,10 @@ export function WalletsCard(p: { rows: { id: string; label: string; onChain?: nu
         { title: 'Wallet', cell: (r) => <span style={{ fontWeight: 600 }}>{r.label}</span> },
         { title: 'Id', cell: (r) => <span style={{ fontFamily: FONT.mono, fontSize: 13 }}>{r.id}</span> },
         { title: 'Keys on this chain', cell: (r) => r.onChain ?? 'Reading…' },
-        { title: '', cell: (r) => <button type="button" onClick={() => show(r.id)} aria-label={`Show keys in ${r.label}`} className="hov" style={small(true)}>Show keys</button> },
+        { title: '', cell: (r) => <span style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" onClick={() => show(r.id)} aria-label={`Show keys in ${r.label}`} className="hov" style={small(true)}>Show keys</button>
+          {p.onOpen && <button type="button" onClick={() => p.onOpen!(r.id)} aria-label={`Open ${r.label} in Wallets`} className="hov" style={small(true)}>Open in Wallets</button>}
+        </span> },
       ]} />
       {shown && <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <span style={{ fontSize: 14, fontWeight: 600 }}>Keys in {label}</span>

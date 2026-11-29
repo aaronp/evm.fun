@@ -7,6 +7,7 @@ const HEADINGS: Record<Section, { title: string; icon: string }> = {
   contacts: { title: 'Contacts', icon: ICONS.contacts },
   chains: { title: 'Chains', icon: ICONS.chains },
   contracts: { title: 'Contracts', icon: ICONS.contracts },
+  wallets: { title: 'Wallets', icon: ICONS.wallets },
 }
 
 /** The prototype's APP BAR: nav toggle + brand, the section heading (or `heading`, e.g. the chain picker), Search contacts (in Contacts), the profile menu. */

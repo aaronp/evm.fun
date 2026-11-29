@@ -31,12 +31,14 @@ export type AppState = {
   wallets: Wallets
   /** call synchronously in the click, before any await, with the wallet about to sign (none: the default): a popup wallet opens then */
   prime(id?: string): void
+  /** whether wallet `id` opens in a popup: its keys are read after a Connect (primed in the click) */
+  connects(id: string): boolean
+  /** This browser's Import screen, open: answer with the pasted key, or null when closed */
+  importAsk?: { answer(k: Hex | null): void }
   /** what the copy-and-paste wallet is waiting on */
   walletAsk?: WalletAsk
   notice?: Notice
   setNotice(n: Notice | undefined): void
-  generate(): Promise<void>
-  importKey(k: Hex): Promise<void>
   choose(a: Address): void
   lock(): void
   submitPassphrase(p: string): void
@@ -75,6 +77,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<Notice>()
   const answer = useRef<(p: string | null) => void>(undefined)
   const [walletAsk, setWalletAsk] = useState<WalletAsk>()
+  const [importAsk, setImportAsk] = useState<AppState['importAsk']>()
+  const meNow = useRef(me)
+  meNow.current = me
 
   const core = useMemo(() => {
     const persistence = new IndexedDbKeyPersistence()
@@ -125,18 +130,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     return { store, keys, unlocked, manual, storage: new IndexedDbWorkspaceStorage() }
   }, [])
-  // the wallets for `me` (the Workspace, reopened per `me`, caches grants per wallet)
-  const { wallets, prime } = useMemo(() => appWallets({ keys: core.keys, me, manual: core.manual, simpleUrl: SIMPLE_WALLET_URL }), [me])
-
   const take = () => { const a = answer.current; answer.current = undefined; return a }
   const warn = (e: unknown) => { if (!cancelled(e)) setNotice({ text: text(e), kind: 'warn' }) }
   const use = (a: Address) => { remember(a); setMe(a) }
-  const add = async (make: () => Promise<Address>) => {
-    const a = await core.unlocked(make)
-    setHeld(await core.store.list())
-    use(a)
-  }
-  const generate = () => add(() => core.store.generate())
+  // a new key in this browser becomes "You"
+  const added = (a: Address) => core.store.list().then((list) => { setHeld(list); use(a) }, warn)
+  // the wallets, built once (so a connected popup wallet survives a switch of `me`); this browser reads `me` at each grant
+  // (the Workspace, reopened per `me`, caches grants per wallet)
+  const { wallets, prime, connects } = useMemo(() => appWallets({
+    keys: core.keys, me: () => meNow.current, manual: core.manual, simpleUrl: SIMPLE_WALLET_URL, onAdded: (a) => void added(a),
+    local: {
+      generate: () => core.unlocked(() => core.store.generate()),
+      importKey: (k) => core.unlocked(() => core.store.importKey(k)),
+      // this browser's own Import screen (App renders it)
+      importUi: () => new Promise<Hex | null>((res) => setImportAsk({ answer: (k) => { setImportAsk(undefined); res(k) } })),
+    },
+  }), [])
 
   // First run (no keys yet): generate one; else the last chosen key, or the first held.
   useEffect(() => {
@@ -145,7 +154,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const saved = remembered()?.toLowerCase()
       const pick = list.find((a) => a.toLowerCase() === saved) ?? list[0]
       if (pick) return setMe(pick)
-      await generate()
+      await added(await core.unlocked(() => core.store.generate()))
     }).catch(warn)
   }, [])
 
@@ -170,9 +179,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppState = {
     workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
-    wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), walletAsk,
-    generate: () => generate().catch(warn),
-    importKey: (k) => add(() => core.store.importKey(k)),
+    wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, walletAsk, importAsk,
     choose: use,
     lock: () => core.store.lock(),
     submitPassphrase: (p) => { setPrompt((x) => x && { ...x, busy: true, error: '' }); take()?.(p) },

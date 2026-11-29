@@ -15,7 +15,7 @@ const root: ChainRecord = { id: 'root', name: 'Root', desc: '', createdAt: 0, st
 const local: ChainRecord = { id: '0e7a1f52-3c1d-4f7e-9a0b-6f2d8c4b1a90', name: 'Household ledger', desc: '', createdAt: 1, status: 'local' }
 const onboarding: ContractView = { name: 'onboarding', address: '0xAbCdEf0000000000000000000000000000001234', recipe: 'onboarding', params: '', access: me }
 const ledger: ContractView = { name: 'ledger', address: '0x9999000000000000000000000000000000005678', recipe: 'kv@1', params: '{"owner":"me"}', access: me }
-const profile = { open: false, me, keys: [me], onToggle: noop, onChoose: noop, onGenerate: noop, onImport: noop, onLock: noop }
+const profile = { open: false, me, keys: [me], onToggle: noop, onChoose: noop, onLock: noop }
 const shell = (o: { section?: 'chains' | 'contracts'; contractCount?: number }) => html(
   <Shell navOpen onToggleNav={noop} section={o.section ?? 'chains'} onSection={noop} chainCount={2} contractCount={o.contractCount} profile={profile} workerUrl="http://127.0.0.1:8799" />,
 )
@@ -35,7 +35,7 @@ describe('contracts', () => {
   test('nav shows Contracts under Chains with the selected chain\'s count, and no Onboarding item', () => {
     const h = shell({ section: 'contracts', contractCount: 3 })
     const labels = [...h.matchAll(/<nav[\s\S]*?<\/nav>/g)][0]![0]
-    expect([...labels.matchAll(/aria-label="([^"]*)" title/g)].map((m) => m[1])).toEqual(['Contacts', 'Chains', 'Contracts'])
+    expect([...labels.matchAll(/aria-label="([^"]*)" title/g)].map((m) => m[1])).toEqual(['Contacts', 'Chains', 'Contracts', 'Wallets'])
     expect(labels).toMatch(/aria-current="page"[^>]*aria-label="Contracts"[\s\S]*>3<\/span><\/button>/)
     expect(h).not.toContain('Onboarding')
     // not loaded yet: no number

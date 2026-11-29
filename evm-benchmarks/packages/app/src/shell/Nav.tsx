@@ -1,13 +1,14 @@
 import { C, ICONS, R } from '../theme'
 
-export type Section = 'contacts' | 'chains' | 'contracts'
+export type Section = 'contacts' | 'chains' | 'contracts' | 'wallets'
 
-/** The prototype's NAV: Contacts (contacts + groups), Chains › Contracts (the selected chain's count, once read). */
-export function Nav(p: { open: boolean; section: Section; contactCount?: number; chainCount: number; contractCount?: number; onPick(s: Section): void }) {
+/** The prototype's NAV: Contacts (contacts + groups), Chains › Contracts (the selected chain's count, once read), Wallets (the registered wallets). */
+export function Nav(p: { open: boolean; section: Section; contactCount?: number; chainCount: number; contractCount?: number; walletCount?: number; onPick(s: Section): void }) {
   const items: { key: Section; label: string; icon: string; count?: number }[] = [
     { key: 'contacts', label: 'Contacts', icon: ICONS.contacts, count: p.contactCount },
     { key: 'chains', label: 'Chains', icon: ICONS.chains, count: p.chainCount },
     { key: 'contracts', label: 'Contracts', icon: ICONS.contracts, count: p.contractCount },
+    { key: 'wallets', label: 'Wallets', icon: ICONS.wallets, count: p.walletCount },
   ]
   return (
     <nav aria-label="Primary" style={{ flex: 'none', width: p.open ? 240 : 72, display: 'flex', flexDirection: 'column', gap: 4, padding: 12, background: '#FFFFFF', borderRight: `1px solid ${C.border}`, overflowY: 'auto' }}>

@@ -34,8 +34,8 @@ export const rootMovesToAWallet: Walkthrough = {
   summary: 'Root’s admin key adds this browser’s key and the simple wallet’s, the simple wallet issues a deploy code and removes the admin key, and the code creates a chain.',
   steps: [
     {
-      id: 'import-root', title: 'Import the ROOT key', go: 'you',
-      text: 'Import root’s admin key (ROOT_ADMIN_KEY in .env.local) with the profile menu’s Import key…. The app then uses it. If Root isn’t in your chains, open it: Open a chain → root.',
+      id: 'import-root', title: 'Import the ROOT key', go: 'wallets',
+      text: 'Import root’s admin key (ROOT_ADMIN_KEY in .env.local): Wallets → This browser → Import…. The app then uses it. If Root isn’t in your chains, open it: Open a chain → root.',
       check: reading(async ({ ws, wallets, state }) => {
         const mine = await held(wallets)
         const k = (await rootKeys(ws)).find((k) => mine.some((a) => same(a, k.key)))

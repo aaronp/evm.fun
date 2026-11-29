@@ -1,7 +1,7 @@
 // The wallets that sign identity actions, by id: this browser (the app's own key store), copy and paste, and the simple wallet (in a popup).
 import type { Address, Hex } from 'viem'
 import { createWallets, inScope, WalletError, type GrantRequest, type KeyInfo, type Payload, type Wallet, type Wallets } from '@mychain/signer'
-import { localWallet, type KeyVault, type LocalPolicy } from '@mychain/wallet-local'
+import { localWallet, type KeyVault, type LocalKeys, type LocalPolicy } from '@mychain/wallet-local'
 import { popupLink, windowWallet } from '@mychain/wallet-window'
 
 const same = (a: string, b?: string) => !!b && a.toLowerCase() === b.toLowerCase()
@@ -9,14 +9,20 @@ const same = (a: string, b?: string) => !!b && a.toLowerCase() === b.toLowerCase
 export const THIS_BROWSER = 'this-browser'
 
 /**
- * The app's key store as a wallet: each grant takes the first key of the request it holds (`me` first), signing in
- * wallet mode without asking (the key store asks for the passphrase). `confirm` is never asked under that policy.
+ * The app's key store as a wallet: each grant takes the first key of the request it holds (`me()`, read at the grant,
+ * first), signing in wallet mode without asking (the key store asks for the passphrase). `confirm` is never asked under
+ * that policy. `local`: its Generate and Import (Import's screen is `local.importUi`); each new key is told to `onAdded`.
  */
-export function browserWallet(keys: KeyVault, confirm: LocalPolicy['confirm'] = async () => false, me?: Address): Wallet {
-  return localWallet(keys, {
-    decide: async (_r, held) => ({ key: held.find((k) => same(k, me)) ?? held[0]!, mode: 'wallet', policy: 'auto' }),
+export function browserWallet(keys: KeyVault, confirm: LocalPolicy['confirm'] = async () => false, me: () => Address | undefined = () => undefined,
+  local: LocalKeys = {}, onAdded?: (a: Address) => void): Wallet {
+  const tell = (a: Address) => { onAdded?.(a); return a }
+  const { generate, importKey, importUi } = local
+  const w = localWallet(keys, {
+    decide: async (_r, held) => ({ key: held.find((k) => same(k, me())) ?? held[0]!, mode: 'wallet', policy: 'auto' }),
     confirm,
-  })
+  }, undefined, { importUi, generate: generate && (async () => tell(await generate())), importKey: importKey && (async (k) => tell(await importKey(k))) })
+  // built once: a grant remembered for another key mustn't outlast a switch of `me`, so a request listing `me` asks for it alone
+  return { ...w, grant: (r) => { const m = r.keys.filter((k) => same(k, me())); return w.grant(m.length ? { ...r, keys: m } : r) } }
 }
 
 export type ManualUi = {
@@ -58,16 +64,19 @@ export function manualWallet(ui: ManualUi): Wallet {
 }
 
 /**
- * The app's wallets by id: this browser, copy and paste, and the simple wallet (a popup at `simpleUrl`).
- * `prime(id)`, called synchronously in a click before any await, opens that wallet's popup when it has one.
+ * The app's wallets by id: this browser (with `local`'s Generate and Import, each new key told to `onAdded`), copy and
+ * paste, and the simple wallet (a popup at `simpleUrl`, offering Generate and Import). Built once: `me` is read at each grant.
+ * `prime(id)`, called synchronously in a click before any await, opens that wallet's popup when it has one; `connects(id)`:
+ * it has one (its keys are read after a Connect, primed in the click).
  */
-export function appWallets(d: { keys: KeyVault; me?: Address; manual: ManualUi; simpleUrl: string }): { wallets: Wallets; prime(id: string): void } {
+export function appWallets(d: { keys: KeyVault; me(): Address | undefined; manual: ManualUi; simpleUrl: string; local?: LocalKeys; onAdded?(a: Address): void }):
+  { wallets: Wallets; prime(id: string): void; connects(id: string): boolean } {
   const wallets = createWallets()
   const primes = new Map<string, () => void>()
-  wallets.register(THIS_BROWSER, browserWallet(d.keys, undefined, d.me), 'This browser')
+  wallets.register(THIS_BROWSER, browserWallet(d.keys, undefined, d.me, d.local, d.onAdded), 'This browser')
   wallets.register('manual', manualWallet(d.manual), 'Copy and paste')
   const open = popupLink(d.simpleUrl)
-  wallets.register('simple-wallet', windowWallet(open), 'Simple wallet')
+  wallets.register('simple-wallet', windowWallet(open, { generator: ['secp256k1'], store: true }), 'Simple wallet')
   primes.set('simple-wallet', open.prime)
-  return { wallets, prime: (id) => primes.get(id)?.() }
+  return { wallets, prime: (id) => primes.get(id)?.(), connects: (id) => primes.has(id) }
 }

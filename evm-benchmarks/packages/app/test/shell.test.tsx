@@ -10,7 +10,7 @@ const me = '0x1234567890abcdef1234567890abcdef12345678' as const
 const other = '0xaBcDef0000000000000000000000000000009999' as const
 const noop = () => {}
 const profile = (o: Partial<ProfileProps> = {}): ProfileProps =>
-  ({ open: false, me, keys: [me], onToggle: noop, onChoose: noop, onGenerate: noop, onImport: noop, onLock: noop, ...o })
+  ({ open: false, me, keys: [me], onToggle: noop, onChoose: noop, onLock: noop, ...o })
 const shell = () => html(
   <Shell navOpen onToggleNav={noop} section="chains" onSection={noop} chainCount={2} profile={profile()} workerUrl="http://127.0.0.1:8799" />,
 )
@@ -21,16 +21,17 @@ describe('shell', () => {
     expect(h).toContain('Chain workspace')
     expect(h).toContain('aria-label="Primary"')
     expect(h).toContain('aria-label="Chains"')
+    expect(h).toContain('aria-label="Wallets"')
     expect(h).toContain('aria-label="Profile menu"')
     expect(h).toContain(me) // footer
     expect(h).not.toContain('Onboarding') // a contract on root, not a nav item
   })
 
-  test('profile menu lists Generate key, Import key…, Lock', () => {
+  test('profile menu lists the other keys to use and Lock; keys are generated and imported in Wallets', () => {
     expect(html(<ProfileMenu {...profile()} />)).not.toContain('role="menu"')
     const h = html(<ProfileMenu {...profile({ open: true, keys: [me, other] })} />)
     const items = [...h.matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map((m) => m[1])
-    expect(items).toEqual(['Use 0xaBcD…9999', 'Generate key', 'Import key…', 'Lock'])
+    expect(items).toEqual(['Use 0xaBcD…9999', 'Lock'])
     expect(h).toContain('0x1234…5678')
   })
 

@@ -59,13 +59,13 @@ describe('contacts', () => {
   test('nav: Contacts first with its count', () => {
     const h = html(<Nav open section="contacts" chainCount={2} contactCount={5} onPick={noop} />)
     const labels = [...h.matchAll(/aria-label="([^"]+)" title/g)].map((m) => m[1])
-    expect(labels).toEqual(['Contacts', 'Chains', 'Contracts'])
+    expect(labels).toEqual(['Contacts', 'Chains', 'Contracts', 'Wallets'])
     expect(h).toMatch(/Contacts<\/span><span[^>]*>5</)
     expect(h).toMatch(/aria-current="page" aria-label="Contacts"/)
   })
 
   test('app bar: Search contacts only in the contacts section', () => {
-    const profile = { open: false, keys: [], onToggle: noop, onChoose: noop, onGenerate: noop, onImport: noop, onLock: noop }
+    const profile = { open: false, keys: [], onToggle: noop, onChoose: noop, onLock: noop }
     const bar = (section: 'contacts' | 'chains') => html(<AppBar navOpen onToggleNav={noop} section={section} profile={profile} query="jo" onQuery={noop} />)
     expect(bar('contacts')).toContain('placeholder="Search contacts"')
     expect(bar('contacts')).toContain('value="jo"')

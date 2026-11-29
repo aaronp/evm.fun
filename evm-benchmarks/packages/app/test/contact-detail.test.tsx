@@ -21,7 +21,7 @@ const ana = contact({ id: 'p2', name: 'Ana Ruiz', source: 'url', url: 'https://k
 const groups: Group[] = [{ id: 'g1', name: 'Finance', color: '#6941C6', members: ['p1', 'p2'] }, { id: 'g2', name: 'Ops', color: '#B54708', members: [] }]
 const contacts = [me, jordan, ana]
 const props = { contacts, groups, held: [] as `0x${string}`[], access: [], onSave: done, onSaveGroup: done, onDelete: done, onFetch: done, onOpenChain: noop, onNotice: noop }
-const detail = (c: Contact, o: Partial<typeof props> & { onGenerate?(): void; onImport?(): void } = {}) => html(<ContactDetail contact={c} {...props} {...o} />)
+const detail = (c: Contact, o: Partial<typeof props> & { onManageKeys?(): void } = {}) => html(<ContactDetail contact={c} {...props} {...o} />)
 
 describe('contact detail', () => {
   test('a person with two keys: labels, shortened keys, Added, source segment, groups, summary', () => {
@@ -31,7 +31,7 @@ describe('contact detail', () => {
     expect(h).toContain('2 keys · 1 group · access to 0 chains')
     expect(h).toMatch(/role="radio" aria-checked="true"[^>]*>Listed here/)
     expect(h).not.toContain('Refresh')
-    expect(h).not.toContain('Generate key')
+    expect(h).not.toContain('Manage keys in Wallets')
   })
 
   test('a url contact: URL field, Refresh, From URL rows, no add-key form', () => {
@@ -64,7 +64,7 @@ describe('contact detail', () => {
 
   test('You: held rows first, marked held, editable label, no remove; no Delete; key actions', () => {
     const h = detail(me, { held: [H] })
-    for (const t of ['You (your own keys)', 'held', 'value="This browser"', 'Generate key', 'Import key…', 'Copy my keys', 'Remove key Laptop', '2 keys · 0 groups · access to 0 chains'])
+    for (const t of ['You (your own keys)', 'held', 'value="This browser"', 'Manage keys in Wallets → This browser', 'Copy my keys', 'Remove key Laptop', '2 keys · 0 groups · access to 0 chains'])
       expect(h).toContain(t)
     expect(h.indexOf('0x3333…3333')).toBeLessThan(h.indexOf('0x1111…1111'))
     expect(h).not.toContain('Remove key This browser')

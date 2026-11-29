@@ -4,7 +4,9 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { WalletError, type GrantRequest } from '@mychain/signer'
 import { conformance } from '@mychain/signer/conformance'
 import { cancelled, text } from '../src/state'
+import type { KeyGroupView, KeyView } from '@evmb/workspace'
 import { appWallets, browserWallet, manualWallet } from '../src/wallets/wallets'
+import { keyRows, walletError } from '../src/wallets/view'
 
 /** A key store holding `accounts`, signing without a passphrase. */
 const store = (...accounts: ReturnType<typeof privateKeyToAccount>[]) => ({
@@ -21,7 +23,7 @@ const request = (keys: Address[]): GrantRequest =>
 describe('this browser', () => {
   test('picks the first held key of the request, this browser’s own (me) first; none held: not-found', async () => {
     const a = privateKeyToAccount(generatePrivateKey()), me = privateKeyToAccount(generatePrivateKey())
-    const w = browserWallet(store(a, me), undefined, me.address)
+    const w = browserWallet(store(a, me), undefined, () => me.address)
     expect((await w.grant(request([a.address, me.address]))).key.address).toBe(me.address)
     expect((await w.grant(request([a.address]))).key.address).toBe(a.address)
     const g = await browserWallet(store(a, me)).grant(request([me.address, a.address]))
@@ -31,12 +33,35 @@ describe('this browser', () => {
     expect(e).toBeInstanceOf(WalletError)
     expect(e.code).toBe('not-found')
   })
+
+  test('reads `me` at each grant: built once, a switch of "You" signs with the new key', async () => {
+    const a = privateKeyToAccount(generatePrivateKey()), b = privateKeyToAccount(generatePrivateKey())
+    let me: Address = a.address
+    const w = browserWallet(store(a, b), undefined, () => me)
+    expect((await w.grant(request([a.address, b.address]))).key.address).toBe(a.address)
+    me = b.address
+    expect((await w.grant(request([a.address, b.address]))).key.address).toBe(b.address)
+  })
+
+  test('generate and import go through the vault and tell onAdded; a closed import screen is denied, nothing added', async () => {
+    const made = privateKeyToAccount(generatePrivateKey()).address, imported = privateKeyToAccount(generatePrivateKey()).address
+    const added: Address[] = []
+    let screen: `0x${string}` | null = `0x${'ab'.repeat(32)}`
+    const w = browserWallet(store(), undefined, () => undefined,
+      { generate: async () => made, importKey: async () => imported, importUi: async () => screen }, (a) => added.push(a))
+    expect(w.generator?.algorithms).toEqual(['secp256k1'])
+    expect((await w.generator!.generate({ algorithm: 'secp256k1' })).address).toBe(made)
+    expect((await w.store!.import()).address).toBe(imported)
+    screen = null
+    expect((await w.store!.import().catch((e) => e)).code).toBe('denied')
+    expect(added).toEqual([made, imported])
+  })
 })
 
 describe('appWallets', () => {
   const a = privateKeyToAccount(generatePrivateKey())
   const ui = { choose: async () => undefined, paste: async () => undefined }
-  const deps = { keys: store(a), manual: ui, simpleUrl: 'http://localhost:5181' }
+  const deps = { keys: store(a), me: () => undefined, manual: ui, simpleUrl: 'http://localhost:5181' }
   test('registers this browser, copy and paste, and the simple wallet, by id with their labels', async () => {
     const { wallets } = appWallets(deps)
     expect(wallets.list()).toEqual([
@@ -45,6 +70,19 @@ describe('appWallets', () => {
     expect(browser.ok && await browser.wallet.keys()).toEqual([{ address: a.address }])
     const manual = wallets.get('manual')
     expect(manual.ok && (await manual.wallet.grant(request([a.address])).catch((e) => e)).code).toBe('denied')
+  })
+
+  test('what each wallet offers: this browser and the simple wallet generate secp256k1 and import; copy and paste neither', () => {
+    const { wallets } = appWallets({ ...deps, local: { generate: async () => a.address, importKey: async () => a.address, importUi: async () => null } })
+    const offers = (id: string) => { const f = wallets.get(id); return f.ok ? [f.wallet.generator?.algorithms, !!f.wallet.store] : [] }
+    expect(offers('this-browser')).toEqual([['secp256k1'], true])
+    expect(offers('simple-wallet')).toEqual([['secp256k1'], true])
+    expect(offers('manual')).toEqual([undefined, false])
+  })
+
+  test('connects: the wallets primed in the click (a popup), from registration', () => {
+    const { connects } = appWallets(deps)
+    expect(['this-browser', 'manual', 'simple-wallet', 'metamask'].map(connects)).toEqual([false, false, true, false])
   })
 
   test('prime opens the simple wallet’s popup once, in the click; this browser and unknown ids: nothing', () => {
@@ -115,7 +153,7 @@ conformance('manual', async () => {
 
 conformance('browser', async () => {
   const acct = privateKeyToAccount(generatePrivateKey())
-  const w = browserWallet(store(acct), undefined, acct.address)
+  const w = browserWallet(store(acct), undefined, () => acct.address)
   let next: 'approve' | 'deny' = 'approve'
   return {
     held: acct.address,
@@ -123,4 +161,34 @@ conformance('browser', async () => {
     // this browser grants without asking (consent is the passphrase, at signing): a denial is the user's, before it
     wallet: { keys: () => w.keys(), grant: (r) => (next === 'deny' ? Promise.reject(new WalletError('denied')) : w.grant(r)) },
   }
+})
+
+describe('the Wallets section', () => {
+  const A = '0x00000000000000000000000000000000000000aa', B = '0x00000000000000000000000000000000000000bb', C = '0x00000000000000000000000000000000000000cc'
+  const kv = (key: string, name: string, algorithm = 'secp256k1'): KeyView =>
+    ({ key: key as Address, name, algorithm, signingUrl: '', walletId: 'this-browser', addedAt: 0 })
+  const group = (name: string, ...keys: KeyView[]): KeyGroupView => ({ name, address: C, keys })
+  const groups = [group('me', kv(A, 'laptop')), group('team', kv(B.toUpperCase().replace('0X', '0x'), 'desk'), kv(A, 'laptop (team)', 'p256'))]
+
+  test('a key: name and algorithm from the first group listing it, then every group listing it', () => {
+    expect(keyRows([{ address: A }, { address: B }], groups)).toEqual([
+      { address: A, algorithm: 'secp256k1', name: 'laptop', groups: 'me, team' },
+      { address: B, algorithm: 'secp256k1', name: 'desk', groups: 'team' },
+    ])
+  })
+
+  test('a key in no group on the chain: its address and —; no chain read: blanks', () => {
+    expect(keyRows([{ address: C }], groups)).toEqual([{ address: C, algorithm: '—', name: '—', groups: '—' }])
+    expect(keyRows([{ address: A }], undefined)).toEqual([{ address: A, algorithm: '', name: '', groups: '' }])
+    expect(keyRows([], groups)).toEqual([])
+  })
+
+  test('a generate or import refusal as copy', () => {
+    expect(walletError(new WalletError('denied'), 'Simple wallet')).toBe('Cancelled.')
+    expect(walletError(new Error('cancelled'), 'This browser')).toBe('Cancelled.') // the passphrase prompt
+    expect(walletError(new WalletError('unavailable'), 'Simple wallet')).toBe('Simple wallet can\'t do that.')
+    expect(walletError(new WalletError('unavailable', 'this wallet does not import keys'), 'Simple wallet')).toBe('Simple wallet can\'t do that.')
+    expect(walletError(new WalletError('revoked'), 'Simple wallet')).toBe(text(new WalletError('revoked')))
+    expect(walletError(new Error('disk full'), 'This browser')).toBe('disk full')
+  })
 })

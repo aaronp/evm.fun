@@ -104,7 +104,7 @@ describe('approve', () => {
   test('signed with this browser’s key: a chain whose identity it holds a key of approves; one it doesn’t is refused (not-found, nothing sent), nothing posted', async () => {
     const me = privateKeyToAccount(generatePrivateKey())
     const keys = { list: async () => [me.address], resolve: async () => ({ withSigner: <A,>(f: (a: typeof me) => Promise<A>) => f(me) }) }
-    const wallet = browserWallet(keys, undefined, me.address)
+    const wallet = browserWallet(keys, undefined, () => me.address)
     // as the workspace does: a grant from the wallet ApprovePage passes, over the chain's identity keys
     const signedBy = (identity: `0x${string}`[]) => async () => {
       const g = await wallet.grant({ chain: 'c1', chainId: 1, contract: KV, functions: ['0x12345678'], purpose: 'Approve a session', keys: identity })

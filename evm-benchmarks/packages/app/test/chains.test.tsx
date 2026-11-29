@@ -59,7 +59,7 @@ describe('chains', () => {
     const g = globalThis as { location?: unknown }
     const created: string[] = []
     const workspace = { chains: () => [], onChange: () => noop, createChain: async (n: string) => { created.push(n); throw new Error('unused') } }
-    const state = { workerUrl: 'http://127.0.0.1:8799', held: [], issuer: false, workspace, setNotice: noop } as unknown as AppState
+    const state = { workerUrl: 'http://127.0.0.1:8799', held: [], issuer: false, workspace, wallets: { list: () => [] }, setNotice: noop } as unknown as AppState
     g.location = { search: '?code=205117', href: 'http://localhost:5174/?code=205117' }
     try {
       const h = html(<Ctx.Provider value={state}><App /></Ctx.Provider>)

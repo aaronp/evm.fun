@@ -26,6 +26,8 @@ import { walletRows } from './keygroups/view'
 import { keyActions, losesAccess, offersChainKeys, rereadIdent, stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
 import { WalletPrompt } from './wallets/WalletPrompt'
+import { WalletList, WalletPage } from './wallets/WalletsPage'
+import { THIS_BROWSER } from './wallets/wallets'
 import type { WalletOption } from './wallets/SignWith'
 import { NewGroupModal } from './contacts/NewGroupModal'
 import { accessOf, grantRef } from './contacts/access'
@@ -50,7 +52,7 @@ import { C, FONT } from './theme'
 /** The layout, all state injected: app bar (with `heading`), notice, nav + `aside` + main, footer (with `chain`). */
 export function Shell(p: {
   navOpen: boolean; onToggleNav(): void; section: Section; onSection(s: Section): void
-  contactCount?: number; chainCount: number; contractCount?: number; profile: ProfileProps; workerUrl: string
+  contactCount?: number; chainCount: number; contractCount?: number; walletCount?: number; profile: ProfileProps; workerUrl: string
   query?: string; onQuery?(q: string): void
   notice?: Notice; onDismiss?(): void; children?: ReactNode
   heading?: ReactNode; aside?: ReactNode; chain?: { label: string; dot: string }
@@ -68,7 +70,7 @@ export function Shell(p: {
       )}
       {p.ribbon}
       <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', overflow: 'hidden' }}>
-        <Nav open={p.navOpen} section={p.section} contactCount={p.contactCount} chainCount={p.chainCount} contractCount={p.contractCount} onPick={p.onSection} />
+        <Nav open={p.navOpen} section={p.section} contactCount={p.contactCount} chainCount={p.chainCount} contractCount={p.contractCount} walletCount={p.walletCount} onPick={p.onSection} />
         {p.aside}
         <main style={{ flex: '1 1 480px', minWidth: 0, overflowY: 'auto', background: C.bg }}>{p.children}</main>
       </div>
@@ -82,9 +84,9 @@ export function App() {
   const [navOpen, setNavOpen] = useState(true)
   const [section, setSection] = useState<Section>('chains')
   const [profileOpen, setProfileOpen] = useState(false)
-  const [importing, setImporting] = useState(false)
   const [, rerender] = useState(0)
   const [selected, setSelected] = useState<string>()
+  const [walletSel, setWalletSel] = useState(THIS_BROWSER)
   const [retrying, setRetrying] = useState(false)
   const [walking, setWalking] = useState(false)
   // plain codes issued in this session (by hash), never persisted
@@ -282,13 +284,16 @@ export function App() {
   const openNew = () => { setSection('chains'); setDialog({ kind: 'new' }) }
   const openShared = () => { setSection('chains'); setDialog({ kind: 'open' }) }
   const pick = (id: string) => { setSection('chains'); setSelected(id) }
-  // a walkthrough step's page: You (with root's keys), root, root's Key groups card, root's Onboarding, or the chain list
+  const openWallet = (id: string) => { setSection('wallets'); setWalletSel(id) }
+  const manageKeys = () => openWallet(THIS_BROWSER)
+  // a walkthrough step's page: You (with root's keys), root, root's Key groups card, root's Onboarding, This browser's wallet, or the chain list
   const go = (g: Go) => {
     setPane(undefined)
     if (g === 'you') { setSection('contacts'); setContactSel(undefined); setSelected('root') }
     else if (g === 'root') pick('root')
     // ponytail: scrolls only if the card has rendered by the next frame (root's identity may still be loading)
     else if (g === 'key-groups') { pick('root'); requestAnimationFrame(() => document.querySelector('section[aria-label="Key groups"]')?.scrollIntoView({ block: 'start' })) }
+    else if (g === 'wallets') manageKeys()
     else if (g === 'onboarding') { setSection('contracts'); setSelected('root'); setPane({ id: 'root', kind: 'detail', alias: 'onboarding' }) }
     else { setSection('chains'); setSelected(undefined) }
   }
@@ -344,7 +349,7 @@ export function App() {
       <Shell
         navOpen={navOpen} onToggleNav={() => setNavOpen(!navOpen)} section={section} onSection={onSection}
         contactCount={people && people.contacts.length + people.groups.length}
-        chainCount={s.workspace?.chains().length ?? 0} contractCount={contractCount} workerUrl={s.workerUrl}
+        chainCount={s.workspace?.chains().length ?? 0} contractCount={contractCount} walletCount={s.wallets.list().length} workerUrl={s.workerUrl}
         query={contactQuery} onQuery={setContactQuery}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)}
         ribbon={walking && <Ribbon walkthroughs={[rootMovesToAWallet, keyGroupsAcrossWallets]} ws={ws} wallets={s.wallets} me={s.me} onGo={go} onExit={() => setWalking(false)} />}
@@ -352,6 +357,8 @@ export function App() {
         aside={section === 'contacts'
           ? <ContactsList sections={contactRows(people?.contacts ?? [], people?.groups ?? [], s.held, contactQuery)} selected={sel}
               onPick={setContactSel} onNewContact={() => setAdding('contact')} onNewGroup={() => setAdding('group')} />
+          : section === 'wallets'
+          ? <WalletList wallets={s.wallets.list()} selected={walletSel} onPick={setWalletSel} />
           : section === 'chains'
           ? <ChainList chains={chains} me={s.me} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
           : <ContractList chain={chain} list={listed?.list} open={openContract?.name} deploying={shown?.kind === 'deploy' || shown?.kind === 'editor'} canDeploy={canInstall} market={market}
@@ -359,7 +366,7 @@ export function App() {
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
           open: profileOpen, me: s.me, keys: s.held, onToggle: () => setProfileOpen(!profileOpen),
-          onChoose: s.choose, onGenerate: () => void s.generate(), onImport: () => setImporting(true), onLock: s.lock,
+          onChoose: s.choose, onLock: s.lock,
           onWalkthroughs: () => setWalking(true),
         }}
       >
@@ -367,7 +374,7 @@ export function App() {
           ? <ContactDetail key={pickedContact.id} contact={pickedContact} contacts={people.contacts} groups={people.groups} held={s.held} access={accessOf({ kind: 'contact', id: pickedContact.id }, views, people.contacts, people.groups, s.held)}
               onSave={(c) => reload(() => ws!.saveContact(c))} onSaveGroup={(g) => reload(() => ws!.saveGroup(g))} onFetch={() => reload(() => ws!.fetchKeys(pickedContact.id))}
               onDelete={() => reload(() => ws!.removeContact(pickedContact.id)).then(() => removed(pickedContact.name))}
-              onOpenChain={pick} onNotice={s.setNotice} onGenerate={() => void s.generate()} onImport={() => setImporting(true)}
+              onOpenChain={pick} onNotice={s.setNotice} onManageKeys={manageKeys}
               chainKeys={chain && offersChainKeys(chain.status, inCloud) && (
                 <ChainKeysCard key={chain.id} chain={chain.name} local={chain.status === 'local'} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
                   signers={identOf(chain.id)?.signers?.keys} wallets={s.wallets.list()} onKeys={keysOf} walletLabel={walletLabel}
@@ -386,7 +393,7 @@ export function App() {
               identity={identOf(chain.id)} onSetupIdentity={(name) => identityChange(chain.id)((w) => w.setupIdentity(chain.id, name))}
               onRevokeSession={keyActions(chain.id, identityChange(chain.id), s.prime).revoke}
               keyGroups={<>
-                <WalletsCard rows={walletRows(s.wallets.list(), identOf(chain.id)?.groupsError ? [] : identOf(chain.id)?.groups, (k) => ws!.walletOf(k))} onKeys={keysOf} />
+                <WalletsCard rows={walletRows(s.wallets.list(), identOf(chain.id)?.groupsError ? [] : identOf(chain.id)?.groups, (k) => ws!.walletOf(k))} onKeys={keysOf} onOpen={openWallet} />
                 <KeyGroupsCard chain={chain.name} groups={identOf(chain.id)?.groups} error={identOf(chain.id)?.groupsError} me={s.me}
                   wallets={s.wallets.list()} walletOf={(k) => ws!.walletOf(k)} onKeys={keysOf} signersOf={(g) => ws!.signers(chain.id, g)}
                   onCreate={async (name, first) => { await identityChange(chain.id)((w) => w.createKeyGroup(chain.id, name, first)) }}
@@ -395,6 +402,15 @@ export function App() {
                   onRemoveGroup={(name) => identityChange(chain.id)((w) => w.removeKeyGroup(chain.id, name))} />
               </>} />
           : <Empty title="No chain selected" text="Create a chain, or pick one from the list." />)}
+        {section === 'wallets' && (() => {
+          const w = s.wallets.list().find((x) => x.id === walletSel)
+          const f = s.wallets.get(walletSel)
+          if (!w || !f.ok) return <Empty title="Nothing selected" text="Pick a wallet from the list." />
+          const read = chain && offersChainKeys(chain.status, inCloud) ? identOf(chain.id) : undefined
+          return <WalletPage key={w.id} id={w.id} label={w.label} wallet={f.wallet} connects={s.connects(w.id)} prime={() => s.prime(w.id)}
+            chain={chain?.name} groups={read?.groupsError ? undefined : read?.groups} groupsError={read?.groupsError}
+            onLoadGroups={chain && inCloud && !read ? () => loadIdentity(ws!, chain.id) : undefined} />
+        })()}
         {section === 'contracts' && (shown?.kind === 'deploy'
           ? <DeployPage key={chain!.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} market={market} onMarketUrl={market.setUrl}
               tab={shown.tab} drafts={drafts} onInstall={installOn(chain!)} onAddApi={addApiOn(chain!)} onNewDraft={newDraft(chain!.id)}
@@ -416,7 +432,7 @@ export function App() {
       {deploying && <DeployModal key={deploying.id} chain={deploying} issuer={s.issuer} initialCode={dialog?.kind === 'deploy' ? dialog.code : undefined} onDeploy={deploy(deploying.id)} onClose={() => setDialog(undefined)} />}
       {adding === 'contact' && <NewContactModal contacts={people?.contacts ?? []} onCreate={ws && people && createContact} onClose={() => setAdding(undefined)} />}
       {adding === 'group' && <NewGroupModal groups={people?.groups ?? []} onCreate={ws && people && createGroup} onClose={() => setAdding(undefined)} />}
-      {importing && <ImportKeyDialog onClose={() => setImporting(false)} onImport={async (k) => { await s.importKey(k); setImporting(false) }} />}
+      {s.importAsk && <ImportKeyDialog onClose={() => s.importAsk!.answer(null)} onImport={async (k) => s.importAsk!.answer(k)} />}
       <WalletPrompt ask={s.walletAsk} name={keyName} />
       {s.prompt && <UnlockDialog key={s.prompt.seq} {...s.prompt} onSubmit={s.submitPassphrase} onCancel={s.cancelPassphrase} />}
     </>

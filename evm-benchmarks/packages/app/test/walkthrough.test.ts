@@ -53,6 +53,13 @@ describe('Root moves to a wallet', () => {
     expect(w.steps.map((s) => s.id)).toEqual(['import-root', 'add-browser-key', 'add-simple-wallet-key', 'issue-code', 'remove-root', 'create-chain'])
   })
 
+  test('1: imports the ROOT key in Wallets → This browser, not the profile menu', () => {
+    const step = w.steps[0]!
+    expect(step.text).toContain('Wallets → This browser → Import…')
+    expect(step.text).not.toContain('profile menu')
+    expect(step.go).toBe('wallets')
+  })
+
   test('1: fails until this browser holds a key root lists; records it', async () => {
     const { o, state, check } = world()
     o.held = [MINE]

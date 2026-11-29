@@ -76,13 +76,13 @@ export function DeleteButton(p: { name: string; onDelete(): Promise<void> }) {
 /**
  * The prototype's person pane (personVm), for a person, a device or You. Each change saves the whole contact (or a
  * group, for join/leave); handlers reject with the message to show. You also lists the keys held in this browser
- * (`held`) first, with an editable label kept in `heldLabels`, and has Generate key, Import key… and Copy my keys;
+ * (`held`) first, with an editable label kept in `heldLabels`, and links to Wallets → This browser (`onManageKeys`) and has Copy my keys;
  * then `chainKeys` (the selected chain's `me` keys).
  */
 export function ContactDetail(p: {
   contact: Contact; contacts: Contact[]; groups: Group[]; held: Address[]; access?: Access[]
   onSave(c: Contact): Promise<void>; onSaveGroup(g: Group): Promise<void>; onDelete(): Promise<void>; onFetch(): Promise<void>
-  onOpenChain(id: string): void; onNotice(n: Notice): void; onGenerate?(): void; onImport?(): void; chainKeys?: ReactNode
+  onOpenChain(id: string): void; onNotice(n: Notice): void; onManageKeys?(): void; chainKeys?: ReactNode
 }) {
   const c = p.contact
   const self = c.id === SELF_ID
@@ -239,8 +239,7 @@ export function ContactDetail(p: {
         {alert(keyErr)}
         {self && (
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button type="button" onClick={p.onGenerate} className="hov" style={S.secondary()}>Generate key</button>
-            <button type="button" onClick={p.onImport} className="hov" style={S.secondary()}>Import key…</button>
+            <button type="button" onClick={p.onManageKeys} className="hov" style={S.secondary()}>Manage keys in Wallets → This browser</button>
             <button type="button" onClick={() => void copy()} className="hov" style={S.secondary()}>Copy my keys</button>
           </div>
         )}
