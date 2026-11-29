@@ -69,3 +69,14 @@ Add key, Remove (Chain keys card) and Revoke (Sessions card) are signed by a **w
 - **Copy and paste**: `SignDialog` shows the action JSON (Copy), the `cast wallet sign --data '<json>' --interactive` command and a bun/viem script, and a paste field for the signature that is checked locally before Submit.
 
 The app asks the wallet for a grant whose scope equals the request exactly; the wallet's key must be one the chain's `me` group lists (`eligible()`), and the signature must be 65 bytes from it. Otherwise the refusal is shown and nothing is sent. The wallet's `WalletError` codes: denied is treated as a cancel and shows nothing; the other codes (unavailable, revoked, out of scope and so on) show plain copy. The app's own key still signs worker requests and transactions, and the approval page (`?approve`) signs with this browser's wallet. The deadline is 1 hour, and the inner call is simulated before you are asked to sign. See ADR-0029 and ADR-0030.
+
+## Wallets by id and the walkthrough (plan 33, t-166)
+
+The app registers wallets by id (`createWallets` in `@mychain/signer`): `this-browser` ("This browser"), `manual` ("Copy and paste") and `simple-wallet` ("Simple wallet", at `VITE_SIMPLE_WALLET_URL`, default http://localhost:5181). A key's wallet id is stored in KeyGroup's `signingUrl`; an empty one means `this-browser`. **Sign with** (replacing the app-wide wallet setting) lists the wallets that hold a key allowed to sign; **Add key** picks a wallet, then one of its keys. An unknown id is refused with `No wallet "<id>" is set up in this app.`, and a wallet with no key on the chain with `No key on this chain is held by <label>.`; nothing is sent. Root's `me` members can issue and revoke deploy codes through a wallet. Onboarding changed (constructor `(IAllows issuers_, bytes32 salt)`), so use a fresh local deploy: `make clear-local`, then `make dev-services`.
+
+**Walkthroughs** (profile menu, then Walkthroughs; code in `src/walkthrough`) runs a ribbon over the real pages. "Root moves to a wallet" (`root-moves-to-a-wallet`) has six steps, and each step's check reads chain state: import the ROOT key; add this browser's own key to root; add a simple wallet key to root; issue a deploy code signed by the simple wallet; remove the ROOT key, signed by the simple wallet; redeem the code and create a chain. `?auto=5s` presses Next five seconds after a check passes.
+
+Known limits:
+- Progress lives only in the page; a reload or Exit restarts the walkthrough, so run it in one go.
+- Root must be open in this browser first (Chains, Open a chain, `root`).
+- The simple wallet must be running on 5181 (`examples/simple-wallet/README.md`).

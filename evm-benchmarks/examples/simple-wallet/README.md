@@ -5,3 +5,5 @@ A plain-DOM browser wallet on its own origin (5181): holds keys (generate or imp
     bun examples/simple-wallet/serve.ts   # http://localhost:5181
 
 Point the Chain app's wallet URL at it. Passphrase prompts use `window.prompt`; remembered grants live in this origin's `localStorage`.
+
+The Chain app's walkthrough "Root moves to a wallet" (profile menu, Walkthroughs) uses it as the `simple-wallet` wallet: start it on 5181 before step 3, generate a key there and add that key to root. The app's URL for it is `VITE_SIMPLE_WALLET_URL` (default http://localhost:5181).

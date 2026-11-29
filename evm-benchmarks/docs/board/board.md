@@ -822,6 +822,149 @@ Currently the playground is served via GH pages.
 Having a real means to deploy their chains would be awesome
 ```
 
+### Bind session approve to the grant
+- id: t-167
+- parent: t-151
+- tags: identity, wallets, size-S
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Bind session-mode `approve`'s `key` and `siteHash` to the grant (plan 32 parked this; do it before any session grants go over a window). Backlog 1 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Use case (b): welive.here as a library wallet
+- id: t-168
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+welive.here as a library wallet: it imports mychain.dev, has its own modals and a "don't ask me again"; a walkthrough. See t-165. Backlog 2 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Use case (c): an eyam-style app using both
+- id: t-169
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+An eyam-style app using both the app and the library wallet; a walkthrough. Backlog 3 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### On-chain Session.revoke on grant revoke
+- id: t-170
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Sign `Session.revoke` on chain when a session grant is revoked (R98). Backlog 4 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Encrypt the wallet request to the key
+- id: t-171
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+The request encrypted to the key's public key (ECIES), and the public key kept in key metadata. Backlog 5 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Phone wallets
+- id: t-172
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Phone wallets: a QR code and a relay for the reply; other channels (text, email). Backlog 6 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### MetaMask wallet
+- id: t-173
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+MetaMask wallet (EIP-1193), after a distinct chain id per chain. Backlog 7 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### The chain policy
+- id: t-174
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+The chain policy: replace `ROOT_ADMIN` and Onboarding's code rules (roadmap step 2). Backlog 8 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Signing preferences on chain
+- id: t-175
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Signing preferences held on chain (per key, per contract: ask / don't ask). Backlog 9 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### One walkthrough engine
+- id: t-176
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Share one walkthrough engine between benchmarks and the app. Backlog 10 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Package split and publishing
+- id: t-177
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Package split and publishing (roadmap step 6). Backlog 11 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Rename signingUrl to walletId
+- id: t-178
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Rename KeyGroup's `signingUrl` to `walletId`, and let a key's metadata be updated. Also a shared naming convention for wallet ids (R99). Backlog 12 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### The app's own key leaves me
+- id: t-179
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+The app's own key leaves `me` (reader or session role), with the chain policy. Backlog 13 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
 ## Next
 
 ### Documentation
@@ -1077,7 +1220,7 @@ The owner sees and edits the chain's policy: gas mode, deployers. Done when the 
 See t-152 (ADR-0025): no deployer list; the deploy role is checked on the submitter, and the Devices panel grants and removes it.
 ```
 
-### Plan 33: welive.here serves mychain-wallet/1
+### welive.here as a library wallet (backlog 2)
 - id: t-165
 - parent: t-151
 - tags: identity, wallets, size-M
@@ -1360,6 +1503,23 @@ The app asks a wallet for a grant scoped to a chain, contract and functions; the
 - [x] Packages, workspace and app built and tested
 - [x] ADR-0030, READMEs, architecture and risks R96, R97 written
 - [ ] Checked in a browser (Aaron): fresh deploy; import `ROOT_ADMIN_KEY` and add this browser's own key to root (as plan 31). Run the simple wallet on 5181 and generate a key there; add that key to root's `me` (Add key, signed by the root key). In the app choose the simple wallet as the wallet; Remove the root key, consenting in the simple wallet's popup. The root key is gone, removed by a key the app never saw
+```
+
+### Plan 33: wallets by id, deploy codes from a wallet, walkthrough
+- id: t-166
+- parent: t-151
+- tags: identity, wallets, app, size-L
+- history:
+  - Doing @ 2026-11-29T18:00:00Z by Claude
+
+```md
+The app finds wallets by opaque id (`createWallets`: `register`, `get`, `list`) and each key records its wallet id in KeyGroup's `signingUrl`. Onboarding extends SignedActions (constructor `(IAllows issuers_, bytes32 salt)`), so root's `me` members issue and revoke codes through `act`; a fresh local deploy is needed (`make clear-local`, `make dev-services`). The app's "Sign with" replaces the app-wide wallet setting, and Add key picks a wallet, then one of its keys. A walkthrough, "Root moves to a wallet", opens from the profile menu's Walkthroughs item (`?auto=5s` advances by itself). Known limits: progress lives only in the page, so a reload or Exit restarts it; root must be opened in this browser first (Open a chain, root); the simple wallet must be running on 5181 (see `examples/simple-wallet/README.md`). ADR-0031, risk R99 (rating proposed, left for Aaron). Design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+```dod
+- [x] Signer registry, contracts, workspace, app and walkthrough built and tested
+- [x] ADR-0031, READMEs, architecture, risk R99 and the 13 backlog cards written
+- [ ] Checked in a browser (Aaron): run the walkthrough end to end on a fresh deploy with the simple wallet on 5181
 ```
 
 ## Done

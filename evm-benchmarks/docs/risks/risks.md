@@ -1764,3 +1764,20 @@ Rating proposed by Claude, left for Aaron. A session-mode grant signs a `Session
 | `inScope` signs only an approve with `chainWrite` false, every grant on the scope's contract, and an expiry at most 31 days away | Preventive | Partial |
 | Identity actions refuse session-mode grants; they need the wallet's own signature | Preventive | Effective |
 | A chain's sessions list (`revokeSession`) revokes an approval on chain by hand | Corrective | Partial |
+
+## R99 · Wallet ids are app-local names
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Usability
+- driver: Claude
+- approver: Aaron
+
+Rating proposed — for Aaron. A key's wallet id is stored in KeyGroup's `signingUrl` and means only what the app that wrote it registered. Another app reading the same KeyGroup may not have registered `simple-wallet`; it gets "not found" and the user must pick another wallet or Copy and paste. A shared naming convention is on the backlog (t-178).
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| A missing id is refused with `No wallet "<id>" is set up in this app.` and nothing is sent | Preventive | Effective |
+| An empty id falls back to `this-browser`; Copy and paste works for any key | Corrective | Partial |

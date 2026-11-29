@@ -28,7 +28,9 @@ Date: 2026-11-28 · Status: draft · Related: [`identity.md`](identity.md), ADRs
    contract and functions; the wallet picks the key; the grant's `Signer` signs EIP-712 typed data only inside that
    scope (`@mychain/signer`). Wallets behind it: this browser's keys (`wallet-local`), a wallet at another URL over
    `postMessage` (`wallet-window`, `mychain-wallet/1`; welive.here next), and copy/paste. Wallets never sign
-   transactions or worker requests; the app's own key does.
+   transactions or worker requests; the app's own key does. **Wallets are found by opaque id** (plan 33, ADR-0031):
+   the app registers them (`createWallets().register(id, wallet, label)`) and looks one up with `get(id)`; each key
+   records its wallet id in KeyGroup's `signingUrl`, and the app never branches on how a wallet signs.
 2. **Signed actions** (mychain.dev ↔ contracts). A wallet signs one typed message (EIP-712) naming a contract call;
    the contract checks the signer is allowed; anyone may submit it. This is what lets a wallet's key act without the
    app holding it, and it is the unit that thresholds (`kt`) and the action inbox collect signatures on.

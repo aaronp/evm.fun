@@ -1719,3 +1719,55 @@ wallet-grant-signer. Claude's calls: exact-equality grant scope; the wallet's ke
 - Risks R96, R97 and R98.
 - Plan 33 must make revoking a session-mode grant sign `Session.revoke` on chain before anything relies on session grants.
 - approver: Aaron
+
+---
+id: ADR-0031
+title: "Wallets by opaque id, deploy codes from a wallet, and a walkthrough"
+status: accepted
+date: 2026-11-29
+tags: architecture, identity, wallets, onboarding
+decision: wallets-by-id
+---
+
+## Goal
+Show that mychain.dev only knows public keys and asks some wallet to sign: root's admin identity, including issuing deploy codes, moves from an imported ROOT key to the simple wallet, guided and checked by a walkthrough.
+
+## Hypothesis
+If the app looks wallets up by an opaque id, each key records its wallet id, and Onboarding takes signed actions, then a wallet the app never held a key for can run root, and a walkthrough that reads chain state can prove it.
+
+## People
+- Aaron, moving root from the ROOT key to a wallet
+- A later app (welive.here as a library wallet, an eyam-style app) that reuses the registry
+
+## Criteria
+- the app never branches on how a wallet signs
+- an id carries no meaning
+- every walkthrough step passes only when chain state says so
+
+## Solution: wallet registry, wallet id in the key, signed Onboarding, app-local walkthrough
+- `@mychain/signer` `createWallets()`: `register(id, wallet, label?)`, `get(id)` returns `{ ok: true, wallet, label }` or `{ ok: false, reason: 'not-found' }`, and `list()`. One instance per app, not a global.
+- The app registers `this-browser` ("This browser"), `manual` ("Copy and paste") and `simple-wallet` ("Simple wallet"; its URL is `VITE_SIMPLE_WALLET_URL`, default http://localhost:5181).
+- A key's wallet id is stored in KeyGroup's existing `signingUrl` field (no contract change). An empty one falls back to `this-browser`; root's first key, recorded by setup with an empty id, and the imported ROOT key are held by `this-browser`.
+- Workspace `Options { wallets, defaultWallet }` gains `walletOf(k)` and `signers(id, contract)`; actions take `signWith?`. Refusals send nothing: `No wallet "<id>" is set up in this app.` and `No key on this chain is held by <label>.`
+- Onboarding extends SignedActions, with the constructor `(IAllows issuers_, bytes32 salt)`. Root's `me` members issue and revoke codes through `act`; `redeem` is unchanged. Needs a fresh local deploy (`make clear-local`, `make dev-services`).
+- App: "Sign with" replaces the app-wide wallet setting and lists the wallets that hold an eligible key. Add key picks a wallet, then one of its keys.
+- Walkthrough (approach B, app-local, modelled on the benchmarks wizard) in `packages/app/src/walkthrough`, opened from the profile menu's "Walkthroughs" item; `?auto=5s` advances once a check passes. "Root moves to a wallet" (`root-moves-to-a-wallet`) has six steps, each checked against the chain.
+
+Pros:
+- Wallets are interchangeable and a new one needs only a registration
+- Codes follow the same grant path as identity actions
+- The walkthrough is a repeatable proof
+
+Cons:
+- Wallet ids are app-local names (risk R99)
+- Walkthrough progress lives only in the page; a reload restarts it
+- Onboarding's constructor changed, so earlier deploys have no `act`
+
+## Decision
+wallets-by-id. Claude's calls: a registry instance per app; one built-in wallet (`this-browser`) for generated and imported keys rather than a separate `imported` one; the wallet id in `signingUrl`; an app-local walkthrough rather than a shared engine (approach B).
+
+## Consequences
+- Builds on ADR-0030 (Wallet, Grant, Signer) and ADR-0029 (`act`); replaces plan 32's single `Options.wallet` and the app-wide wallet setting.
+- Thirteen follow-ups are on the board as t-167 to t-179.
+- Risk R99.
+- approver: Aaron
