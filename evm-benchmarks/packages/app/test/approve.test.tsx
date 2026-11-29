@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import type { Abi } from 'viem'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
+import { browserWallet } from '../src/wallets/wallets'
 import { abiHash, type ContractView, type SessionRequest } from '@evmb/workspace'
 import { ApproveForm, type Loaded } from '../src/identity/ApprovePage'
 import { NOT_HELD, approve, candidates, durations, receive, refusal, reply, ttlLabel, type Inbox } from '../src/identity/approve'
@@ -99,9 +101,21 @@ describe('approve', () => {
     expect(posts).toEqual([])
   })
 
-  test('a key this browser doesn’t hold (a PendingAction back, nothing sent): refused, not dropped; nothing posted', async () => {
+  test('signed with this browser’s key: a chain whose identity it holds a key of approves; one it doesn’t is refused (not-found, nothing sent), nothing posted', async () => {
+    const me = privateKeyToAccount(generatePrivateKey())
+    const keys = { list: async () => [me.address], resolve: async () => ({ withSigner: <A,>(f: (a: typeof me) => Promise<A>) => f(me) }) }
+    const wallet = browserWallet(keys, undefined, me.address)
+    // as the workspace does: a grant from the wallet ApprovePage passes, over the chain's identity keys
+    const signedBy = (identity: `0x${string}`[]) => async () => {
+      const g = await wallet.grant({ chain: 'c1', chainId: 1, contract: KV, functions: ['0x12345678'], purpose: 'Approve a session', keys: identity })
+      expect(g.key.address).toBe(me.address)
+    }
     const posts: unknown[] = [], sites: string[] = []
-    const run = approve(got(), choice, { approveSession: async () => ({ purpose: 'Approve' }), remember: (o) => void sites.push(o), post: (r) => void posts.push(r), now: () => 0 })
+    await approve(got(), choice, { approveSession: signedBy([OTHER, me.address]), remember: (o) => void sites.push(o), post: (r) => void posts.push(r), now: () => 0 })
+    expect(posts.length).toBe(1)
+    posts.length = 0
+    sites.length = 0
+    const run = approve(got(), choice, { approveSession: signedBy([OTHER]), remember: (o) => void sites.push(o), post: (r) => void posts.push(r), now: () => 0 })
     await expect(run).rejects.toThrow('This browser doesn’t hold a key in this chain’s identity.')
     expect(NOT_HELD).toBe('This browser doesn’t hold a key in this chain’s identity.')
     expect(posts).toEqual([])

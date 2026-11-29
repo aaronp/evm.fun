@@ -1,10 +1,14 @@
-// The app's one context: the key store, the chosen `me`, the Workspace opened for it, and the passphrase prompt.
+// The app's one context: the key store, the chosen `me`, the Workspace opened for it, the chosen wallet, and the
+// passphrase and copy-and-paste wallet prompts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Address, Hex } from 'viem'
 import { wasmUrl } from 'revm-wasm/wasm-url' // Vite emits and rewrites this asset URL
 import { BrowserKeyStore, IndexedDbKeyPersistence, WrongPassphrase, passphraseProvider, type KeyStore } from '@evmb/keys'
 import { IndexedDbWorkspaceStorage, Workspace } from '@evmb/workspace'
+import { WalletError, type Wallet } from '@mychain/signer'
 import type { UnlockPrompt } from './keys/UnlockDialog'
+import type { WalletAsk } from './wallets/WalletPrompt'
+import { browserWallet, loadChoice, saveChoice, walletFor, type ManualUi, type WalletChoice } from './wallets/wallets'
 
 export const WORKER_URL: string = import.meta.env.VITE_WORKER_URL ?? 'http://127.0.0.1:8799'
 const ME_KEY = 'evmb-app-me'
@@ -20,6 +24,13 @@ export type AppState = {
   workspace?: Workspace
   issuer: boolean
   prompt?: UnlockPrompt & { seq: number }
+  /** who signs identity actions, as chosen (`walletChoice`); `browser`: this browser's keys, whatever the choice */
+  wallet: Wallet
+  browser: Wallet
+  walletChoice: WalletChoice
+  setWalletChoice(c: WalletChoice): void
+  /** what the copy-and-paste wallet is waiting on */
+  walletAsk?: WalletAsk
   notice?: Notice
   setNotice(n: Notice | undefined): void
   generate(): Promise<void>
@@ -38,7 +49,8 @@ export const useApp = () => {
   return s
 }
 
-export const cancelled = (e: unknown) => e instanceof Error && e.message === 'cancelled'
+/** a passphrase prompt cancelled, or a wallet's prompt closed or denied: the user's choice, nothing to show */
+export const cancelled = (e: unknown) => e instanceof Error && e.message === 'cancelled' || e instanceof WalletError && e.code === 'denied'
 export const text = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const remember = (a: Address) => { try { localStorage.setItem(ME_KEY, a) } catch {} }
 const remembered = () => { try { return localStorage.getItem(ME_KEY) } catch { return null } }
@@ -51,6 +63,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [issuer, setIssuer] = useState(false)
   const [notice, setNotice] = useState<Notice>()
   const answer = useRef<(p: string | null) => void>(undefined)
+  const [walletChoice, setWalletChoice] = useState(loadChoice)
+  const [walletAsk, setWalletAsk] = useState<WalletAsk>()
 
   const core = useMemo(() => {
     const persistence = new IndexedDbKeyPersistence()
@@ -91,8 +105,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return { withSigner: (fn) => unlocked(() => scope.withSigner(fn)) }
       },
     }
-    return { store, keys, unlocked, storage: new IndexedDbWorkspaceStorage() }
+    // the copy-and-paste wallet's dialogs, one at a time (App renders them)
+    let asks = 0
+    const ask = <A,>(o: (answer: (a?: A) => void) => WalletAsk) => new Promise<A | undefined>((res) =>
+      setWalletAsk(o((a) => { setWalletAsk(undefined); res(a) })))
+    const manual: ManualUi = {
+      choose: (r) => ask((answer) => ({ id: ++asks, kind: 'choose', r, answer })),
+      paste: (key, payload, purpose) => ask((answer) => ({ id: ++asks, kind: 'paste', key, payload, purpose, answer })),
+    }
+    return { store, keys, unlocked, manual, storage: new IndexedDbWorkspaceStorage() }
   }, [])
+  // one wallet object per choice and `me` (the Workspace caches grants per wallet)
+  const browser = useMemo(() => browserWallet(core.keys, undefined, me), [me])
+  const choiceKey = JSON.stringify(walletChoice)
+  const wallet = useMemo(() => (walletChoice.kind === 'browser' ? browser : walletFor(walletChoice, { keys: core.keys, me, manual: core.manual })), [choiceKey, browser])
 
   const take = () => { const a = answer.current; answer.current = undefined; return a }
   const warn = (e: unknown) => { if (!cancelled(e)) setNotice({ text: text(e), kind: 'warn' }) }
@@ -118,7 +144,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!me) return
     let live = true, ws: Workspace | undefined
-    Workspace.open({ workerUrl: WORKER_URL, keys: core.keys, me, storage: core.storage, wasm: wasmUrl }).then((w) => {
+    // the default wallet: each identity action passes the chosen one
+    Workspace.open({ workerUrl: WORKER_URL, keys: core.keys, me, storage: core.storage, wasm: wasmUrl, wallet: browser }).then((w) => {
       if (!live) return void w.dispose()
       ws = w
       setWorkspace(w)
@@ -135,6 +162,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppState = {
     workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
+    wallet, browser, walletChoice, walletAsk,
+    setWalletChoice: (c) => { saveChoice(c); setWalletChoice(c) },
     generate: () => generate().catch(warn),
     importKey: (k) => add(() => core.store.importKey(k)),
     choose: use,

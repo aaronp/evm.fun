@@ -1,11 +1,10 @@
-import { useState } from 'react'
-import type { Address, Hex } from 'viem'
-import { OLD_CHAIN, type IdentityView, type PendingAction } from '@evmb/workspace'
+import { useState, type ReactNode } from 'react'
+import type { Address } from 'viem'
+import { OLD_CHAIN, type IdentityView } from '@evmb/workspace'
 import { plural } from '../chains/view'
 import { Modal } from '../shell/Modal'
 import { cancelled, text } from '../state'
 import { C, FONT, R, S, short } from '../theme'
-import { SignWith, signers, useSign } from './SignDialog'
 
 export const card = { display: 'flex', flexDirection: 'column', gap: 16, padding: 24, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const
 export const h3 = (t: string) => <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{t}</h3>
@@ -34,7 +33,7 @@ export function useRun() {
  * `'unsupported'` on a chain whose ChainAccess predates sessions. Its
  * admin sets it up with this device's name; `onSetup` rejects with the message to show.
  */
-export function IdentityCard(p: { local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; admin: boolean; onSetup(deviceName: string): Promise<void> }) {
+export function IdentityCard(p: { local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; admin: boolean; onSetup(deviceName: string): Promise<void>; wallet?: ReactNode }) {
   const [name, setName] = useState('This browser')
   const { busy, error, run } = useRun()
   const v = p.identity === 'unsupported' ? undefined : p.identity
@@ -42,9 +41,12 @@ export function IdentityCard(p: { local?: boolean; identity?: IdentityView | nul
   const ok = p.admin && !busy && name.trim() !== ''
   return (
     <section aria-label="Identity" style={card}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {h3('Identity')}
-        {muted('Your keys on this chain, so sites can ask you for a session.')}
+      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 260px' }}>
+          {h3('Identity')}
+          {muted('Your keys on this chain, so sites can ask you for a session.')}
+        </div>
+        {p.wallet}
       </div>
       {p.local ? muted(LOCAL)
         : p.error ? alert(p.error)
@@ -71,20 +73,18 @@ export const loseAccess = (chain: string) => `This device will lose access to ${
 /** Removing this device's own key: the confirm's text, and what confirming does. */
 export const stopsApproving = (chain: string) => `This device's key will stop approving sessions on ${chain}. Remove it?`
 /** `groupAdmin`: the chain's admin is the `me` group, so removing the key loses chain access; unknown (undefined) warns as if it is. */
-export const ownKeyConfirm = (chain: string, me: Address, onRemove: (key: Address) => Promise<unknown>, groupAdmin?: boolean) =>
+export const ownKeyConfirm = (chain: string, me: Address, onRemove: (key: Address) => Promise<void>, groupAdmin?: boolean) =>
   ({ intro: groupAdmin === false ? stopsApproving(chain) : loseAccess(chain), onConfirm: () => onRemove(me) })
 
 /**
  * The You page's keys on chain `chain` (its `me` KeyGroup): `identity` undefined until read (`onLoad` reads it, which
- * may ask for the passphrase), null when not set up. One of the keys can Add key and Remove; Remove of this device's
- * own key asks first, and the last key can't be removed. `onAdd`/`onRemove` reject with the message to show.
- * They're signed by the key chosen under Sign with (`signers`: keys this browser holds, `held`, and the others when
- * `groupAdmin`); one this browser doesn't hold resolves to a PendingAction, which opens the sign dialog, sent with `onSubmitSigned`.
+ * may ask for the passphrase), null when not set up. Add key and Remove are signed through the chosen wallet (`wallet`, its
+ * setting), which picks one of the keys; Remove of this device's own key asks first, and the last key can't be removed.
+ * `onAdd`/`onRemove` reject with the message to show (a wallet without one of the keys: the workspace's refusal).
  */
 export function ChainKeysCard(p: {
-  chain: string; local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; me?: Address; groupAdmin?: boolean; onLoad?(): void
-  held?: Address[]; onAdd(raw: string, name: string, by?: Address): Promise<PendingAction | void>; onRemove(key: Address, by?: Address): Promise<PendingAction | void>
-  onSubmitSigned?(p: PendingAction, sig: Hex): Promise<void>
+  chain: string; local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; me?: Address; onLoad?(): void
+  onAdd(raw: string, name: string): Promise<void>; onRemove(key: Address): Promise<void>; wallet?: ReactNode
 }) {
   const [name, setName] = useState('')
   const [raw, setRaw] = useState('')
@@ -92,17 +92,14 @@ export function ChainKeysCard(p: {
   const { busy, error, setError, run } = useRun()
   const keys = (p.identity !== 'unsupported' && p.identity?.keys) || []
   const mine = (a: string) => a.toLowerCase() === p.me?.toLowerCase()
-  const [chosen, setChosen] = useState<Address>()
-  const { sign, dialog } = useSign(p.onSubmitSigned)
-  const options = signers(keys, p.held ?? [], p.me, p.groupAdmin && !!p.onSubmitSigned)
-  const by = (options.find((o) => o.key === chosen) ?? options[0])?.key
-  const member = options.length > 0
   const canAdd = !busy && name.trim() !== '' && raw.trim() !== ''
-  const remove = (key: Address) => sign(p.onRemove(key, by))
-  const add = () => run(() => sign(p.onAdd(raw.trim(), name.trim(), by).catch((e) => { throw new Error(text(e) === 'bad key' ? 'That isn’t an address or public key.' : text(e)) }), () => { setName(''); setRaw('') }))
+  const add = () => run(() => p.onAdd(raw.trim(), name.trim()).catch((e) => { throw new Error(text(e) === 'bad key' ? 'That isn’t an address or public key.' : text(e)) }), () => { setName(''); setRaw('') })
   return (
     <section aria-label={`Your keys on ${p.chain}`} style={{ ...card, padding: 20, gap: 12 }}>
-      <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Your keys on {p.chain}</h3>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Your keys on {p.chain}</h3>
+        {p.wallet}
+      </div>
       {p.local ? muted(LOCAL)
         : p.error ? alert(p.error)
         : p.identity === undefined ? (p.onLoad ? <div><button type="button" onClick={p.onLoad} className="hov" style={S.secondary()}>Show keys</button></div> : muted('Reading…'))
@@ -110,7 +107,6 @@ export function ChainKeysCard(p: {
         : p.identity === 'unsupported' ? muted(OLD_CHAIN)
         : <>
             {muted('These keys can approve sessions for sites on this chain.')}
-            <SignWith options={options} value={by} disabled={busy} onChange={setChosen} />
             <div style={rows}>
               {keys.map((k, i) => (
                 <div key={k.key} style={row(i)}>
@@ -119,12 +115,12 @@ export function ChainKeysCard(p: {
                     <span title={k.key} style={{ fontFamily: FONT.mono, fontSize: 12, color: C.muted }}>{short(k.key)}</span>
                   </span>
                   {mine(k.key) && <span style={chip}>This device</span>}
-                  {member && <button type="button" disabled={busy || keys.length === 1} onClick={() => (mine(k.key) ? setConfirm(true) : run(() => remove(k.key)))}
-                    title={keys.length === 1 ? 'A chain keeps at least one key.' : undefined} aria-label={`Remove ${k.name}`} className="hov" style={small(!busy && keys.length > 1)}>Remove</button>}
+                  <button type="button" disabled={busy || keys.length === 1} onClick={() => (mine(k.key) ? setConfirm(true) : run(() => p.onRemove(k.key)))}
+                    title={keys.length === 1 ? 'A chain keeps at least one key.' : undefined} aria-label={`Remove ${k.name}`} className="hov" style={small(!busy && keys.length > 1)}>Remove</button>
                 </div>
               ))}
             </div>
-            {member && <form onSubmit={(e) => { e.preventDefault(); if (canAdd) add() }} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <form onSubmit={(e) => { e.preventDefault(); if (canAdd) add() }} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
               <label style={{ ...S.label, flex: '0 1 160px' }}>Name
                 <input type="text" value={name} onChange={(e) => { setName(e.target.value); setError('') }} placeholder="e.g. Phone" style={S.input} />
               </label>
@@ -132,14 +128,13 @@ export function ChainKeysCard(p: {
                 <input type="text" value={raw} onChange={(e) => { setRaw(e.target.value); setError('') }} placeholder="An address or public key" spellCheck={false} style={{ ...S.input, fontFamily: FONT.mono, fontSize: 13 }} />
               </label>
               <button type="submit" disabled={!canAdd} style={S.primary(canAdd)}>Add key</button>
-            </form>}
+            </form>
           </>}
       {alert(error)}
       {confirm && p.me && (
-        <Modal title="Remove this device’s key?" intro={ownKeyConfirm(p.chain, p.me, p.onRemove, p.groupAdmin).intro}
-          cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, remove, p.groupAdmin).onConfirm, () => setConfirm(false))} onClose={() => setConfirm(false)} />
+        <Modal title="Remove this device’s key?" intro={ownKeyConfirm(p.chain, p.me, p.onRemove).intro}
+          cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, p.onRemove).onConfirm, () => setConfirm(false))} onClose={() => setConfirm(false)} />
       )}
-      {dialog}
     </section>
   )
 }
