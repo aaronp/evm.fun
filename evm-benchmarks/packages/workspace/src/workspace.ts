@@ -11,7 +11,7 @@ import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, 
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
 import { SELF_ID, checkDeleteContact, keyAddress, parseKeyList, type Contact, type Group } from './contacts'
-import { formatRecipe, sha256Hex, validName } from './recipes'
+import { formatRecipe, parseRecipe, sha256Hex, validName } from './recipes'
 import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
 import { checkSignature, pendingAction, type ActionMessage, type PendingAction } from './actions'
 
@@ -28,6 +28,7 @@ type Alias = { name: string; target: Address; recipe: string; params: string; ac
 export type EventView = { name: string; args: Record<string, unknown>; block: number; tx: Hex }
 /** A `me` key; `walletId` is its KeyGroup `signingUrl`: the wallet that holds it ('' = this app's default wallet). */
 export type KeyView = { key: Address; algorithm: string; name: string; signingUrl: string; walletId: string; addedAt: number }
+export type KeyGroupView = { name: string; address: Address; keys: KeyView[] }
 /** Why identity can't be set up on a chain whose ChainAccess predates sessions. */
 export const OLD_CHAIN = 'This chain was created before sessions; create a new chain to use identity.'
 /** A chain's identity: its `me` KeyGroup, Profile and Session; `on` when ChainAccess points at that Session. */
@@ -95,6 +96,11 @@ const installTxs = (a: LocalAccount, nonce: number, c: Install, aliases: Address
 const nonceOf = async (n: SlimNode, a: Address) => Number(BigInt(await n.request({ method: 'eth_getTransactionCount', params: [a, 'latest'] }) as string))
 const succeeded = async (n: SlimNode, t: Hex) => Number((await n.request({ method: 'eth_getTransactionReceipt', params: [keccak256(t)] }) as { status: string }).status) === 1
 const names = (f: Reader, me: Address, aliases: Address) => call<Alias[]>(f, me, aliases, Aliases.abi as Abi, 'all')
+/** The KeyGroup at `group`'s keys, read as `me`. */
+const keysOf = async (f: Reader, me: Address, group: Address): Promise<KeyView[]> =>
+  (await call<(Omit<KeyView, 'addedAt' | 'walletId'> & { addedAt: bigint })[]>(f, me, group, KeyGroup.abi, 'keys'))
+    .map((k) => ({ ...k, walletId: k.signingUrl, addedAt: Number(k.addedAt) }))
+const isKeyGroup = (c: ContractView) => parseRecipe(c.recipe)?.id === 'key-group'
 /** Why `data` from `from` reverts on `f` now (re-run as an eth_call): its reason, else `tx reverted`. */
 const why = (f: Reader, from: Address, to: Address | undefined, data: Hex) => simulate(f, from, to, data).then(() => 'tx reverted', message)
 
@@ -440,10 +446,37 @@ export class Workspace {
     return { ...v, on: true }
   }
 
-  /** Who may sign `action` on `contract` on chain `id`: the chain's `me` members (on root, also Onboarding's issuers). */
-  async eligible(id: string, _contract: Address, _action: string): Promise<KeyView[]> {
-    // ponytail: every action takes `me`'s members; the chain's policy will choose by `contract` and `action`
-    return (await this.identityOf(id)).v.keys
+  /** Chain `id`'s key groups (Aliases entries of the `key-group` recipe) with their keys: `me` first, then in Aliases order. */
+  async keyGroups(id: string): Promise<KeyGroupView[]> {
+    const gs = (await this.contracts(id)).filter(isKeyGroup)
+    const ordered = [...gs.filter((g) => g.name === 'me'), ...gs.filter((g) => g.name !== 'me')]
+    return this.onChain(await this.record(id), (f) => Promise.all(ordered.map(async ({ name, address }) => ({ name, address, keys: await keysOf(f, this.o.me, address) }))))
+  }
+
+  /** Install a KeyGroup `name` on chain `id` (as `install`) whose first key is `first.raw` (an address or 0x04 public key), held by wallet `first.wallet`. */
+  async createKeyGroup(id: string, name: string, first: { raw: string; name: string; wallet: string }): Promise<KeyGroupView> {
+    const key = keyAddress(first.raw)
+    if (!key) throw new Error('bad key')
+    const recipe = formatRecipe({ kind: 'builtin', id: 'key-group', sha256: await sha256Hex(hexToBytes(KeyGroup.bytecode)) })
+    const salt = toHex(crypto.getRandomValues(new Uint8Array(32)))
+    const c = await this.install(id, { name, abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [key, 'secp256k1', first.name, first.wallet, salt], recipe })
+    return { name, address: c.address, keys: await this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, c.address)) }
+  }
+
+  /** Unlist key group `name` from chain `id`'s Aliases, as the chain admin (the contract stays); `me` is refused. */
+  async removeKeyGroup(id: string, name: string): Promise<void> {
+    if (name === 'me') throw new Error('me can\'t be removed')
+    if (!(await this.contracts(id)).some((c) => c.name === name && isKeyGroup(c))) throw new Error('no such key group')
+    const { aliases } = await cloud(this.client(`Read ${id}`).info(id))
+    await this.calls(id, `Remove ${name}`, [{ to: aliases, abi: Aliases.abi as Abi, fn: 'remove', args: [name] }])
+  }
+
+  /** Who may sign `action` on `contract` on chain `id`: a key group's own members for that group, else the chain's `me` members (on root, also Onboarding's issuers). */
+  async eligible(id: string, contract: Address, _action: string): Promise<KeyView[]> {
+    // ponytail: other actions take `me`'s members; the chain's policy will choose by `contract` and `action`
+    const { v, cs } = await this.identityOf(id)
+    const g = cs.find((c) => same(c.address, contract) && isKeyGroup(c))
+    return !g || same(g.address, v.keyGroup) ? v.keys : this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, g.address))
   }
 
   /** The wallet id that holds `k`. */
@@ -457,22 +490,32 @@ export class Workspace {
   }
 
   /**
-   * Add the key `raw` (an address or 0x04 public key) to `me` as `name`, held by wallet `keyWallet` ('' = the default),
-   * signed through wallet `signWith`, and make it a writer and deployer (admin only).
+   * Add the key `raw` (an address or 0x04 public key) to key group `group` (default `me`) as `name`, held by wallet `keyWallet`
+   * ('' = the default), signed through wallet `signWith` by a member of that group; to `me`, also make it a writer and
+   * deployer (admin only).
    */
-  async addKey(id: string, raw: string, name: string, keyWallet: string, signWith?: string): Promise<void> {
+  async addKey(id: string, raw: string, name: string, keyWallet: string, signWith?: string, group?: Address): Promise<void> {
     const key = keyAddress(raw)
     if (!key) throw new Error('bad key')
-    const { v, access } = await this.identityOf(id)
-    return this.act(id, `Add ${name} to your keys`, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'add', args: [key, 'secp256k1', name, keyWallet] },
-      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] }, signWith)
+    const t = await this.target(id, group)
+    return this.act(id, `Add ${name} to ${t.label}`, { to: t.at, abi: KeyGroup.abi, fn: 'add', args: [key, 'secp256k1', name, keyWallet] },
+      t.me && !(await this.groupAdmin(id, t.at)) ? { to: t.access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] } : undefined, signWith)
   }
 
-  /** Remove `key` from `me`, signed through wallet `signWith` (as addKey), and take its writer (and deployer) role. */
-  async removeKey(id: string, key: Address, signWith?: string): Promise<void> {
-    const { v, access } = await this.identityOf(id)
-    return this.act(id, `Remove ${short(key)} from your keys`, { to: v.keyGroup, abi: KeyGroup.abi, fn: 'remove', args: [key] },
-      await this.groupAdmin(id, v.keyGroup) ? undefined : { to: access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] }, signWith)
+  /** Remove `key` from key group `group` (default `me`), signed through wallet `signWith` (as addKey); from `me`, also take its writer (and deployer) role. */
+  async removeKey(id: string, key: Address, signWith?: string, group?: Address): Promise<void> {
+    const t = await this.target(id, group)
+    return this.act(id, `Remove ${short(key)} from ${t.label}`, { to: t.at, abi: KeyGroup.abi, fn: 'remove', args: [key] },
+      t.me && !(await this.groupAdmin(id, t.at)) ? { to: t.access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] } : undefined, signWith)
+  }
+
+  /** The key group `group` (default `me`) on chain `id` that addKey / removeKey change (`no such key group`). */
+  private async target(id: string, group?: Address) {
+    const { v, access, cs } = await this.identityOf(id)
+    if (!group || same(group, v.keyGroup)) return { at: v.keyGroup, me: true, label: 'your keys', access }
+    const g = cs.find((c) => same(c.address, group) && isKeyGroup(c))
+    if (!g) throw new Error('no such key group')
+    return { at: g.address, me: false, label: g.name, access }
   }
 
   /** Whether ChainAccess's admin is `keyGroup` (root): its members are admins by membership, so no role txs are needed. */
@@ -630,8 +673,7 @@ export class Workspace {
       const on = await call<Address>(f, this.o.me, access, ChainAccess.abi, 'sessions').catch((e) => { if (absent(e)) return 'unsupported' as const; throw e })
       if (on === 'unsupported') return on
       if (!keyGroup || !profile || !sessions) return null
-      const keys = await call<(Omit<KeyView, 'addedAt' | 'walletId'> & { addedAt: bigint })[]>(f, this.o.me, keyGroup, KeyGroup.abi, 'keys')
-      return { v: { keyGroup, profile, sessions, on: same(on, sessions), keys: keys.map((k) => ({ ...k, walletId: k.signingUrl, addedAt: Number(k.addedAt) })) }, access, cs }
+      return { v: { keyGroup, profile, sessions, on: same(on, sessions), keys: await keysOf(f, this.o.me, keyGroup) }, access, cs }
     })
   }
 
