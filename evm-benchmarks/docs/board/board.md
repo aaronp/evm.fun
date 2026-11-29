@@ -1632,7 +1632,7 @@ Key groups hold keys from different wallets. Workspace: `keyGroups`, `createKeyG
   - Doing @ 2026-11-30T08:00:00Z by Claude
 
 ```md
-Generating and importing keys become operations a wallet offers (`Wallet.generator`, `Wallet.store`), shown in a top-level Wallets section that lists each wallet's keys with names and key groups from the chain. Profile-menu Generate and Import are gone. Plan 36; [design](docs/superpowers/specs/2026-11-30-wallets-nav-key-generators-stores-design.md); ADR-0033. Aaron, 2026-11-30.
+Generating and importing keys become operations a wallet offers (`Wallet.generator`, `Wallet.store`), shown in a top-level Wallets section that lists each wallet's keys with names and key groups from the chain. Profile-menu Generate and Import are gone. Plan 36; [design](../superpowers/specs/2026-11-30-wallets-nav-key-generators-stores-design.md); ADR-0033. Aaron, 2026-11-30.
 
 **Known limits:** every `unavailable` reads "<label> can't do that." (including a closed popup); the simple wallet handles one import at a time and an empty or malformed key closes its form; on a local chain the Wallets view shows only the key address (key groups are read on cloud chains); no typecheck in the app.
 ```
