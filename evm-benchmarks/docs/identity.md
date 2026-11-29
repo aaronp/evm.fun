@@ -246,6 +246,7 @@ the new key.
 ## Open questions
 
 1. **Where scope is enforced.**
+   **See also:** the chain policy design (t-174) addresses this.
    **Answer:** ChainAccess permits chain writes from senders with an approved session carrying a `chain-write`
    scope. It's granted when approving the key, but you can choose not to. The Session contract has an HTTP API, so
    other sites can see that a domain / public key / expiry is approved. That's informative, not a grant.
@@ -264,6 +265,7 @@ the new key.
    **Answer:** no, leave it out for now. It came from following OAuth 2.1's flows. Bring it back only if a "what
    if…?" shows a hole that needs it (request replay is posed in the FAQ).
 3. **What does a scope look like, and who can grant it?**
+   **See also:** the chain policy design (t-174) addresses this.
    **Answer:** read/write flags against a contract address. A contract's ACL is then simple: is there a live session
    for the signer, and does it grant read/write on this contract?
    **Answer (requests):** a requesting site describes what it wants rather than naming addresses. It can give a
@@ -305,11 +307,14 @@ the new key.
      the limit names, since adding conditions only narrows it. A fixed list is inside when every listed contract
      passes the limit's test at approval time.
 4. **Shared chains.**
+   **See also:** the chain policy design (t-174) addresses this.
    **Answer:** later, and only for shared chains. Get personal chains right first, with HTTP endpoints for Profile,
    Identity and Session. A shared chain can then record "Susie" as a contact whose identities or sessions are at a
    URL, and its contracts use that. (This fits plan 27's Contacts, where a contact's keys can come "From a URL".)
 
-5. **A redirect flow, made secure.** Popup or iframe for now, but design for a redirect too. Is a cloud-hosted
+5. **A redirect flow, made secure.**
+   **Closed 2026-11-29: no redirect flow (Aaron, plan 33); wallets are reached via popup/iframe message or as a library.**
+   The design below is kept for the record. Popup or iframe for now, but design for a redirect too. Is a cloud-hosted
    personal chain the only way to make it secure, and if so is that justified?
    **Proposal:** no, the cloud isn't required. The hole is that nothing proves the requester is the site at the
    callback. OAuth's fix works here: a one-time code that only the callback receives.

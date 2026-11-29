@@ -1659,6 +1659,8 @@ Any key in `me` can remove the rest (review finding D4). Recovery and thresholds
 |---|---|---|
 | The warning; recovery in the next step | Preventive | Partial |
 
+<!-- R92 is unused. It was "Sessions outlive the key that approved them", added in 1778a1e and removed in 782e60d (plan 30 final review); the number was not reused. -->
+
 ## R93 · An admin that is not a KeyGroup locks the admin functions
 - impact: 3
 - likelihood: 1

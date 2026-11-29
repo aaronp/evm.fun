@@ -833,15 +833,16 @@ Having a real means to deploy their chains would be awesome
 Bind session-mode `approve`'s `key` and `siteHash` to the grant (plan 32 parked this; do it before any session grants go over a window). Backlog 1 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
 ```
 
-### Use case (b): welive.here as a library wallet
-- id: t-168
+### welive.here as a wallet (library first; popup wallet optional) — kind to decide
+- id: t-165
 - parent: t-151
 - tags: identity, wallets, size-L
 - history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
+  - Next @ 2026-11-29T13:36:22Z by Claude
+  - Backlog @ 2026-11-29T21:00:00Z by Claude (merged t-168)
 
 ```md
-welive.here as a library wallet: it imports mychain.dev, has its own modals and a "don't ask me again"; a walkthrough. See t-165. Backlog 2 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+welive.here as a wallet for the app. The kind is undecided: the library wallet is recommended first (welive.here imports mychain.dev, has its own modals and a "don't ask me again"; a walkthrough), and serving `mychain-wallet/1` (`serveWallet`) as a popup wallet, so "A wallet at a URL" can point at it, is optional later. Whichever is built, repeat t-164's browser check with welive.here in place of the simple wallet. Merged t-168 (use case (b)). Designs: `docs/superpowers/specs/2026-11-29-wallet-grant-signer-design.md`; backlog 2 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
 ```
 
 ### Use case (c): an eyam-style app using both
@@ -899,17 +900,6 @@ Phone wallets: a QR code and a relay for the reply; other channels (text, email)
 MetaMask wallet (EIP-1193), after a distinct chain id per chain. Backlog 7 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
 ```
 
-### The chain policy
-- id: t-174
-- parent: t-151
-- tags: identity, wallets, size-L
-- history:
-  - Backlog @ 2026-11-29T18:00:00Z by Claude
-
-```md
-The chain policy: replace `ROOT_ADMIN` and Onboarding's code rules (roadmap step 2). Backlog 8 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
-```
-
 ### Signing preferences on chain
 - id: t-175
 - parent: t-151
@@ -963,6 +953,61 @@ Rename KeyGroup's `signingUrl` to `walletId`, and let a key's metadata be update
 
 ```md
 The app's own key leaves `me` (reader or session role), with the chain policy. Backlog 13 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Host reads the chain policy: the worker resolves who may create chains and redeem from policy, not ROOT_ADMIN (roadmap step 2)
+- id: t-180
+- parent: t-151
+- tags: identity, chains, size-L
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+The worker resolves who may create chains and redeem from the chain policy, not `ROOT_ADMIN`. Roadmap step 2. Depends on t-174.
+```
+
+### Thresholds and the inbox (kt): k-of-n KeyGroup actions (roadmap step 4)
+- id: t-181
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+`kt` on KeyGroups: k-of-n actions, and a contract that collects signatures on one action (the inbox). Roadmap step 4.
+```
+
+### A distinct chain id per chain
+- id: t-182
+- parent: t-151
+- tags: identity, chains, size-M
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+Today every chain signs with 31337 (`core/src/tx.ts:12`). Give each chain its own id before MetaMask (t-173).
+```
+
+### Decoded-call display in signing prompts, against blind signing (R95)
+- id: t-183
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+Show the decoded call in signing prompts so users do not blind-sign (R95).
+```
+
+### Example: built-in and remote wallets in one registry
+- id: t-184
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+A standalone page under `examples/` with `createWallets()` registering `built-in` and `remote`, a KeyGroup with keys in both, and a contract policy needing one. After t-174.
 ```
 
 ## Next
@@ -1220,15 +1265,16 @@ The owner sees and edits the chain's policy: gas mode, deployers. Done when the 
 See t-152 (ADR-0025): no deployer list; the deploy role is checked on the submitter, and the Devices panel grants and removes it.
 ```
 
-### welive.here as a library wallet (backlog 2)
-- id: t-165
+### The chain policy
+- id: t-174
 - parent: t-151
-- tags: identity, wallets, size-M
+- tags: identity, wallets, size-L
 - history:
-  - Next @ 2026-11-29T13:36:22Z by Claude
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+  - Next @ 2026-11-29T21:00:00Z by Claude (the chain policy is next, roadmap step 1)
 
 ```md
-welive.here becomes a wallet for the app: it serves the `mychain-wallet/1` protocol (`serveWallet`) so "A wallet at a URL" can point at it. Follows t-164; repeat its browser check with welive.here in place of the simple wallet. Design: `docs/superpowers/specs/2026-11-29-wallet-grant-signer-design.md`.
+The chain policy: replace `ROOT_ADMIN` and Onboarding's code rules (roadmap step 2). Backlog 8 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
 ```
 
 ## Doing

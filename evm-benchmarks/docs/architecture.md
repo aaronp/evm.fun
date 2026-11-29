@@ -82,7 +82,7 @@ Date: 2026-11-28 · Status: draft · Related: [`identity.md`](identity.md), ADRs
    ChainAccess roles, Session grants and the worker's gate; `eligible()` is where it plugs in.
 2. **Policy references for the host.** The worker asks `(root, deployPolicy)` instead of Onboarding codes and
    `ROOT_ADMIN`; sponsorship as a cross-chain rule.
-3. **welive.here transport.** The transport is built (`@mychain/wallet-window`, `mychain-wallet/1`); welive.here serving it is t-165.
+3. **welive.here transport.** The transport is built (`@mychain/wallet-window`, `mychain-wallet/1`); welive.here as a wallet (library first, popup wallet optional; kind to decide) is t-165.
 4. **Thresholds and the inbox.** `kt` on KeyGroups; a contract that collects signatures on one action.
 5. **The eyam.fun case study.** `Members`/`RequestedUsers`, sign-in via welive.here, the personal chain, sessions.
 6. **Package split.** The Cloudflare host out of `node`; the client library free of the host.
