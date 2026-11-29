@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Address, Hex } from 'viem'
 import { wasmUrl } from 'revm-wasm/wasm-url' // Vite emits and rewrites this asset URL
-import { BrowserKeyStore, IndexedDbKeyPersistence, WrongPassphrase, passphraseProvider, type KeyStore } from '@evmb/keys'
+import { BrowserKeyVault, IndexedDbKeyPersistence, WrongPassphrase, passphraseProvider, type KeyVault } from '@evmb/keys'
 import { IndexedDbWorkspaceStorage, Workspace } from '@evmb/workspace'
 import { WalletError, type Wallets } from '@mychain/signer'
 import type { UnlockPrompt } from './keys/UnlockDialog'
@@ -19,7 +19,7 @@ export const DEFAULT_WALLET = THIS_BROWSER
 export type Notice = { text: string; kind: 'ok' | 'warn' }
 export type AppState = {
   workerUrl: string
-  keys: BrowserKeyStore
+  keys: BrowserKeyVault
   /** addresses held in this browser */
   held: Address[]
   me?: Address
@@ -89,7 +89,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })
       },
     })
-    const store = new BrowserKeyStore({ persistence, provider })
+    const store = new BrowserKeyVault({ persistence, provider })
     // Runs fn, re-asking on a wrong passphrase (the dialog stays open, busy, until fn settles).
     // ponytail: one dialog; a second concurrent prompt replaces the first (whose ask then never settles)
     async function unlocked<A>(fn: () => Promise<A>): Promise<A> {
@@ -106,7 +106,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     }
     // What the Workspace signs with: every unlock it triggers goes through the dialog.
-    const keys: KeyStore = {
+    const keys: KeyVault = {
       id: store.id,
       list: () => store.list(),
       hasKey: (a) => store.hasKey(a),

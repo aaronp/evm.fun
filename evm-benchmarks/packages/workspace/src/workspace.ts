@@ -4,7 +4,7 @@ import { toAccount } from 'viem/accounts'
 import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, toHex, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
-import type { KeyStore } from '@evmb/keys'
+import type { KeyVault } from '@evmb/keys'
 import { WalletError, type Grant, type GrantRequest, type Payload, type Scope, type Wallet, type Wallets } from '@mychain/signer'
 import { Aliases, ChainAccess, HttpApi, KeyGroup, Onboarding, Profile, Session } from '@evmb/contracts'
 import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, liveSync, mined, parseMapping, redeemTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
@@ -37,7 +37,7 @@ export type SessionView = { key: Address; siteHash: Hex; expiry: number; chainWr
 export type SessionGrant = { target: Address; read: boolean; write: boolean }
 type Call = { to: Address; abi: Abi; fn: string; args: unknown[] }
 type Options = {
-  workerUrl: string; keys: KeyStore; me: Address; storage: WorkspaceStorage; wasm: NodeConfig['wasm']
+  workerUrl: string; keys: KeyVault; me: Address; storage: WorkspaceStorage; wasm: NodeConfig['wasm']
   /** where followers keep their copies (keyed by chain id); none: each follower boots from the cloud */
   followerStore?: FollowerStore
   /** who signs identity actions and codes, by wallet id (`keys` signs as `me` only: the txs that carry them, and their role calls) */

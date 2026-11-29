@@ -6,7 +6,7 @@ export const FIRST_RUN = "It encrypts your keys in this browser; it can't be rec
 export const MISMATCH = "Passphrases don't match"
 /** First run only: the confirmation must match, or the key is lost to a typo. */
 export const confirmError = (pass: string, confirm: string) => (confirm && confirm !== pass ? MISMATCH : '')
-// BrowserKeyStore's own purposes; others (from the workspace) are shown as given
+// BrowserKeyVault's own purposes; others (from the workspace) are shown as given
 const PURPOSES: Record<string, string> = { generate: 'Generate a key', import: 'Import a key' }
 
 export type UnlockPrompt = { purpose: string; firstRun: boolean; error: string; busy: boolean }

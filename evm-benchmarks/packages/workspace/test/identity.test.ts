@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, type Abi, type Address, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { Aliases, KeyGroup, Profile } from '@evmb/contracts'
-import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
+import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, mined, redeemTx } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
@@ -15,7 +15,7 @@ const A = acct('id-a'), B = acct('id-b'), K = acct('id-k'), RB = acct('id-rb'), 
 let w: Awaited<ReturnType<typeof startWorker>>
 let prompts = 0
 const persistence = new MemoryKeyPersistence()
-const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => (prompts++, 'pw') }) })
+const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => (prompts++, 'pw') }) })
 const storage = new MemoryWorkspaceStorage()
 // signs identity actions with the first key of `me` this store holds, without asking
 const wallets = () => { const ws = createWallets(); ws.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true })); return ws }

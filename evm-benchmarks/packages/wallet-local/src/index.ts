@@ -2,8 +2,8 @@ import type { Address } from 'viem'
 import type { LocalAccount } from 'viem/accounts'
 import { inScope, WalletError, type Grant, type GrantRequest, type KeyInfo, type Payload, type Scope, type Wallet } from '@mychain/signer'
 
-/** What a key store offers (`@evmb/keys` KeyStore fits). */
-export type KeyStore = {
+/** What a key store offers (`@evmb/keys` KeyVault fits). */
+export type KeyVault = {
   list(): Promise<Address[]>
   resolve(a: Address, purpose: string): Promise<{ withSigner<A>(fn: (signer: LocalAccount) => Promise<A>): Promise<A> }>
 }
@@ -22,7 +22,7 @@ const scopeOf = ({ purpose: _p, keys: _k, origin: _o, ...scope }: GrantRequest):
 const sameScope = (a: Scope, b: Scope) => JSON.stringify(norm(a)) === JSON.stringify(norm(b))
 const norm = (s: Scope) => [s.chain, s.chainId, s.salt?.toLowerCase(), lc(s.contract), s.functions?.map(lc), s.session?.toLowerCase()]
 
-export function localWallet(ks: KeyStore, policy: LocalPolicy, store?: Storage): Wallet {
+export function localWallet(ks: KeyVault, policy: LocalPolicy, store?: Storage): Wallet {
   const memory = new Map<string, string>()
   const read = (k: string) => store ? store.getItem(k) : memory.get(k) ?? null
   const drop = (k: string) => { if (store) store.removeItem(k); else memory.delete(k) }

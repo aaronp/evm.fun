@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { keccak256, toBytes, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
+import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
 import { startWorker, wasm, noWallets } from './harness'
@@ -11,7 +11,7 @@ const A = acct('gm-a'), bob = acct('gm-bob').a.address, carol = acct('gm-carol')
 const erin = acct('gm-erin').a.address, frank = acct('gm-frank').a.address
 let w: Awaited<ReturnType<typeof startWorker>>, a: Workspace, id: string
 const persistence = new MemoryKeyPersistence()
-const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 
 beforeAll(async () => {
   w = await startWorker()

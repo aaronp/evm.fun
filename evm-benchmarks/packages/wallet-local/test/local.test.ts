@@ -3,12 +3,12 @@ import { type Address, type Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts'
 import { WalletError, type GrantRequest, type Payload } from '@mychain/signer'
 import { conformance } from '@mychain/signer/conformance'
-import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '../../keys/src'
+import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '../../keys/src'
 import { localWallet, type Decision, type LocalPolicy } from '../src'
 
-async function setup(mode: 'wallet' | 'session', policy: 'auto' | 'confirm' = 'auto', confirm = async () => true, store?: Storage, shared?: { ks: BrowserKeyStore; held: Address }) {
+async function setup(mode: 'wallet' | 'session', policy: 'auto' | 'confirm' = 'auto', confirm = async () => true, store?: Storage, shared?: { ks: BrowserKeyVault; held: Address }) {
   const persistence = new MemoryKeyPersistence()
-  const ks = shared?.ks ?? new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+  const ks = shared?.ks ?? new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
   const held = shared?.held ?? await ks.generate()
   let next: 'approve' | 'deny' = 'approve'
   let decides = 0

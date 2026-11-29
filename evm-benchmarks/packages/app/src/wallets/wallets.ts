@@ -1,7 +1,7 @@
 // The wallets that sign identity actions, by id: this browser (the app's own key store), copy and paste, and the simple wallet (in a popup).
 import type { Address, Hex } from 'viem'
 import { createWallets, inScope, WalletError, type GrantRequest, type KeyInfo, type Payload, type Wallet, type Wallets } from '@mychain/signer'
-import { localWallet, type KeyStore, type LocalPolicy } from '@mychain/wallet-local'
+import { localWallet, type KeyVault, type LocalPolicy } from '@mychain/wallet-local'
 import { popupLink, windowWallet } from '@mychain/wallet-window'
 
 const same = (a: string, b?: string) => !!b && a.toLowerCase() === b.toLowerCase()
@@ -12,7 +12,7 @@ export const THIS_BROWSER = 'this-browser'
  * The app's key store as a wallet: each grant takes the first key of the request it holds (`me` first), signing in
  * wallet mode without asking (the key store asks for the passphrase). `confirm` is never asked under that policy.
  */
-export function browserWallet(keys: KeyStore, confirm: LocalPolicy['confirm'] = async () => false, me?: Address): Wallet {
+export function browserWallet(keys: KeyVault, confirm: LocalPolicy['confirm'] = async () => false, me?: Address): Wallet {
   return localWallet(keys, {
     decide: async (_r, held) => ({ key: held.find((k) => same(k, me)) ?? held[0]!, mode: 'wallet', policy: 'auto' }),
     confirm,
@@ -61,7 +61,7 @@ export function manualWallet(ui: ManualUi): Wallet {
  * The app's wallets by id: this browser, copy and paste, and the simple wallet (a popup at `simpleUrl`).
  * `prime(id)`, called synchronously in a click before any await, opens that wallet's popup when it has one.
  */
-export function appWallets(d: { keys: KeyStore; me?: Address; manual: ManualUi; simpleUrl: string }): { wallets: Wallets; prime(id: string): void } {
+export function appWallets(d: { keys: KeyVault; me?: Address; manual: ManualUi; simpleUrl: string }): { wallets: Wallets; prime(id: string): void } {
   const wallets = createWallets()
   const primes = new Map<string, () => void>()
   wallets.register(THIS_BROWSER, browserWallet(d.keys, undefined, d.me), 'This browser')

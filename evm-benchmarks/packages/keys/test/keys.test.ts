@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { hexToBytes, recoverMessageAddress, type Hex } from 'viem'
-import { BrowserKeyStore, KeyNotFound, MemoryKeyPersistence, WrongPassphrase, passphraseProvider, type StoredKey } from '../src'
+import { BrowserKeyVault, KeyNotFound, MemoryKeyPersistence, WrongPassphrase, passphraseProvider, type StoredKey } from '../src'
 
 function setup(answers: (string | null)[] | string = 'hunter2', persistence = new MemoryKeyPersistence()) {
   const asked: string[] = []
@@ -9,17 +9,17 @@ function setup(answers: (string | null)[] | string = 'hunter2', persistence = ne
     asked.push(purpose)
     return typeof answers === 'string' ? answers : (answers.shift() ?? null)
   }
-  const store = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask }) })
+  const store = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask }) })
   return { store, persistence, asked }
 }
 
-const sign = (store: BrowserKeyStore, a: Hex, purpose = 'test') =>
+const sign = (store: BrowserKeyVault, a: Hex, purpose = 'test') =>
   store.resolve(a, purpose).then((s) => s.withSigner((signer) => signer.signMessage({ message: 'hi' })))
 
 const includes = (hay: Uint8Array, needle: Uint8Array) =>
   Buffer.from(hay).indexOf(Buffer.from(needle)) !== -1
 
-describe('BrowserKeyStore', () => {
+describe('BrowserKeyVault', () => {
   test('generate → list/hasKey; resolve signs a message recoverable to the address', async () => {
     const { store } = setup()
     const a = await store.generate()
@@ -100,7 +100,7 @@ describe('BrowserKeyStore', () => {
     const persistence = new MemoryKeyPersistence()
     const asked: string[] = []
     const provider = passphraseProvider({ persistence, ask: async (p) => (asked.push(p), 'pw') })
-    const store = new BrowserKeyStore({ persistence, provider, idleLockMs: 20 })
+    const store = new BrowserKeyVault({ persistence, provider, idleLockMs: 20 })
     const a = await store.generate()
     await Bun.sleep(60)
     await sign(store, a)

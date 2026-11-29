@@ -1,10 +1,10 @@
 import { bytesToHex, getAddress, hexToBytes, type Address, type Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount, type LocalAccount } from 'viem/accounts'
 import { aesKey, decrypt, encrypt, randomBytes } from './crypto'
-import { KeyNotFound, WrongPassphrase, type Unlocked, type KeyGenerator, type KeyPersistence, type KeyScope, type KeyStore, type StoredKey, type UnlockProvider } from './types'
+import { KeyNotFound, WrongPassphrase, type Unlocked, type KeyGenerator, type KeyPersistence, type KeyScope, type KeyVault, type StoredKey, type UnlockProvider } from './types'
 
 /** Keys encrypted at rest (AES-256-GCM, key from the provider's grant); decrypted signers kept until lock() or idle. */
-export class BrowserKeyStore implements KeyStore, KeyGenerator {
+export class BrowserKeyVault implements KeyVault, KeyGenerator {
   readonly id = 'browser'
   private readonly persistence: KeyPersistence
   private readonly provider: UnlockProvider

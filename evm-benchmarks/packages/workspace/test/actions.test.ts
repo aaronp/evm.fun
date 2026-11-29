@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { keccak256, parseSignature, serializeCompactSignature, signatureToCompactSignature, toBytes, type Abi, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { KeyGroup } from '@evmb/contracts'
-import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
+import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, codeHash } from '@evmb/node'
 import { createWallets, type Grant, type Wallet } from '@mychain/signer'
 import { memoryWallet } from '@mychain/signer/memory'
@@ -17,7 +17,7 @@ const B = (n: number) => acct(`act-b${n}`).address
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 let w: Awaited<ReturnType<typeof startWorker>>
 let ws: Workspace
-const store = () => { const persistence = new MemoryKeyPersistence(); return new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) }) }
+const store = () => { const persistence = new MemoryKeyPersistence(); return new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) }) }
 const keys = store(), walletKeys = store()
 const auto = { decide: async (_r: unknown, held: Hex[]) => ({ key: held[0]!, mode: 'wallet' as const, policy: 'auto' as const }), confirm: async () => true }
 // memory wallets whose keys are in root's `me`, each recorded under its own wallet id (an outsider's isn't)

@@ -1,6 +1,6 @@
 // A simple browser wallet: holds keys, shows grant and sign requests, answers mychain-wallet/1 on its opener.
 import type { Address, Hex } from 'viem'
-import { BrowserKeyStore, IndexedDbKeyPersistence, passphraseProvider } from '../../packages/keys/src'
+import { BrowserKeyVault, IndexedDbKeyPersistence, passphraseProvider } from '../../packages/keys/src'
 import { localWallet } from '../../packages/wallet-local/src'
 import { openerLink, serveWallet } from '../../packages/wallet-window/src'
 import { describe } from './describe'
@@ -9,7 +9,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const persistence = new IndexedDbKeyPersistence()
 // ponytail: window.prompt as the passphrase dialog; a real one when this needs to look like a product
 const provider = passphraseProvider({ persistence, ask: async purpose => prompt(`Passphrase (${purpose})`) })
-const store = new BrowserKeyStore({ persistence, provider })
+const store = new BrowserKeyVault({ persistence, provider })
 
 const say = (t: string) => { $('status').textContent = t }
 async function show() {

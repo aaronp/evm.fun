@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { hexToBytes, keccak256, toBytes, type Abi, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { HttpApi } from '@evmb/contracts'
-import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
+import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace, defaultMapping, mappingText, sha256Hex, type Mapping } from '../src'
 import { startWorker, wasm, noWallets } from './harness'
@@ -13,7 +13,7 @@ const A = acct('api-a'), B = acct('api-b'), C = acct('api-c')
 let w: Awaited<ReturnType<typeof startWorker>>
 let prompts = 0
 const persistence = new MemoryKeyPersistence()
-const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => (prompts++, 'pw') }) })
+const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => (prompts++, 'pw') }) })
 const storage = new MemoryWorkspaceStorage()
 const open = (me: Address) => Workspace.open({ workerUrl: w.url, keys, me, storage, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
 const kvAbi = KeyValueStore.abi as Abi

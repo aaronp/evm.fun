@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { encodeFunctionData, keccak256, toBytes, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { ChainAccess } from '@evmb/contracts'
-import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
+import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, NodeClient, accessTx, mined } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
 import { adminKey, admin, startWorker, wasm, noWallets } from './harness'
@@ -11,7 +11,7 @@ const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a
 const A = acct('ac-a'), B = acct('ac-b'), C = acct('ac-c'), W = acct('ac-w'), O = acct('ac-o')
 let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
-const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 const aStorage = new MemoryWorkspaceStorage()
 const open = (me: Address, storage = me === A.a.address ? aStorage : new MemoryWorkspaceStorage()) =>
   Workspace.open({ workerUrl: w.url, keys, me, storage, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })

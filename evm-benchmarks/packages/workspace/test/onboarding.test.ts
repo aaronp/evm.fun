@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { keccak256, toBytes, type Abi, type Address } from 'viem'
 import { ChainAccess, KeyGroup } from '@evmb/contracts'
 import { privateKeyToAccount } from 'viem/accounts'
-import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
+import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
@@ -14,7 +14,7 @@ const carlKey = keccak256(toBytes('o-carl')), carl = privateKeyToAccount(carlKey
 const wendyKey = keccak256(toBytes('o-wendy')), wendy = privateKeyToAccount(wendyKey) // writes root, not in `me`
 let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
-const keys = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 /** `me`'s workspace; its wallet holds only `holds` (codes are signed by a key of root's `me` through it, sent from `me`). */
 const open = (me: Address, holds = me) => {
   const wallets = createWallets()

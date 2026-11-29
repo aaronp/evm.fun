@@ -14,7 +14,7 @@ export type UnlockProvider = {
   withUnlocked<A>(o: UnlockOptions, fn: (g: Unlocked) => Promise<A>): Promise<A>
 }
 export type KeyScope = { withSigner<A>(fn: (signer: LocalAccount) => Promise<A>): Promise<A> }
-export type KeyStore = {
+export type KeyVault = {
   readonly id: string
   hasKey(a: Address): Promise<boolean>
   list(): Promise<Address[]>
