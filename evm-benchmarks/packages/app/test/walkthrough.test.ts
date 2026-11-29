@@ -1,0 +1,121 @@
+import { describe, expect, test } from 'bun:test'
+import type { Workspace } from '@evmb/workspace'
+import type { Wallets } from '@mychain/signer'
+import { advance, parseAuto } from '../src/walkthrough/engine'
+import { rootMovesToAWallet as w } from '../src/walkthrough/rootMovesToAWallet'
+
+const ROOT = '0x1111111111111111111111111111111111111111'
+const MINE = '0x2222222222222222222222222222222222222222'
+const SIMPLE = '0x3333333333333333333333333333333333333333'
+const key = (k: string, walletId = '') => ({ key: k, algorithm: 'secp256k1', name: '', signingUrl: walletId, walletId, addedAt: 0 })
+type Code = { hash: string; issuer: string; grants: { chainId: string }[] }
+
+/** A world the checks read: root's `me`, this browser's keys, the codes and the chain list. */
+function world() {
+  const o = { me: [key(ROOT)], held: [] as string[], codes: [] as Code[], chains: [] as { id: string }[] }
+  const ws = {
+    identity: async (id: string) => (id === 'root' ? { keyGroup: '0x', profile: '0x', sessions: '0x', on: false, keys: o.me } : null),
+    walletOf: (k: { walletId: string }) => k.walletId || 'this-browser',
+    codes: async () => o.codes,
+    chains: () => o.chains,
+  } as unknown as Workspace
+  const wallets = {
+    get: (id: string) => (id === 'this-browser' ? { ok: true, label: 'This browser', wallet: { keys: async () => o.held.map((address) => ({ address })) } } : { ok: false, reason: 'not-found' }),
+    list: () => [],
+  } as unknown as Wallets
+  const state: Record<string, string> = {}
+  const check = (id: string) => w.steps.find((s) => s.id === id)!.check({ ws, wallets, state })
+  return { o, state, check }
+}
+
+describe('engine', () => {
+  test('advance moves only on pass, and not past the last step', () => {
+    expect(advance(w, 0, { pass: false })).toBe(0)
+    expect(advance(w, 0, { pass: true })).toBe(1)
+    expect(advance(w, w.steps.length - 1, { pass: true })).toBe(w.steps.length - 1)
+  })
+  test('parseAuto', () => {
+    expect(parseAuto('5s')).toBe(5000)
+    expect(parseAuto('1500ms')).toBe(1500)
+    expect(parseAuto('3')).toBe(3000)
+    expect(parseAuto('off')).toBeNull()
+    expect(parseAuto('0')).toBeNull()
+    expect(parseAuto('soon')).toBeUndefined()
+    expect(parseAuto(null)).toBeUndefined()
+  })
+})
+
+describe('Root moves to a wallet', () => {
+  test('six steps in order', () => {
+    expect(w.id).toBe('root-moves-to-a-wallet')
+    expect(w.title).toBe('Root moves to a wallet')
+    expect(w.steps.map((s) => s.id)).toEqual(['import-root', 'add-browser-key', 'add-simple-wallet-key', 'issue-code', 'remove-root', 'create-chain'])
+  })
+
+  test('1: fails until this browser holds a key root lists; records it', async () => {
+    const { o, state, check } = world()
+    o.held = [MINE]
+    expect((await check('import-root')).pass).toBe(false)
+    o.held = [MINE, ROOT.toUpperCase().replace('0X', '0x')]
+    expect((await check('import-root')).pass).toBe(true)
+    expect(state.root?.toLowerCase()).toBe(ROOT)
+  })
+
+  test('2: fails while only the ROOT key is this browser’s; passes on this browser’s own key, recorded with or without an id', async () => {
+    const { o, state, check } = world()
+    state.root = ROOT
+    expect((await check('add-browser-key')).pass).toBe(false)
+    o.me = [key(ROOT), key(MINE, 'manual')]
+    expect((await check('add-browser-key')).pass).toBe(false)
+    o.me = [key(ROOT), key(MINE, 'this-browser')]
+    expect((await check('add-browser-key')).pass).toBe(true)
+    o.me = [key(ROOT), key(MINE)]
+    expect((await check('add-browser-key')).pass).toBe(true)
+    delete state.root
+    expect((await check('add-browser-key')).pass).toBe(false)
+  })
+
+  test('3: passes once root lists a simple-wallet key', async () => {
+    const { o, check } = world()
+    expect((await check('add-simple-wallet-key')).pass).toBe(false)
+    o.me = [key(ROOT), key(SIMPLE, 'simple-wallet')]
+    expect((await check('add-simple-wallet-key')).pass).toBe(true)
+  })
+
+  test('4: fails on codes from before the step opened or by another key; passes on a new code by the simple wallet’s key', async () => {
+    const { o, state, check } = world()
+    o.me = [key(ROOT), key(MINE, 'this-browser'), key(SIMPLE, 'simple-wallet')]
+    o.codes = [{ hash: '0xold', issuer: SIMPLE, grants: [] }]
+    expect((await check('issue-code')).pass).toBe(false) // opens the step: the old code is snapshotted
+    o.codes = [{ hash: '0xroot', issuer: ROOT, grants: [] }, ...o.codes]
+    expect((await check('issue-code')).pass).toBe(false)
+    o.codes = [{ hash: '0xnew', issuer: SIMPLE, grants: [] }, ...o.codes]
+    expect((await check('issue-code')).pass).toBe(true)
+    expect(state.code).toBe('0xnew')
+  })
+
+  test('5: passes once the ROOT key is gone from root’s me', async () => {
+    const { o, state, check } = world()
+    state.root = ROOT
+    expect((await check('remove-root')).pass).toBe(false)
+    o.me = [key(MINE, 'this-browser'), key(SIMPLE, 'simple-wallet')]
+    expect((await check('remove-root')).pass).toBe(true)
+  })
+
+  test('6: passes once a chain on the list was granted by step 4’s code', async () => {
+    const { o, state, check } = world()
+    state.code = '0xnew'
+    o.codes = [{ hash: '0xnew', issuer: SIMPLE, grants: [] }, { hash: '0xold', issuer: SIMPLE, grants: [{ chainId: 'c1' }] }]
+    o.chains = [{ id: 'c1' }]
+    expect((await check('create-chain')).pass).toBe(false)
+    o.codes[0]!.grants = [{ chainId: 'c2' }]
+    expect((await check('create-chain')).pass).toBe(false) // granted, but not on this list
+    o.chains.push({ id: 'c2' })
+    expect((await check('create-chain')).pass).toBe(true)
+  })
+
+  test('a check whose read fails says why and fails', async () => {
+    const r = await w.steps[2]!.check({ ws: { identity: async () => { throw new Error('refused') } } as unknown as Workspace, wallets: {} as Wallets, state: {} })
+    expect(r).toEqual({ pass: false, why: 'Couldn’t read root: refused' })
+  })
+})

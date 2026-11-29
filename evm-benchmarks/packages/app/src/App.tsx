@@ -37,6 +37,9 @@ import type { NewDraft } from './studio/CreateTab'
 import type { Plain } from './onboarding/view'
 import { STATUS, afterCreate, afterDeployError, chainFromSearch, checkChainName, codeFromSearch, linkDialog, openRefusalCopy, refusalCopy } from './chains/view'
 import { cancelled, text, useApp, type Notice } from './state'
+import { Ribbon } from './walkthrough/Ribbon'
+import { rootMovesToAWallet } from './walkthrough/rootMovesToAWallet'
+import type { Go } from './walkthrough/types'
 import { C, FONT } from './theme'
 
 /** The layout, all state injected: app bar (with `heading`), notice, nav + `aside` + main, footer (with `chain`). */
@@ -46,6 +49,8 @@ export function Shell(p: {
   query?: string; onQuery?(q: string): void
   notice?: Notice; onDismiss?(): void; children?: ReactNode
   heading?: ReactNode; aside?: ReactNode; chain?: { label: string; dot: string }
+  /** the walkthrough, above the page */
+  ribbon?: ReactNode
 }) {
   return (
     <div style={{ fontFamily: FONT.sans, color: C.ink, background: C.bg, height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
@@ -56,6 +61,7 @@ export function Shell(p: {
           <button type="button" onClick={p.onDismiss} className="hov" style={{ minHeight: 32, padding: '0 12px', border: 0, borderRadius: 8, background: 'transparent', font: 'inherit', fontSize: 13, fontWeight: 600, color: 'inherit', cursor: 'pointer' }}>Dismiss</button>
         </div>
       )}
+      {p.ribbon}
       <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', overflow: 'hidden' }}>
         <Nav open={p.navOpen} section={p.section} contactCount={p.contactCount} chainCount={p.chainCount} contractCount={p.contractCount} onPick={p.onSection} />
         {p.aside}
@@ -75,6 +81,7 @@ export function App() {
   const [, rerender] = useState(0)
   const [selected, setSelected] = useState<string>()
   const [retrying, setRetrying] = useState(false)
+  const [walking, setWalking] = useState(false)
   // plain codes issued in this session (by hash), never persisted
   const [plain] = useState<Plain>(() => new Map())
   // a ?code= link: read once, then dropped from the URL; it opens New chain, and Deploy (filled in) after the create.
@@ -257,6 +264,14 @@ export function App() {
   const openNew = () => { setSection('chains'); setDialog({ kind: 'new' }) }
   const openShared = () => { setSection('chains'); setDialog({ kind: 'open' }) }
   const pick = (id: string) => { setSection('chains'); setSelected(id) }
+  // a walkthrough step's page: You (with root's keys), root, root's Onboarding, or the chain list
+  const go = (g: Go) => {
+    setPane(undefined)
+    if (g === 'you') { setSection('contacts'); setContactSel(undefined); setSelected('root') }
+    else if (g === 'root') pick('root')
+    else if (g === 'onboarding') { setSection('contracts'); setSelected('root'); setPane({ id: 'root', kind: 'detail', alias: 'onboarding' }) }
+    else { setSection('chains'); setSelected(undefined) }
+  }
 
   const create = async (name: string, desc: string) => {
     const c = await ws!.createChain(name, desc)
@@ -312,6 +327,7 @@ export function App() {
         chainCount={s.workspace?.chains().length ?? 0} contractCount={contractCount} workerUrl={s.workerUrl}
         query={contactQuery} onQuery={setContactQuery}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)}
+        ribbon={walking && <Ribbon walkthroughs={[rootMovesToAWallet]} ws={ws} wallets={s.wallets} me={s.me} onGo={go} onExit={() => setWalking(false)} />}
         heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setOpened(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
         aside={section === 'contacts'
           ? <ContactsList sections={contactRows(people?.contacts ?? [], people?.groups ?? [], s.held, contactQuery)} selected={sel}
@@ -324,6 +340,7 @@ export function App() {
         profile={{
           open: profileOpen, me: s.me, keys: s.held, onToggle: () => setProfileOpen(!profileOpen),
           onChoose: s.choose, onGenerate: () => void s.generate(), onImport: () => setImporting(true), onLock: s.lock,
+          onWalkthroughs: () => setWalking(true),
         }}
       >
         {section === 'contacts' && people && (pickedContact

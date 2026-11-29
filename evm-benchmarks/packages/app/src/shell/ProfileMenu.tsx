@@ -4,9 +4,11 @@ import { C, FONT, S, short } from '../theme'
 export type ProfileProps = {
   open: boolean; me?: Address; keys: Address[]
   onToggle(): void; onChoose(a: Address): void; onGenerate(): void; onImport(): void; onLock(): void
+  /** opens the walkthroughs above the page */
+  onWalkthroughs?(): void
 }
 
-/** The prototype's profile menu: "You" + my address, the other held keys to switch to, Generate key, Import key…, Lock. */
+/** The prototype's profile menu: "You" + my address, the other held keys to switch to, Generate key, Import key…, Walkthroughs, Lock. */
 export function ProfileMenu(p: ProfileProps) {
   const item = (label: string, run: () => void, mono = false) => (
     <button key={label} type="button" role="menuitem" className="hov" onClick={() => { p.onToggle(); run() }}
@@ -28,6 +30,7 @@ export function ProfileMenu(p: ProfileProps) {
           {p.keys.filter((a) => a !== p.me).map((a) => item(`Use ${short(a)}`, () => p.onChoose(a), true))}
           {item('Generate key', p.onGenerate)}
           {item('Import key…', p.onImport)}
+          {p.onWalkthroughs && item('Walkthroughs', p.onWalkthroughs)}
           {item('Lock', p.onLock)}
         </div>
       )}
