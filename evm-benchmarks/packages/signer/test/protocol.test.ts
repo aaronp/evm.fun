@@ -19,6 +19,28 @@ test('parseRequest: not ours or malformed is undefined', () => {
   expect(parseRequest({ v: PROTOCOL, id: '3', op: 'sign', grant: 'g' })).toBeUndefined()
   for (const m of [null, undefined, 'keys', 42, []]) expect(parseRequest(m)).toBeUndefined()
 })
+test('parseRequest: a malformed grant request is undefined', () => {
+  const grant = requests[1] as Extract<Request, { op: 'grant' }>
+  const bad: Record<string, unknown>[] = [
+    { origin: 'https://evil.example' }, { chainId: undefined }, { chainId: 1.5 }, { chainId: '1' }, { chain: 1 },
+    { contract: undefined }, { purpose: undefined }, { keys: undefined }, { keys: [1] }, { keys: 'k' },
+    { salt: 1 }, { salt: 'ab' }, { functions: '0x12345678' }, { functions: [1] }, { functions: ['12345678'] }, { session: 1 },
+  ]
+  for (const b of bad) expect(parseRequest({ ...grant, request: { ...grant.request, ...b } })).toBeUndefined()
+  expect(parseRequest({ ...grant, request: {} })).toBeUndefined()
+  const full = { ...grant, request: { ...grant.request, salt: `0x${'ab'.repeat(32)}`, functions: ['0x12345678'], session: '0x0000000000000000000000000000000000000055' } }
+  expect(parseRequest(full)).toEqual(full as Request)
+})
+test('parseRequest: a malformed sign payload is undefined', () => {
+  const sign = requests[2] as Extract<Request, { op: 'sign' }>
+  for (const p of [{}, { ...payload, kind: 'message' }, { kind: 'typed' }, { kind: 'typed', typedData: 'x' }])
+    expect(parseRequest({ ...sign, payload: p })).toBeUndefined()
+  for (const k of ['domain', 'types', 'primaryType', 'message']) {
+    const typedData: Record<string, unknown> = { ...payload.typedData }
+    delete typedData[k]
+    expect(parseRequest({ ...sign, payload: { kind: 'typed', typedData } })).toBeUndefined()
+  }
+})
 test('parseReply: ok, error and ready', () => {
   const ok = { v: PROTOCOL, id: '1', ok: true, result: [] }
   const err = { v: PROTOCOL, id: '1', ok: false, code: 'denied', message: 'no' }

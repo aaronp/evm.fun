@@ -43,3 +43,15 @@ test('session mode: another target, or another verifyingContract, is not', () =>
   expect(inScope(scope, 'session', action({ to: session }))).toBe(false)
   expect(inScope({ ...scope, session: undefined }, 'session', approve(contract))).toBe(false)
 })
+test('only an exact Action is in scope: primaryType and types bind what gets hashed', () => {
+  const p = action()
+  const td = (o: Partial<Payload['typedData']>): Payload => ({ kind: 'typed', typedData: { ...p.typedData, ...o } })
+  const DOMAIN = [{ name: 'name', type: 'string' }]
+  expect(inScope(scope, 'wallet', td({ primaryType: 'Order', types: { ...ACTION, Order: [{ name: 'x', type: 'uint256' }] } }))).toBe(false)
+  expect(inScope(scope, 'wallet', td({ primaryType: 'EIP712Domain' }))).toBe(false)
+  expect(inScope(scope, 'wallet', td({ types: { ...ACTION, EIP712Domain: DOMAIN } }))).toBe(false)
+  expect(inScope(scope, 'wallet', td({ types: { ...ACTION, Extra: [{ name: 'x', type: 'uint256' }] } }))).toBe(false)
+  expect(inScope(scope, 'wallet', td({ types: { Action: [{ name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint64' }] } }))).toBe(false)
+  expect(inScope(scope, 'wallet', td({ types: { Action: [...ACTION.Action, { name: 'x', type: 'uint256' }] } }))).toBe(false)
+  expect(inScope(scope, 'session', { kind: 'typed', typedData: { ...approve(contract).typedData, types: { ...ACTION, EIP712Domain: DOMAIN } } })).toBe(false)
+})

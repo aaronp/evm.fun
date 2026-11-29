@@ -16,12 +16,25 @@ export type GrantResult = { grant: string; key: KeyInfo; scope: Scope; mode: Gra
 const obj = (m: unknown): m is Record<string, unknown> => typeof m === 'object' && m !== null && !Array.isArray(m)
 const str = (m: unknown): m is string => typeof m === 'string'
 
+const hex = (m: unknown): boolean => str(m) && m.startsWith('0x')
+const opt = (m: unknown, ok: (m: unknown) => boolean) => m === undefined || ok(m)
+const strs = (m: unknown) => Array.isArray(m) && m.every(str)
+
+function grantRequest(r: Record<string, unknown>): boolean {
+  return !('origin' in r) && str(r.chain) && Number.isInteger(r.chainId) && str(r.contract) && str(r.purpose) && strs(r.keys)
+    && opt(r.salt, hex) && opt(r.functions, f => strs(f) && (f as string[]).every(hex)) && opt(r.session, str)
+}
+function payload(p: Record<string, unknown>): boolean {
+  const t = p.typedData
+  return p.kind === 'typed' && obj(t) && obj(t.domain) && obj(t.types) && str(t.primaryType) && obj(t.message)
+}
+
 /** `m` as a request, or undefined when it isn't ours or is malformed. */
 export function parseRequest(m: unknown): Request | undefined {
   if (!obj(m) || m.v !== PROTOCOL || !str(m.id)) return undefined
   const ok = m.op === 'keys'
-    || (m.op === 'grant' && obj(m.request))
-    || (m.op === 'sign' && str(m.grant) && obj(m.payload) && str(m.purpose))
+    || (m.op === 'grant' && obj(m.request) && grantRequest(m.request))
+    || (m.op === 'sign' && str(m.grant) && obj(m.payload) && payload(m.payload) && str(m.purpose))
     || (m.op === 'revoke' && str(m.grant))
   return ok ? m as Request : undefined
 }

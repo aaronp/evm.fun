@@ -4,11 +4,15 @@ import type { Grant, Payload, Scope } from './types'
 // Session.approve, local so this package never imports @evmb/contracts
 const SESSION_APPROVE = parseAbi(['function approve(address key, bytes32 siteHash, uint64 expiry, bool chainWrite, (address target, bool read, bool write)[] grants)'])
 
+// the only typed data a grant signs: an Action, its domain type derived from `domain` (a caller's EIP712Domain would override it)
+const ACTION = JSON.stringify([{ name: 'data', type: 'bytes' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint64' }])
+
 const same = (a: unknown, b: string | undefined) => typeof a === 'string' && b !== undefined && a.toLowerCase() === b.toLowerCase()
 
 /** Whether `p` is something a `mode` grant over `scope` may sign: its domain and inner call bind to the scope. */
 export function inScope(scope: Scope, mode: Grant['mode'], p: Payload): boolean {
-  const { domain, message } = p.typedData
+  const { domain, message, types, primaryType } = p.typedData
+  if (primaryType !== 'Action' || Object.keys(types).join() !== 'Action' || JSON.stringify(types.Action) !== ACTION) return false
   if (domain.chainId !== scope.chainId) return false
   if (scope.salt !== undefined && !same(domain.salt, scope.salt)) return false
   const data = message.data
