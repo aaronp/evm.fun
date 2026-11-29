@@ -1,10 +1,13 @@
-.PHONY: dev app build test bench report soak-node throughput-node dev-services dev-services-status dev-services-stop clear-local e2e-node deploy
+.PHONY: dev app wallet build test bench report soak-node throughput-node dev-services dev-services-status dev-services-stop clear-local e2e-node deploy
 
 dev:     ## playground dev server (http://localhost:5173)
 	bun run web:dev
 
 app: ## new app on http://localhost:5174 (or the next free port) against the local worker
 	bun run --cwd packages/app dev
+
+wallet: ## simple wallet on http://localhost:5181 (the app's "Simple wallet"; run alongside make app)
+	bun examples/simple-wallet/serve.ts
 
 build:   ## static playground site -> packages/web/dist
 	bun run web:build
