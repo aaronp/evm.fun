@@ -1,0 +1,68 @@
+import type { Address } from 'viem'
+import type { LocalAccount } from 'viem/accounts'
+import { inScope, WalletError, type Grant, type GrantRequest, type KeyInfo, type Payload, type Scope, type Wallet } from '@mychain/signer'
+
+/** What a key store offers (`@evmb/keys` KeyStore fits). */
+export type KeyStore = {
+  list(): Promise<Address[]>
+  resolve(a: Address, purpose: string): Promise<{ withSigner<A>(fn: (signer: LocalAccount) => Promise<A>): Promise<A> }>
+}
+export type Decision = { key: Address; mode: Grant['mode']; policy: 'auto' | 'confirm' } | 'deny'
+export type LocalPolicy = {
+  /** `held`: the keys of `r.keys` this store holds. */
+  decide(r: GrantRequest, held: Address[]): Promise<Decision>
+  /** Asked before each signature of a `confirm` grant. */
+  confirm(r: GrantRequest, p: Payload, purpose: string): Promise<boolean>
+}
+
+type Stored = { key: Address; mode: Grant['mode']; policy: 'auto' | 'confirm'; scope: Scope }
+
+const lc = (a: string) => a.toLowerCase()
+const scopeOf = ({ purpose: _p, keys: _k, origin: _o, ...scope }: GrantRequest): Scope => scope
+const sameScope = (a: Scope, b: Scope) => JSON.stringify(norm(a)) === JSON.stringify(norm(b))
+const norm = (s: Scope) => [s.chain, s.chainId, s.salt?.toLowerCase(), lc(s.contract), s.functions?.map(lc), s.session?.toLowerCase()]
+
+export function localWallet(ks: KeyStore, policy: LocalPolicy, store?: Storage): Wallet {
+  const memory = new Map<string, string>()
+  const read = (k: string) => store ? store.getItem(k) : memory.get(k) ?? null
+  const write = (k: string, v: string) => store ? store.setItem(k, v) : void memory.set(k, v)
+  const id = (r: GrantRequest, key: Address) => `${r.origin ?? ''}|${r.chain}|${lc(r.contract)}|${lc(key)}`
+  const heldBy = async (keys: Address[]) => { const have = (await ks.list()).map(lc); return keys.filter(k => have.includes(lc(k))) }
+
+  return {
+    async keys() { return (await ks.list()).map((address): KeyInfo => ({ address })) },
+    async grant(r) {
+      const held = await heldBy(r.keys)
+      if (!held.length) throw new WalletError('not-found')
+      let d: Stored | undefined
+      for (const k of held) {
+        const raw = read(id(r, k))
+        const s = raw ? JSON.parse(raw) as Stored : undefined
+        if (s && sameScope(s.scope, scopeOf(r))) { d = s; break }
+      }
+      if (!d) {
+        const x = await policy.decide(r, held)
+        if (x === 'deny') throw new WalletError('denied')
+        d = { ...x, scope: scopeOf(r) }
+        write(id(r, d.key), JSON.stringify(d))
+      }
+      const { key: address, mode, policy: how, scope } = d
+      const key: KeyInfo = { address }
+      let revoked = false
+      return {
+        key, scope, mode,
+        async revoke() { revoked = true },
+        signer: () => ({
+          key,
+          async sign(p, purpose) {
+            if (revoked) throw new WalletError('revoked')
+            if (!inScope(scope, mode, p)) throw new WalletError('out-of-scope')
+            if (how === 'confirm' && !await policy.confirm(r, p, purpose)) throw new WalletError('denied')
+            const scoped = await ks.resolve(address, purpose)
+            return scoped.withSigner(a => a.signTypedData(p.typedData as never))
+          },
+        }),
+      }
+    },
+  }
+}

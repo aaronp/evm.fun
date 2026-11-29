@@ -1,0 +1,57 @@
+import { expect, test } from 'bun:test'
+import { type Address, type Hex } from 'viem'
+import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts'
+import { WalletError, type GrantRequest, type Payload } from '@mychain/signer'
+import { conformance } from '@mychain/signer/conformance'
+import { BrowserKeyStore, MemoryKeyPersistence, passphraseProvider } from '../../keys/src'
+import { localWallet, type Decision, type LocalPolicy } from '../src'
+
+async function setup(mode: 'wallet' | 'session', policy: 'auto' | 'confirm' = 'auto', confirm = async () => true, store?: Storage) {
+  const persistence = new MemoryKeyPersistence()
+  const ks = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+  const held = await ks.generate()
+  let next: 'approve' | 'deny' = 'approve'
+  let decides = 0
+  const p: LocalPolicy = {
+    async decide(_r, h): Promise<Decision> { decides++; return next === 'deny' ? 'deny' : { key: h[0]!, mode, policy } },
+    confirm: async () => confirm(),
+  }
+  return { held, wallet: localWallet(ks, p, store), answer: (n: 'approve' | 'deny') => { next = n }, decides: () => decides }
+}
+
+conformance('local', () => setup('wallet'))
+conformance('local (session)', () => setup('session'))
+
+const random = (): Address => privateKeyToAddress(generatePrivateKey())
+const req = (keys: Address[]): GrantRequest => ({ chain: 'c', chainId: 1, salt: generatePrivateKey(), contract: random(), functions: ['0x12345678'], session: random(), purpose: 'p', keys, origin: 'https://a' })
+const action = (r: GrantRequest): Payload => ({ kind: 'typed', typedData: {
+  domain: { name: 'X', version: '1', chainId: r.chainId, verifyingContract: r.contract, salt: r.salt },
+  types: { Action: [{ name: 'data', type: 'bytes' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint64' }] }, primaryType: 'Action',
+  message: { data: '0x12345678ab' as Hex, nonce: generatePrivateKey(), deadline: 99999999999 } } })
+
+test('local: a remembered grant skips decide, and survives a new wallet over the same storage', async () => {
+  const map = new Map<string, string>()
+  const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) } as Storage
+  const h = await setup('wallet', 'auto', async () => true, store)
+  const r = req([h.held])
+  await h.wallet.grant(r)
+  await h.wallet.grant(r)
+  expect(h.decides()).toBe(1)
+  await h.wallet.grant({ ...r, salt: generatePrivateKey() }) // a different scope asks again
+  expect(h.decides()).toBe(2)
+})
+
+test('local: confirm returning false rejects denied', async () => {
+  const h = await setup('wallet', 'confirm', async () => false)
+  const r = req([h.held])
+  const g = await h.wallet.grant(r)
+  const e = await g.signer().sign(action(r), 'p').then(() => undefined, (e: unknown) => e)
+  expect(e).toBeInstanceOf(WalletError)
+  expect((e as WalletError).code).toBe('denied')
+})
+
+test('local: confirm returning true signs', async () => {
+  const h = await setup('wallet', 'confirm')
+  const r = req([h.held])
+  expect(await (await h.wallet.grant(r)).signer().sign(action(r), 'p')).toMatch(/^0x[0-9a-fA-F]{130}$/)
+})

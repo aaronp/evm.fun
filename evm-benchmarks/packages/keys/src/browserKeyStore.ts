@@ -56,7 +56,7 @@ export class BrowserKeyStore implements KeyStore, KeyGenerator {
 
   private async withKey<A>(purpose: string, fn: (key: CryptoKey, g: Grant) => Promise<A>): Promise<A> {
     const salt = await this.walletSalt()
-    return this.provider.withGrant({ salt, purpose }, async (g) => fn(await aesKey(g.secret, salt), g))
+    return this.provider.withUnlocked({ salt, purpose }, async (g) => fn(await aesKey(g.secret, salt), g))
   }
 
   private async open(key: CryptoKey, e: StoredKey): Promise<LocalAccount> {

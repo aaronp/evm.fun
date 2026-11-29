@@ -6,12 +6,12 @@ export type UnlockRef =
   | { readonly mechanism: 'passphrase'; readonly passphraseId: string }
   | { readonly mechanism: 'unused' }
 export type Grant = { readonly ref: UnlockRef; readonly secret: Uint8Array; readonly salt?: Uint8Array }
-export type WithGrantOptions = { readonly salt?: Uint8Array; readonly purpose?: string }
+export type UnlockOptions = { readonly salt?: Uint8Array; readonly purpose?: string }
 export type UnlockProvider = {
   readonly ref: UnlockRef
   readonly mechanism?: UnlockRef['mechanism']
-  withGrant<A>(fn: (g: Grant) => Promise<A>): Promise<A>
-  withGrant<A>(o: WithGrantOptions, fn: (g: Grant) => Promise<A>): Promise<A>
+  withUnlocked<A>(fn: (g: Grant) => Promise<A>): Promise<A>
+  withUnlocked<A>(o: UnlockOptions, fn: (g: Grant) => Promise<A>): Promise<A>
 }
 export type KeyScope = { withSigner<A>(fn: (signer: LocalAccount) => Promise<A>): Promise<A> }
 export type KeyStore = {
