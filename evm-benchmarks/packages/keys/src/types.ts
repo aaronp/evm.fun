@@ -21,6 +21,8 @@ export type KeyVault = {
   list(): Promise<Address[]>
   /** Throws KeyNotFound if the address isn't held. */
   resolve(a: Address, purpose: string): Promise<KeyScope>
+  /** True when resolve() would sign without prompting. Optional: a vault without it never needs sign-in. */
+  isOpen?(a: Address): Promise<boolean>
 }
 export type KeyGenerator = { readonly id: string; generate(): Promise<Address> }
 export type StoredKey = { address: Address; encryptedPrivateKey: Uint8Array; iv: Uint8Array; ref: UnlockRef; createdAt: number }

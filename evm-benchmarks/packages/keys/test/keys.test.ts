@@ -108,6 +108,39 @@ describe('BrowserKeyVault', () => {
     store.lock()
   })
 
+  test('isOpen: false locked, true after use, false after lock; none always open; unknown false; never asks', async () => {
+    const { store, asked } = setup()
+    const a = await store.generate()
+    store.lock()
+    asked.length = 0
+    expect(await store.isOpen(a)).toBe(false)
+    await sign(store, a)
+    expect(await store.isOpen(a)).toBe(true)
+    expect(await store.isOpen(a.toLowerCase() as Hex)).toBe(true)
+    store.lock()
+    expect(await store.isOpen(a)).toBe(false)
+    expect(await store.isOpen(privateKeyToAccount(generatePrivateKey()).address)).toBe(false)
+    const persistence = new MemoryKeyPersistence()
+    const n = new BrowserKeyVault({ persistence, provider: noneProvider({ persistence }) })
+    const b = await n.generate()
+    n.lock()
+    expect(await n.isOpen(b)).toBe(true)
+    expect(asked.length).toBe(1)
+  })
+
+  test('onLock fires on lock() and on the idle timer', async () => {
+    const persistence = new MemoryKeyPersistence()
+    let n = 0
+    const provider = passphraseProvider({ persistence, ask: async () => 'pw' })
+    const store = new BrowserKeyVault({ persistence, provider, idleLockMs: 10, onLock: () => n++ })
+    await store.generate()
+    store.lock()
+    expect(n).toBe(1)
+    await store.generate()
+    await Bun.sleep(50)
+    expect(n).toBe(2)
+  })
+
   test('unknown address → KeyNotFound', async () => {
     const { store, asked } = setup()
     await expect(store.resolve(privateKeyToAccount(generatePrivateKey()).address, 'x')).rejects.toBeInstanceOf(KeyNotFound)

@@ -11,12 +11,15 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
   private readonly mechanism: Mechanism
   private readonly idleLockMs: number
   private signers = new Map<string, Promise<LocalAccount>>()
+  private ready = new Set<string>() // addresses whose cached signer has resolved (a pending unlock isn't open)
+  private readonly onLock: (() => void) | undefined
   private salt: Promise<Uint8Array> | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private epoch = 0 // bumped by lock(); an unlock that started before a lock() doesn't cache its signer
 
   /** `provider` is the default for generate()/importKey() without a mechanism. */
-  constructor(o: { persistence: KeyPersistence; provider: UnlockProvider; providers?: UnlockProvider[]; idleLockMs?: number }) {
+  constructor(o: { persistence: KeyPersistence; provider: UnlockProvider; providers?: UnlockProvider[]; idleLockMs?: number; onLock?: () => void }) {
+    this.onLock = o.onLock
     this.persistence = o.persistence
     for (const p of [...(o.providers ?? []), o.provider]) this.providers.set(p.mechanism ?? p.ref.mechanism, p)
     this.mechanism = o.provider.mechanism ?? o.provider.ref.mechanism
@@ -42,12 +45,20 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
     return (await this.find(address)) ? address : this.add(privateKey, 'import', mechanism)
   }
 
+  /** True when a decrypted signer is cached (resolved) or the key needs no unlock; never prompts. */
+  async isOpen(a: Address): Promise<boolean> {
+    const e = await this.find(a)
+    return !!e && (e.ref.mechanism === 'none' || this.ready.has(a.toLowerCase()))
+  }
+
   /** Forget decrypted signers. */
   lock() {
     this.epoch++
     this.signers.clear()
+    this.ready.clear()
     clearTimeout(this.timer)
     this.timer = undefined
+    this.onLock?.()
   }
 
   private async find(a: Address) {
@@ -89,6 +100,7 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
         return this.withKey(purpose, e.ref.mechanism, (key) => this.open(key, e))
       })()
       this.signers.set(k, p)
+      p.then(() => { if (this.signers.get(k) === p) this.ready.add(k) }, () => {})
       p.catch(() => { if (this.signers.get(k) === p) this.signers.delete(k) })
     }
     return p.then((s) => (this.touch(), s))
@@ -107,6 +119,7 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
     })
     if (epoch === this.epoch) {
       this.signers.set(account.address.toLowerCase(), Promise.resolve(account))
+      this.ready.add(account.address.toLowerCase())
       this.touch()
     }
     return account.address
