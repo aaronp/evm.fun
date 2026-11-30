@@ -10,7 +10,9 @@ export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[
   /** a round ＋ above the table; `disabled` is the tooltip reason it can't be used */
   add?: { label: string; onClick(): void; disabled?: string }
   /** rows open a detail (a click, Enter or Space); `selected` marks the open one */
-  onSelect?(r: T): void; selected?(r: T): boolean }) {
+  onSelect?(r: T): void; selected?(r: T): boolean
+  /** a last, untitled cell at each row's right end, shown on hover or focus (`.row-action`) */
+  rowAction?(r: T): ReactNode }) {
   return (
     <>
       {p.add && (
@@ -24,11 +26,12 @@ export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[
           <thead>
             <tr style={{ background: '#F9FAFB' }}>
               {p.columns.map((c) => <th key={c.title} scope="col" style={{ ...cell, fontSize: 12, fontWeight: 600, color: C.muted }}>{c.title}</th>)}
+              {p.rowAction && <th aria-hidden="true" style={cell} />}
             </tr>
           </thead>
           <tbody>
             {p.rows.length === 0
-              ? <tr><td colSpan={p.columns.length} style={{ ...cell, borderTop: '1px solid #EAECF0', color: C.muted }}>{p.empty}</td></tr>
+              ? <tr><td colSpan={p.columns.length + (p.rowAction ? 1 : 0)} style={{ ...cell, borderTop: '1px solid #EAECF0', color: C.muted }}>{p.empty}</td></tr>
               : p.rows.map((r, i) => (
                   <tr key={i} style={{ borderTop: '1px solid #EAECF0', ...(p.onSelect ? { cursor: 'pointer' } : {}), ...(p.selected?.(r) ? { background: '#F9FAFB' } : {}) }}
                     {...(p.onSelect ? {
@@ -38,6 +41,7 @@ export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[
                       onKeyDown: (e: React.KeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); p.onSelect!(r) } },
                     } : {})}>
                     {p.columns.map((c) => <td key={c.title} style={cell}>{c.cell(r)}</td>)}
+                    {p.rowAction && <td style={{ ...cell, textAlign: 'right', padding: '4px 12px' }}><span className="row-action">{p.rowAction(r)}</span></td>}
                   </tr>
                 ))}
           </tbody>

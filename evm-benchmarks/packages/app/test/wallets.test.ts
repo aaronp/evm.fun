@@ -10,7 +10,8 @@ import { keyRows, walletError } from '../src/wallets/view'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { GenerateButton } from '../src/keys/GenerateButton'
-import { WalletPage, keyCell, protectionCell } from '../src/wallets/WalletsPage'
+import { DeleteButton, WalletPage, keyCell } from '../src/wallets/WalletsPage'
+import { protectionCell } from '../src/wallets/protectionCell'
 import { KeyDetail, confirmText, groupNames } from '../src/wallets/KeyDetail'
 import { short } from '../src/theme'
 import { PROTECTIONS, protectionLabel, loadProtection, saveProtection } from '../src/keys/protection'
@@ -290,6 +291,18 @@ describe('delete a key', () => {
     expect(confirmText(A, ['admins', 'ops'], 'dev')).toBe(`${base} It's in admins, ops on dev.`)
     expect(groupNames([grp], A.toUpperCase().replace('0X', '0x'))).toEqual(['admins'])
     expect(groupNames([grp], B)).toEqual([])
+  })
+  test('the row button: full-address label, Delete key title; disabled with the reason for the last key', () => {
+    const on = renderToStaticMarkup(createElement(DeleteButton, { address: A, last: false, onClick() {} }))
+    expect(on).toContain(`aria-label="Delete ${A}"`)
+    expect(on).toContain('title="Delete key"')
+    expect(on).not.toContain('disabled')
+    const off = renderToStaticMarkup(createElement(DeleteButton, { address: A, last: true, onClick() {} }))
+    expect(off).toContain('title="This browser needs at least one key."')
+    expect(off).toContain('disabled')
+  })
+  test('without onDelete the page has no delete buttons', () => {
+    expect(renderToStaticMarkup(createElement(WalletPage, { id: 'w', label: 'W', wallet: { keys: async () => [], grant: async () => { throw new Error() } } as never, connects: false, prime() {} }))).not.toContain('Delete')
   })
   test('afterRemove: "You" stays unless removed, then the first remaining key', () => {
     expect(afterRemove([A, B], A, B)).toBe(A)

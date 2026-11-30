@@ -10,9 +10,8 @@ import { Table } from '../keygroups/Table'
 import { cancelled, text } from '../state'
 import { C, FONT, R, S, short } from '../theme'
 import { GenerateButton } from '../keys/GenerateButton'
-import { mechanismOfLabel } from '../keys/protection'
-import { ProtectionIcon } from '../keys/ProtectionIcon'
-import { KeyDetail } from './KeyDetail'
+import { DeleteKeyModal, KeyDetail, LAST_KEY } from './KeyDetail'
+import { protectionCell } from './protectionCell'
 import { keyRows, walletError, type KeyRow } from './view'
 
 type Listed = { id: string; label: string }
@@ -37,9 +36,17 @@ export const keyCell = (r: KeyRow) => <span style={{ display: 'inline-flex', gap
   <CopyButton value={r.address} />
 </span>
 
-/** The wallet's label for a key (This browser: its protection), with its icon; empty when the wallet gives none. */
-export const protectionCell = (r: KeyRow) => r.label ? <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 13, color: C.muted }}>
-  {mechanismOfLabel(r.label) && <ProtectionIcon m={mechanismOfLabel(r.label)!} size={14} />}{r.label}</span> : null
+/** A row's trash button (shown on hover, see `.row-action`); disabled for the last key. */
+export function DeleteButton(p: { address: string; last: boolean; onClick(): void }) {
+  return (
+    <button type="button" onClick={p.onClick} disabled={p.last} aria-label={`Delete ${p.address}`} title={p.last ? LAST_KEY : 'Delete key'} className="hov"
+      style={{ display: 'inline-grid', placeItems: 'center', width: 28, height: 28, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: p.last ? C.muted : C.error, cursor: p.last ? 'not-allowed' : 'pointer' }}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6" />
+      </svg>
+    </button>
+  )
+}
 
 /** The second tier for Wallets: the wallets the app registers, `selected` marked. */
 export function WalletList(p: { wallets: Listed[]; selected: string; onPick(id: string): void }) {
@@ -82,6 +89,7 @@ export function WalletPage(p: {
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState<Address>()
+  const [asking, setAsking] = useState<Address>()
   const { generator, store } = p.wallet
   const algorithms = generator?.algorithms ?? []
   const [algorithm, setAlgorithm] = useState(algorithms[0] ?? '')
@@ -137,12 +145,14 @@ export function WalletPage(p: {
           : p.chain && !p.groups && p.onLoadGroups && <div><button type="button" onClick={p.onLoadGroups} className="hov" style={S.secondary()}>Show key groups</button></div>}
         {!ready ? muted(`Connect to read ${p.label}’s keys.`)
           : keys === undefined ? muted('Reading the wallet’s keys…')
-          : <Table rows={rows} {...(p.onDelete ? { onSelect: (r: KeyRow) => setOpen(r.address), selected: (r: KeyRow) => r.address === open } : {})} empty={`${p.label} holds no keys it can list.`} columns={[key, ...protection, ...(p.groups ? [
+          : <Table rows={rows} {...(p.onDelete ? { onSelect: (r: KeyRow) => setOpen(r.address), selected: (r: KeyRow) => r.address === open, rowAction: (r: KeyRow) => <DeleteButton address={r.address} last={rows.length < 2} onClick={() => setAsking(r.address)} /> } : {})} empty={`${p.label} holds no keys it can list.`} columns={[key, ...protection, ...(p.groups ? [
               { title: 'Algorithm', cell: (r: KeyRow) => r.algorithm },
               { title: 'Name', cell: (r: KeyRow) => r.name === 'unregistered' ? <span style={{ color: C.muted }}>{r.name}</span> : r.name },
               { title: `In key groups (${p.chain})`, cell: (r: KeyRow) => r.groups },
             ] : [])]} />}
       </section>
+      {p.onDelete && asking && <DeleteKeyModal address={asking} groups={p.groups} chain={p.chain} onDelete={(a) => p.onDelete!(a).then(() => read())}
+        onDone={() => { if (open === asking) setOpen(undefined); setAsking(undefined) }} onClose={() => setAsking(undefined)} />}
       {p.onDelete && open && rows.find((r) => r.address === open) && <KeyDetail row={rows.find((r) => r.address === open)!} groups={p.groups} chain={p.chain} canDelete={rows.length > 1}
         onDelete={(a) => p.onDelete!(a).then(() => read())} onClose={() => setOpen(undefined)} />}
     </div>

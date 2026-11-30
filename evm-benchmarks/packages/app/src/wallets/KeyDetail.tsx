@@ -6,7 +6,7 @@ import { Drawer } from '../shell/Drawer'
 import { Modal } from '../shell/Modal'
 import { text } from '../state'
 import { C, FONT, S, short } from '../theme'
-import { protectionCell } from './WalletsPage'
+import { protectionCell } from './protectionCell'
 import type { KeyRow } from './view'
 
 export const LAST_KEY = 'This browser needs at least one key.'
@@ -27,12 +27,18 @@ function Field(p: { label: string; children: ReactNode }) {
   </div>
 }
 
-export function KeyDetail(p: { row: KeyRow; groups?: KeyGroupView[]; chain?: string; canDelete: boolean; onDelete(a: Address): Promise<void>; onClose(): void }) {
-  const [asking, setAsking] = useState(false)
+/** The confirm for forgetting `address`: Delete runs `onDelete`, then `onDone`; a failure shows in the modal. */
+export function DeleteKeyModal(p: { address: Address; groups?: KeyGroupView[]; chain?: string; onDelete(a: Address): Promise<void>; onDone(): void; onClose(): void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const del = () => { setBusy(true); setError(''); p.onDelete(p.address).then(p.onDone, (e) => { setError(text(e)); setBusy(false) }) }
+  return <Modal title="Delete key" intro={confirmText(p.address, groupNames(p.groups, p.address), p.chain)} error={error} confirmLabel="Delete" canConfirm={!busy} canClose={!busy}
+    onConfirm={del} onClose={p.onClose} />
+}
+
+export function KeyDetail(p: { row: KeyRow; groups?: KeyGroupView[]; chain?: string; canDelete: boolean; onDelete(a: Address): Promise<void>; onClose(): void }) {
+  const [asking, setAsking] = useState(false)
   const names = groupNames(p.groups, p.row.address)
-  const del = () => { setBusy(true); setError(''); p.onDelete(p.row.address).then(p.onClose, (e) => { setError(text(e)); setBusy(false) }) }
   return (
     <Drawer title={short(p.row.address)} onClose={p.onClose}>
       <Field label="Address">
@@ -47,8 +53,7 @@ export function KeyDetail(p: { row: KeyRow; groups?: KeyGroupView[]; chain?: str
           style={{ ...S.secondary(p.canDelete), color: p.canDelete ? C.error : C.muted, borderColor: p.canDelete ? C.errorBorder : undefined }}>Delete key</button>
         {!p.canDelete && <span style={{ fontSize: 13, color: C.muted }}>{LAST_KEY}</span>}
       </div>
-      {asking && <Modal title="Delete key" intro={confirmText(p.row.address, names, p.chain)} error={error} confirmLabel="Delete" canConfirm={!busy} canClose={!busy}
-        onConfirm={del} onClose={() => { setAsking(false); setError('') }} />}
+      {asking && <DeleteKeyModal address={p.row.address} groups={p.groups} chain={p.chain} onDelete={p.onDelete} onDone={p.onClose} onClose={() => setAsking(false)} />}
     </Drawer>
   )
 }

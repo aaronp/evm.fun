@@ -21,6 +21,14 @@ describe('Table', () => {
     expect(d).toMatch(/<button[^>]*title="Only members of admins can add here."[^>]*disabled=""[^>]*>New key group</)
     expect(t({ action: { label: 'New key group', onClick: noop } })).not.toMatch(/disabled/)
   })
+  test('rowAction: a last cell per row, hidden until hover; none without it', () => {
+    const h = t({ rowAction: (r) => <button type="button">Del {r}</button> })
+    expect(h.match(/class="row-action"/g)).toHaveLength(2)
+    expect(h).toContain('Del a')
+    expect(t()).not.toContain('row-action')
+    expect(t().match(/<td/g)).toHaveLength(2)
+    expect(h.match(/<td/g)).toHaveLength(4)
+  })
   test('onSelect: rows are focusable with aria-selected', () => {
     const h = t({ onSelect: noop, selected: (r) => r === 'b' })
     expect(h).toContain('aria-selected="true"')
