@@ -12,7 +12,11 @@
       "devDependencies": {
         "@pritzlaff/adr": "^1.2.0",
         "@pritzlaff/agile": "^1.2.1",
+        "@pritzlaff/c4": "^0.1.0",
+        "@pritzlaff/celldeck": "^0.1.2",
+        "@pritzlaff/decision-map": "^0.1.1",
         "@pritzlaff/gantt": "^1.0.2",
+        "@pritzlaff/hoshin-kanri": "^1.0.5",
         "@pritzlaff/project": "^0.1.1",
         "@pritzlaff/risk-register": "^0.2.0",
         "@types/bun": "^1.4.4",
@@ -527,7 +531,15 @@
 
     "@pritzlaff/agile": ["@pritzlaff/agile@1.2.1", "", { "bin": { "agile": "bin/agile.mjs" } }, "sha512-XEtX+fjhcP3sa1Aq0eyy9OG/yc7AOspuyq7wPpX+TdP56bWWKG7S1W6qWdDqZGlpbBqhPSOZp05+drztk9Qx9Q=="],
 
+    "@pritzlaff/c4": ["@pritzlaff/c4@0.1.0", "", { "bin": { "c4": "bin/c4.mjs" } }, "sha512-rmc1AZSZbZKos7FY+qyEyBqR7k0vw2cg3zTsu9Jsd3ctGa4SU/yu6WmGMbfCoDXmOurI/PIyUFq2TRsvJ2BFSg=="],
+
+    "@pritzlaff/celldeck": ["@pritzlaff/celldeck@0.1.2", "", { "bin": { "celldeck": "bin/celldeck.mjs" } }, "sha512-bkjZfK1m06jAsPtB3a+C8W4R8mYSZjGZxqADfqiLw6C3sYOnTiv49sIIqANimY644DKRNxDInftBQOvBcdn0LA=="],
+
+    "@pritzlaff/decision-map": ["@pritzlaff/decision-map@0.1.1", "", { "bin": { "decision-map": "bin/decision-map.mjs" } }, "sha512-kPDFYuvfpiyklPuugU/j8v2Y+P9D3U9GZC199b3n8oAJrqyUj0aY0KPQMft/LJq3Re9xYPIwL6TrSvRDBRw2jg=="],
+
     "@pritzlaff/gantt": ["@pritzlaff/gantt@1.0.2", "", { "bin": { "gantt": "bin/gantt.mjs" } }, "sha512-JUGGkq659IUdsMxzIqJYhzOrZuR3Dke9te6ZGJWt87id3PhAs/s9Ob9UtPrF5nAactiURMM57DnFJycMVfifhw=="],
+
+    "@pritzlaff/hoshin-kanri": ["@pritzlaff/hoshin-kanri@1.0.5", "", { "bin": { "hoshin-kanri": "bin/hoshin-kanri.mjs" } }, "sha512-PAA5FWbtUjoN6xqtX998YJOro6FJMRw/NhdBz4YUNdm5YfK96+DBmzDJRVpYcHZiQYkcECtYYyHB1SN7/LGl3g=="],
 
     "@pritzlaff/project": ["@pritzlaff/project@0.1.1", "", { "bin": { "project": "bin/project.mjs" } }, "sha512-UZVyOpS2Jt2WakEMp1ZaY1ed3hh4gKCd217Hjlnm1v8SDVE8ARmli/7v712tbebRzQlunDNFo9VTKFSDp74yvQ=="],
 

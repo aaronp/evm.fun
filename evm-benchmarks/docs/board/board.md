@@ -1895,18 +1895,44 @@ Findings: snapshot holds full history (~2.8 KB per small block, rewritten every 
 
 ### Goals
 - id: t-187
+- tags: roadmap
 - history:
   - Goals @ 2026-11-29T22:41:08.375Z
 
 ```md
+# Wallet/Chain integration: individual
+This is to get the basic separation of wallet/chain working with the main pieces:
+The interface, and access / duplication rules.
+
+Note that our 'admin' is a personal chain with additional contracts (our 'Onboarding' used by CloudFlare for deployment). Other chains/users may have 'Onboarding' for different resources (i.e. group membership).
+
+
 - Add Wallet (welive.here, local) which can create keys
 - Manage Profile -> KeyGroups in mychain.dev
 - Manage Contract Policies (for Onboarding)
-- Have 'Members' KeyGroup
-- Add and remove devices
+- Have 'Members' Identity (KeyGroup)
+- Add and remove devices, subject to 'members' identity
+- serve the user's keys via http API
+
+# Team/Community/Org Chains
+Beyond individual chains, we should be able to simply deploy other chains meant for groups, organisations, teams, companies, etc
+
+Theoretically, this shouldn't be any 'new' smart contracts or set-up. We just need to consider that individual identities (i.e. Identities/KeyGroups) will be on other chains.
+
+This will need some design/thought. My intuition is that we use did:web mechanisms -- i.e. have URLs (like .well-known/u/<username or userid>/did.web which has their public keys.
+
+We then have a 'Follower Key Group' (or some such) which can point at a URL and sync, so it's available on the group chain, with a timestamp of synced so we can periodically check/refresh.
+
+That 'sync' mechanism can optionally also 'ack' (or witness) the root chain, so the user can 'see' what other chains use their identity. Also note that the user could use this mechanism for *any* identity, so that their keys and their ACLs can be controlled (i.e., they don't have to/shouldn't use the same identity for every group. They could essentially say 'my "keys" for group X are on a GroupX identity, whose KeyGroup consists of keys in certain wallets on certain devices)
+
+# Custom Chains
+
+We want composition over inheritance. It should be now trivial to create new chains across selected 'node' devices, and deploy custom contracts and UIs, using the mychain.dev "rails"
+
+# NOTES:
 
 
-We need an 'Identity' layer which goes between Contract Policy and KeyGroup.
+Note: We need an 'Identity' layer which goes between Contract Policy and KeyGroup.
 
 An Identity can be another Identity or KeyGroup.
 ```

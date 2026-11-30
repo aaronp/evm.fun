@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "title": "Overview",
+  "subtitle": "Cell Deck",
+  "status": {
+    "label": "Empty",
+    "tone": "neutral"
+  },
+  "heading": {
+    "primary": "0",
+    "label": "saved views"
+  },
+  "legend": [
+    {
+      "id": "bubbles",
+      "label": "Bubbles",
+      "color": "#1F2633"
+    },
+    {
+      "id": "elements",
+      "label": "Elements",
+      "color": "#6E86E8"
+    },
+    {
+      "id": "links",
+      "label": "Links",
+      "color": "#D5DAE1"
+    }
+  ],
+  "report": {
+    "bubbles": 0,
+    "elements": 0,
+    "links": 0
+  },
+  "source": {
+    "label": "docs/overview/deck.json",
+    "url": "https://aaronp.github.io/celldeck/?src=https://aaronp.github.io/evm.fun/docs/overview/deck.json"
+  },
+  "updated": "2026-11-30"
+}

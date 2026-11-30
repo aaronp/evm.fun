@@ -1,13 +1,13 @@
 {
   "version": 1,
   "title": "Schedule",
-  "subtitle": "",
+  "subtitle": "2026-11-30 → 2026-12-03",
   "status": {
     "label": "On track",
     "tone": "good"
   },
   "heading": {
-    "primary": "0",
+    "primary": "1",
     "label": "tasks"
   },
   "legend": [
@@ -34,7 +34,7 @@
   ],
   "report": {
     "done": 0,
-    "active": 0,
+    "active": 1,
     "upcoming": 0,
     "late": 0
   },
@@ -42,5 +42,5 @@
     "label": "docs/schedule/schedule.md",
     "url": "https://aaronp.github.io/gantt/?src=https://aaronp.github.io/evm.fun/docs/schedule/schedule.md"
   },
-  "updated": "2026-11-19"
+  "updated": "2026-11-30"
 }
