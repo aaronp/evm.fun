@@ -22,7 +22,7 @@ const W = { wallets: WALLETS, onKeys: async () => [] }
 const options = (h: string) => [...h.matchAll(/<option value="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]])
 const ident = (keys = [ME, PHONE]): IdentityView => ({
   keyGroup: '0x1000000000000000000000000000000000000001', profile: '0x1000000000000000000000000000000000000002', sessions: '0x1000000000000000000000000000000000000003', on: true,
-  keys: keys.map((key, i) => ({ key, algorithm: 'secp256k1', name: i ? 'Phone' : 'Laptop', signingUrl: '', walletId: '', addedAt: 0 })),
+  keys: keys.map((key, i) => ({ key, algorithm: 'secp256k1', name: i ? 'Phone' : 'Laptop', signingUrl: '', walletId: '', addedAt: 0, registered: true })),
 })
 const session = (o: Partial<SessionView> = {}): SessionView => ({
   key: KEY, siteHash: siteHash('http://localhost:5180', KEY), expiry: NOW / 1000 + 3600, chainWrite: true,

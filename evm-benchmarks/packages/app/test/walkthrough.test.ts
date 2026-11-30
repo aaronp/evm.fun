@@ -8,7 +8,7 @@ import { keyGroupsAcrossWallets as kg } from '../src/walkthrough/keyGroupsAcross
 const ROOT = '0x1111111111111111111111111111111111111111'
 const MINE = '0x2222222222222222222222222222222222222222'
 const SIMPLE = '0x3333333333333333333333333333333333333333'
-const key = (k: string, walletId = '') => ({ key: k, algorithm: 'secp256k1', name: '', signingUrl: walletId, walletId, addedAt: 0 })
+const key = (k: string, walletId = '') => ({ key: k, algorithm: 'secp256k1', name: '', signingUrl: walletId, walletId, addedAt: 0, registered: true })
 type Code = { hash: string; issuer: string; grants: { chainId: string }[] }
 
 /** A world the checks read: root's `me`, this browser's keys, the codes and the chain list. */

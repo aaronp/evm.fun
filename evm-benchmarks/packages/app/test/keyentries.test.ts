@@ -1,0 +1,61 @@
+import { describe, expect, test } from 'bun:test'
+import type { Address } from 'viem'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { PREDATES, type KeyEntryView, type KeyGroupView } from '@evmb/workspace'
+import { KeyEntriesCard } from '../src/keyentries/KeyEntriesCard'
+import { entryRows, keyEntryError } from '../src/keyentries/view'
+import { keyRows } from '../src/wallets/view'
+
+const A = '0x00000000000000000000000000000000000000aa' as Address
+const entry = (o: Partial<KeyEntryView>): KeyEntryView => ({ key: A, publicKey: '', algorithm: 'secp256k1', name: 'Laptop', walletId: 'this-browser', addedAt: 0, groups: ['me'], ...o })
+const label = (id: string) => ({ 'this-browser': 'This browser' } as Record<string, string>)[id] ?? id
+
+describe('entryRows', () => {
+  test('a registered wallet by its label, groups joined', () => {
+    const [r] = entryRows([entry({ groups: ['me', 'ops'], addedAt: 1_700_000_000 })], label)
+    expect(r).toMatchObject({ key: A, name: 'Laptop', algorithm: 'secp256k1', wallet: 'This browser', groups: 'me, ops' })
+    expect(r!.added).not.toBe('')
+  })
+  test('an unknown wallet by its id; no wallet or groups: —', () => {
+    expect(entryRows([entry({ walletId: 'zeta' })], label)[0]!.wallet).toBe('zeta')
+    expect(entryRows([entry({ walletId: '', groups: [] })], label)[0]).toMatchObject({ wallet: '—', groups: '—' })
+  })
+})
+
+describe('keyEntryError', () => {
+  test('maps the contract refusals', () => {
+    expect(keyEntryError(new Error('execution reverted: not allowed'))).toBe('Only admins can change key entries.')
+    expect(keyEntryError(new Error('bad public key'))).toBe('That public key isn\'t for this address.')
+    expect(keyEntryError(new Error('key exists'))).toBe('That key is already registered.')
+  })
+  test('else the error as text', () => expect(keyEntryError(new Error('no such key'))).toBe('no such key'))
+})
+
+describe('keyRows', () => {
+  test('a key with no entry reads unregistered', () => {
+    const groups: KeyGroupView[] = [{ name: 'me', address: A, keys: [{ key: A, algorithm: '', name: 'unregistered', signingUrl: '', walletId: '', addedAt: 0, registered: false }] }]
+    expect(keyRows([{ address: A }], groups)).toEqual([{ address: A, algorithm: '—', name: 'unregistered', groups: 'me' }])
+  })
+})
+
+describe('KeyEntriesCard', () => {
+  const html = (o: Partial<Parameters<typeof KeyEntriesCard>[0]>) => renderToStaticMarkup(createElement(KeyEntriesCard, {
+    chain: 'root', wallets: [], onKeys: async () => [], onSetup: async () => {}, onRegister: async () => {}, onEdit: async () => {}, onRemove: async () => {}, ...o,
+  }))
+  test('a chain without the bundle: Set up this chain for admins only, no Register key', () => {
+    expect(html({ setup: 'missing', canSetup: true, entries: [] })).toContain('Set up this chain')
+    const other = html({ setup: 'missing', canSetup: false, entries: [] })
+    expect(other).not.toContain('Set up this chain')
+    expect(other).not.toContain('Register key')
+  })
+  test('ready: the table with Register key; old: why instead', () => {
+    const h = html({ setup: 'ready', canSetup: true, entries: [entry({})] })
+    expect(h).toContain('Register key')
+    expect(h).toContain('In key groups')
+    expect(h).not.toContain('Set up this chain')
+    const old = html({ setup: 'old', entries: [entry({})] })
+    expect(old).toContain(PREDATES)
+    expect(old).not.toContain('In key groups')
+  })
+})

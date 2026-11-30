@@ -206,7 +206,7 @@ export function ChainKeysCard(p: {
               {keys.map((k, i) => (
                 <div key={k.key} style={row(i)}>
                   <span style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1, minWidth: 0 }}>
-                    <span style={{ fontSize: 14, fontWeight: 600 }}>{k.name}</span>
+                    <span style={{ fontSize: 14, ...(k.registered === false ? { color: C.muted } : { fontWeight: 600 }) }}>{k.name}</span>
                     <span title={k.key} style={{ fontFamily: FONT.mono, fontSize: 12, color: C.muted }}>{short(k.key)}</span>
                   </span>
                   {p.walletLabel && <span style={{ fontSize: 13, color: C.muted }}>{p.walletLabel(k)}</span>}

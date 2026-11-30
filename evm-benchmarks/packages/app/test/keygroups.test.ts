@@ -4,7 +4,7 @@ import { keyGroupError, walletMix, walletRows } from '../src/keygroups/view'
 import { losesAccess, rereadIdent } from '../src/identity/view'
 
 const LABELS = [{ id: 'this-browser', label: 'This browser' }, { id: 'manual', label: 'Copy and paste' }, { id: 'simple-wallet', label: 'Simple wallet' }]
-const key = (n: number, walletId: string): KeyView => ({ key: `0x${String(n).repeat(40)}` as KeyView['key'], algorithm: 'secp256k1', name: `k${n}`, signingUrl: walletId, walletId, addedAt: 0 })
+const key = (n: number, walletId: string): KeyView => ({ key: `0x${String(n).repeat(40)}` as KeyView['key'], algorithm: 'secp256k1', name: `k${n}`, signingUrl: walletId, walletId, addedAt: 0, registered: true })
 // '' is the app's default wallet
 const walletOf = (k: KeyView) => k.walletId || 'this-browser'
 const group = (name: string, keys: KeyView[]): KeyGroupView => ({ name, address: '0x1000000000000000000000000000000000000001', keys })

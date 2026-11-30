@@ -103,7 +103,7 @@ export function WalletPage(p: {
           : keys === undefined ? muted('Reading the wallet’s keys…')
           : <Table rows={rows} empty={`${p.label} holds no keys it can list.`} columns={p.groups ? [key,
               { title: 'Algorithm', cell: (r) => r.algorithm },
-              { title: 'Name', cell: (r) => r.name },
+              { title: 'Name', cell: (r) => r.name === 'unregistered' ? <span style={{ color: C.muted }}>{r.name}</span> : r.name },
               { title: `In key groups (${p.chain})`, cell: (r) => r.groups },
             ] : [key]} />}
       </section>

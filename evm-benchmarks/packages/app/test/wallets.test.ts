@@ -173,7 +173,7 @@ conformance('browser', async () => {
 describe('the Wallets section', () => {
   const A = '0x00000000000000000000000000000000000000aa', B = '0x00000000000000000000000000000000000000bb', C = '0x00000000000000000000000000000000000000cc'
   const kv = (key: string, name: string, algorithm = 'secp256k1'): KeyView =>
-    ({ key: key as Address, name, algorithm, signingUrl: '', walletId: 'this-browser', addedAt: 0 })
+    ({ key: key as Address, name, algorithm, signingUrl: '', walletId: 'this-browser', addedAt: 0, registered: true })
   const group = (name: string, ...keys: KeyView[]): KeyGroupView => ({ name, address: C, keys })
   const groups = [group('me', kv(A, 'laptop')), group('team', kv(B.toUpperCase().replace('0X', '0x'), 'desk'), kv(A, 'laptop (team)', 'p256'))]
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Address } from 'viem'
-import type { KeyGroupView, KeyView } from '@evmb/workspace'
+import { PREDATES, type KeyGroupView, type KeyView } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
 import { ChainKeysCard, alert, card, h3, muted } from '../identity/IdentityCard'
 import { C, FONT, short } from '../theme'
@@ -43,7 +43,7 @@ export function KeyGroupsCard(p: {
           {h3('Key groups')}
           {muted('Groups of keys on this chain, each from any of your wallets.')}
         </div>
-        {p.error ? alert(p.error) : !p.groups ? muted('Reading…') : (
+        {p.error === PREDATES ? muted(PREDATES) : p.error ? alert(p.error) : !p.groups ? muted('Reading…') : (
           <Table rows={p.groups} empty="No key groups yet." action={{ label: 'New key group', onClick: () => setCreating(true) }} columns={[
             { title: 'Name', cell: (r) => <button type="button" onClick={() => setOpen(r.name)} aria-label={`Open key group ${r.name}`} style={link}>{r.name}</button> },
             { title: 'Address', cell: (r) => <span title={r.address} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.address)}</span> },

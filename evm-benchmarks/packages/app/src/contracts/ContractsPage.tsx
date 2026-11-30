@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { ChainRecord, ContractView } from '@evmb/workspace'
 import { Empty } from '../shell/Empty'
 import { C, R } from '../theme'
@@ -9,12 +10,13 @@ const ALL = 'M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z'
 type Market = { url: string; entries: MarketEntry[] }
 const cards = (chain: ChainRecord, list: ContractView[], market?: Market) => list.map((c) => ({ alias: c.name, ...contractCard(c, chain.name, market) }))
 
-/** The prototype's "contracts: browse" pane for the selected chain (`list` once read, or `error`); `market` (the current index) types its entries. */
-export function ContractsPage(p: { chain?: ChainRecord; list?: ContractView[]; error?: string; market?: Market; onOpen(alias: string): void }) {
+/** The prototype's "contracts: browse" pane for the selected chain (`list` once read, or `error`); `market` (the current index) types its entries; `keyEntries` (its card) above the list. */
+export function ContractsPage(p: { chain?: ChainRecord; list?: ContractView[]; error?: string; market?: Market; keyEntries?: ReactNode; onOpen(alias: string): void }) {
   if (!p.chain) return <Empty title="No chain selected" text="Choose a chain to see its contracts." />
   const shown = p.list && cards(p.chain, p.list, p.market)
   return (
     <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {p.keyEntries}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>All contracts</h2>
         {shown && <span style={{ fontSize: 14, color: C.muted }}>{shown.length}</span>}
