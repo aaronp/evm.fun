@@ -88,6 +88,14 @@ const cloud = <A>(p: Promise<A>): Promise<A> => p.catch((e) => {
 })
 /** A local node read as a Follower is. */
 const reader = (n: SlimNode): Reader => ({ read: (fn) => fn(n) })
+const NOT_ALLOWED = 'not allowed to create this chain'
+/** Chain `id` read through the worker's POST call as the client's signer; a revert as its reason (as a local eth_call's). */
+const remote = (client: NodeClient, id: string): Reader => ({
+  read: (fn) => fn({
+    request: ({ params }: { params: [{ to: Address; data: Hex }] }) => cloud(client.call(id, params[0].to, params[0].data)
+      .catch((e) => { throw e instanceof NodeError && e.status === 422 ? new Error(e.error) : e })),
+  } as unknown as SlimNode),
+})
 const message = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Error ? e.message : String(e))
 
 /** Whether scopes `a` and `b` are the same: `functions` as a set, none matching only none (no wider grants). */
@@ -1002,9 +1010,13 @@ export class Workspace {
   async adminOf(id: string): Promise<AdminView> {
     const { me } = this.o
     const c = await this.record(id)
-    const aliases = c?.status === 'local' || c?.status === 'unfinished' ? c.aliases : (await cloud(this.client(`Read ${id}`).info(id))).aliases
+    const local = c?.status === 'local' || c?.status === 'unfinished'
+    const client = this.client(`Read ${c?.name ?? id}`)
+    const aliases = local ? c.aliases : (await cloud(client.info(id))).aliases
     if (!aliases) return { ok: true, admin: me }
-    return this.onChain(c, async (f) => {
+    // a cloud chain's: signed eth_calls through the worker, no state download
+    const read = async <A>(fn: (f: Reader) => Promise<A>) => local ? this.onChain(c, fn) : fn(remote(client, id))
+    return read(async (f) => {
       const access = await call<Address>(f, me, aliases, Aliases.abi as Abi, 'access')
       const admin = await call<Address>(f, me, access, ChainAccess.abi, 'admin')
       const ok = await call<boolean>(f, me, access, ChainAccess.abi, 'isAdmin', [me]).catch((e) => { if (absent(e)) return same(admin, me); throw e })
@@ -1366,8 +1378,10 @@ export class Workspace {
       const reason = message(e)
       // a 5xx (a 502: not created after the grant was recorded; else the worker failed, maybe after) or no reply: the grant may exist
       if (sent && (e instanceof NodeError ? e.status >= 500 : true)) await this.put({ ...(await rest()), status: 'unfinished', error: reason })
-      // a 403 on a retry leaves the record unfinished: the worker can't say whose grant is missing (this key's, or the one
-      // that sent the first attempt), and the recorded `by` doesn't decide
+      // a retry's 403 (no grant: the first attempt never reached the worker) puts it back to local, so it can be deployed again;
+      // retryDeploy's `admitted` already found me an admin, and `by` decides nothing. Cost: another admin's 403 resets a chain
+      // whose grant was the deployer's, who then needs a fresh code
+      else if (!code && e instanceof NodeError && e.status === 403 && e.error === NOT_ALLOWED) await this.put({ ...(await rest()), status: 'local' })
       throw new Error(reason, { cause: e })
     }
     if (failed) throw new Error(failed)

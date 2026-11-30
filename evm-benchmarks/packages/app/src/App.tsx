@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
-import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type KeyGroupView, type KeyView, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
+import { SELF_ID, SignInNeeded, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type KeyGroupView, type KeyView, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
 import { isApi } from './apis/view'
 import { ApiPage } from './apis/ApiPage'
 import { AppBar } from './shell/AppBar'
@@ -255,7 +255,8 @@ export function App() {
       // an unfinished chain has no node to install on, whoever its admin is
       const unfinished = ws.chains().find((c) => c.id === adminId)?.status === 'unfinished'
       if (live) setCan({ id: adminId, ws, ok: v.ok && !unfinished, admin: v.ok, why: v.ok ? (unfinished ? UNFINISHED : undefined) : ws.adminRefusal(v) })
-    }, (e) => { if (live) setCan({ id: adminId, ws, ok: cancelled(e) ? undefined : false }) })
+    // a failed read says why (signed out: Sign in to add, below), not that I lack permission
+    }, (e) => { if (live) setCan({ id: adminId, ws, ok: cancelled(e) ? undefined : false, why: cancelled(e) || e instanceof SignInNeeded ? undefined : readError(e, ws.chains().find((c) => c.id === adminId)?.name ?? adminId) }) })
     return () => { live = false }
   }, [ws, adminId, reread.signin, reread.contracts])
   const mineNow = can && can.id === chain?.id && can.ws === ws ? can : undefined
@@ -501,7 +502,7 @@ export function App() {
               onSave={(g) => reload(() => ws!.saveGroup(g))} onDelete={() => reload(() => ws!.removeGroup(pickedGroup.id)).then(() => removed(pickedGroup.name))} onOpenChain={pick} />
           : <Empty title="Nothing selected" text="Pick a contact or group from the list." />)}
         {section === 'chains' && (chain
-          ? <ChainDetail key={chain.id} chain={chain} me={s.me} admin={mineNow?.admin} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)}
+          ? <ChainDetail key={chain.id} chain={chain} me={s.me} admin={mineNow?.admin} refusal={mineNow?.why} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)}
               role={shared?.view?.me} readable={shared?.readable} error={shared?.error ?? followError} onForget={() => forget(chain.id)}
               access={shared?.view} onAccess={changeAccessOf(chain.id)}
               contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)}
@@ -509,7 +510,7 @@ export function App() {
               onRevokeSession={keyActions(chain.id, identityChange(chain.id), s.prime).revoke}
               keyGroups={<>
                 <WalletsCard rows={walletRows(s.wallets.list(), identOf(chain.id)?.groupsError ? [] : identOf(chain.id)?.groups, shownWallet)} onKeys={keysOf} onOpen={openWallet} />
-                <KeyGroupsCard chain={chain.name} groups={identOf(chain.id)?.groups} error={identOf(chain.id)?.groupsError} me={s.me}
+                <KeyGroupsCard chain={chain.name} groups={identOf(chain.id)?.groups} error={identOf(chain.id)?.groupsError} me={s.me} denied={denied}
                   wallets={s.wallets.list()} walletOf={shownWallet} onKeys={keysOf} signersOf={(g) => ws!.signers(chain.id, g)}
                   onCreate={async (name, first) => { await identityChange(chain.id)((w) => w.createKeyGroup(chain.id, name, first)) }}
                   onAdd={(g, raw, name, kw, by) => keyActions(chain.id, identityChange(chain.id), s.prime).add(raw, name, kw, by, g)}

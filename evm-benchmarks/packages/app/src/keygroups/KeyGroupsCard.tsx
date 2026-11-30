@@ -19,6 +19,8 @@ const link = { padding: 0, border: 0, background: 'none', font: 'inherit', fontW
  */
 export function KeyGroupsCard(p: {
   chain: string; groups?: KeyGroupView[]; error?: string; me?: Address
+  /** why New key group is disabled (not an admin of the chain) */
+  denied?: string
   wallets: WalletOption[]; walletOf(k: KeyView): string; onKeys(wallet: string): Promise<KeyInfo[]>; signersOf(group: Address): Promise<WalletOption[]>
   onCreate(name: string, first: { raw: string; name: string; wallet: string }): Promise<void>
   onAdd(group: Address, raw: string, name: string, keyWallet: string, signWith?: string): Promise<void>
@@ -44,7 +46,7 @@ export function KeyGroupsCard(p: {
           {muted('Groups of keys on this chain, each from any of your wallets.')}
         </div>
         {p.error === PREDATES ? muted(PREDATES) : p.error ? alert(p.error) : !p.groups ? muted('Reading…') : (
-          <Table rows={p.groups} empty="No key groups yet." action={{ label: 'New key group', onClick: () => setCreating(true) }} columns={[
+          <Table rows={p.groups} empty="No key groups yet." action={{ label: 'New key group', onClick: () => setCreating(true), disabled: p.denied }} columns={[
             { title: 'Name', cell: (r) => <button type="button" onClick={() => setOpen(r.name)} aria-label={`Open key group ${r.name}`} style={link}>{r.name}</button> },
             { title: 'Address', cell: (r) => <span title={r.address} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.address)}</span> },
             { title: 'Keys', cell: (r) => r.keys.length },

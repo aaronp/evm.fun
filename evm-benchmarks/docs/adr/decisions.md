@@ -2188,5 +2188,7 @@ contracts-decide. Claude's calls: Generate (and Import) no longer switch "You" (
 ## Consequences
 - Known limit: a deployed chain's cloud ChainAccess admin is the key that deployed it, so `admins` governs a chain only while it is local; to be addressed in design B (one way of talking to every chain).
 - The worker is unchanged (it already reads ChainAccess); root's access codes stay with Onboarding's issuers group.
+- A retry's 403 (`not allowed to create this chain`: the first attempt never reached the worker, so no grant) puts the record back to `local`, so it can be deployed again; it runs only after `adminOf` found "You" an admin, never by comparing with `by`. Cost: another admin's 403 resets a chain whose grant was the deployer's, who then needs a fresh code (final-review re-ruling).
+- A cloud chain's `adminOf` is signed reads through the worker (`info`, then `POST call` eth_calls to Aliases and ChainAccess), not a state download.
 - Design `docs/superpowers/specs/2026-11-30-contracts-decide-design.md`, plan `docs/superpowers/plans/2026-11-30-plan44-contracts-decide.md`.
 - approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.

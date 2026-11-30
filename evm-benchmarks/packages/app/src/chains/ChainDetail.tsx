@@ -31,9 +31,10 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  * up, Sessions: `identity` as read (`v` undefined while unknown, null when not set up, `'unsupported'` on a chain that predates sessions); `onSetupIdentity`/`onRevokeSession` reject with the message to show.
  * Revoke is signed through the wallet chosen in Sessions' Sign with, from `identity.signers.sessions`.
  * Once identity is set up, `keyGroups` (the Wallets and Key groups cards) last.
+ * Not an admin (`admin === false`): Deploy chain… and the Retrys show disabled with `refusal` as the reason.
  */
 export function ChainDetail(p: {
-  chain: ChainRecord; me?: string; admin?: boolean; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
+  chain: ChainRecord; me?: string; admin?: boolean; refusal?: string; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
   role?: Role; readable?: boolean; error?: string; onForget?(): void
   access?: AccessView; onAccess?(address: string, role?: 'read' | 'write'): Promise<void>
   contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>
@@ -44,6 +45,8 @@ export function ChainDetail(p: {
   const c = p.chain
   const deployed = c.status === 'deployed'
   const shared = c.status === 'shared'
+  const no = p.admin === false
+  const why = no ? p.refusal : undefined
   const [name, setName] = useState(c.name)
   const [desc, setDesc] = useState(c.desc)
   const [error, setError] = useState('')
@@ -97,13 +100,13 @@ export function ChainDetail(p: {
         {c.status === 'local' && state({
           title: 'Local only', text: 'This chain lives in this browser. Deploy it to the cloud to give people and devices access.',
           tone: { bg: '#F9FAFB', border: '#EAECF0' },
-          action: <button type="button" onClick={p.onDeploy} style={S.primary(true)}>Deploy chain…</button>,
+          action: <button type="button" onClick={p.onDeploy} disabled={no} title={why} style={S.primary(!no)}>Deploy chain…</button>,
         })}
         {c.status === 'unfinished' && state({
           title: 'Unfinished',
           text: `Your code was accepted but the chain wasn't created: ${c.error ?? ''}`,
           tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' },
-          action: <button type="button" onClick={p.onRetry} disabled={p.busy} style={S.primary(!p.busy)}>Retry</button>,
+          action: <button type="button" onClick={p.onRetry} disabled={p.busy || no} title={why} style={S.primary(!p.busy && !no)}>Retry</button>,
         })}
         {deployed && state({
           title: 'Deployed and syncing', text: `Deployed ${c.deployedAt === undefined ? '' : ago(Date.now(), c.deployedAt)}`,
@@ -112,7 +115,7 @@ export function ChainDetail(p: {
         {/* the deploy's copy of the local chain's names failed: retry copies only the missing ones */}
         {deployed && c.error?.startsWith('names not copied') && state({
           title: c.error, tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' },
-          action: <button type="button" onClick={p.onRetry} disabled={p.busy} style={S.primary(!p.busy)}>Retry copying names</button>,
+          action: <button type="button" onClick={p.onRetry} disabled={p.busy || no} title={why} style={S.primary(!p.busy && !no)}>Retry copying names</button>,
         })}
       </section>}
 

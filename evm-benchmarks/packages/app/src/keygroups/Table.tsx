@@ -6,7 +6,7 @@ const plus = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke=
 const cell = { padding: '12px 16px', textAlign: 'left', verticalAlign: 'middle' } as const
 
 /** The tables' one style (the cards' bordered rows): a header of `columns`' titles, a row per item, `empty` when none; `action` sits under it. */
-export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[]; rows: T[]; empty: string; action?: { label: string; onClick(): void }
+export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[]; rows: T[]; empty: string; action?: { label: string; onClick(): void; disabled?: string }
   /** a round ＋ above the table; `disabled` is the tooltip reason it can't be used */
   add?: { label: string; onClick(): void; disabled?: string }
   /** rows open a detail (a click, Enter or Space); `selected` marks the open one */
@@ -43,7 +43,7 @@ export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[
           </tbody>
         </table>
       </div>
-      {p.action && <div><button type="button" onClick={p.action.onClick} className="hov" style={S.secondary()}>{p.action.label}</button></div>}
+      {p.action && <div><button type="button" onClick={p.action.onClick} title={p.action.disabled} disabled={!!p.action.disabled} className="hov" style={S.secondary(!p.action.disabled)}>{p.action.label}</button></div>}
     </>
   )
 }

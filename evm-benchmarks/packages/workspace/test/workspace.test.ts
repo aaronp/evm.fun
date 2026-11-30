@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { keccak256, toBytes } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
-import { MemoryFollowerStore, mined } from '@evmb/node'
+import { MemoryFollowerStore, NodeClient, mined } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace, type ChainRecord } from '../src'
 import { startWorker, wasm, noWallets } from './harness'
 
@@ -105,7 +105,7 @@ describe('Workspace', () => {
     await expect(ws.deploy((await ws.createChain('again', '')).id, { code })).rejects.toThrow('code used up')
   })
 
-  test('retryDeploy: 409 (an earlier attempt landed) → deployed; 403 (no grant) → still unfinished', async () => {
+  test('retryDeploy: 409 (an earlier attempt landed) → deployed; 403 (no grant) → local again', async () => {
     let ws = await open()
     const landed = await ws.deploy((await ws.createChain('landed', '')).id, { code: await issue() })
     const never = await ws.createChain('never', '')
@@ -115,7 +115,20 @@ describe('Workspace', () => {
     expect(c.status).toBe('deployed')
     expect(c.dump!.blocks.at(-1)!.hash).toBe((await as(sue).info(landed.id)).head.hash)
     await expect(ws.retryDeploy(never.id)).rejects.toThrow('not allowed to create this chain')
-    expect(get(ws, never.id)).toMatchObject({ status: 'unfinished', error: 'network' })
+    expect(get(ws, never.id).status).toBe('local')
+    expect(get(ws, never.id).error).toBeUndefined()
+  })
+
+  test('a deploy whose request never reached the worker → unfinished; retry 403 → local; deploy works again', async () => {
+    const ws = await open()
+    const { id } = await ws.createChain('lost', '')
+    const real = NodeClient.prototype.createChain
+    NodeClient.prototype.createChain = () => Promise.reject(new TypeError('fetch failed'))
+    try { await expect(ws.deploy(id, { code: await issue() })).rejects.toThrow('fetch failed') } finally { NodeClient.prototype.createChain = real }
+    expect(get(ws, id)).toMatchObject({ status: 'unfinished', error: 'fetch failed' })
+    await expect(ws.retryDeploy(id)).rejects.toThrow('not allowed to create this chain')
+    expect(get(ws, id).status).toBe('local')
+    expect((await ws.deploy(id, { code: await issue() })).status).toBe('deployed')
   })
 
   test('a 5xx other than 502 after the redeem (root fails checking the grant) → unfinished; retryDeploy → deployed', async () => {

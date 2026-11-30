@@ -4,7 +4,7 @@ import { hexToBytes, keccak256, toBytes, type Abi, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { Aliases, ChainAccess, MintableToken } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
-import { MemoryFollowerStore } from '@evmb/node'
+import { Follower, MemoryFollowerStore } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, sha256Hex, type ChainRecord } from '../src'
 import { startWorker, wasm, noWallets } from './harness'
 
@@ -100,7 +100,7 @@ test('deploy and retry as a non-admin: refused with the same copy, before any pr
   await expect((await open(A.a.address)).install(id, token())).rejects.toThrow('This chain wasn’t created; retry its deploy first.')
 })
 
-test("a 403 on another admin's retry (the grant isn't its) leaves the record unfinished", async () => {
+test("a 403 on another admin's retry (the grant isn't its) resets the record to local (the deployer needs a fresh code)", async () => {
   const a = await open(A.a.address)
   const c = await a.createChain('others-grant', '')
   const admins = (await a.contracts(c.id)).find((x) => x.name === 'admins')!.address
@@ -109,5 +109,19 @@ test("a 403 on another admin's retry (the grant isn't its) leaves the record unf
   await storage.save(unfinished)
   const b = await open(B.a.address)
   await expect(b.retryDeploy(c.id)).rejects.toThrow('not allowed to create this chain')
-  expect((await storage.load()).find((x) => x.id === c.id)).toMatchObject({ status: 'unfinished', error: 'network' })
+  expect((await storage.load()).find((x) => x.id === c.id)!.status).toBe('local')
+})
+
+test("a deployed chain's admin is a few signed reads through the worker: no state download", async () => {
+  const a = await open(A.a.address)
+  const { id } = await a.deploy((await a.createChain('light', '')).id, { code: await w.issue() })
+  const real = Follower.open
+  let opens = 0
+  Follower.open = (...args) => (opens++, real(...args))
+  try {
+    expect(await a.adminOf(id)).toEqual({ ok: true, admin: A.a.address })
+    const v = await (await open(B.a.address)).adminOf(id).catch((e) => e.message)
+    expect(v).toBe('no access to this chain')
+  } finally { Follower.open = real }
+  expect(opens).toBe(0)
 })

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
-import { PREDATES, type KeyEntryView, type KeyGroupView as Group, type KeyView } from '@evmb/workspace'
+import { PREDATES, SignInNeeded, type KeyEntryView, type KeyGroupView as Group, type KeyView } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
 import type { AppViewProps } from '../apps/kinds'
 import { AddKeyForm, addKeyError, alert, card, muted, ownKeyConfirm, small, useKeyPicker, useRun } from '../identity/IdentityCard'
@@ -28,7 +28,7 @@ export function KeyGroupView({ ws, chain, c, open, refresh, rereadAccess, sel, o
   const s = useApp()
   const selRef = useRef(sel); selRef.current = sel
   const [n, setN] = useState(0)
-  const [got, setGot] = useState<{ group?: Group; error?: string; signers?: WalletOption[]; entries?: KeyEntryView[]; entrySigners?: WalletOption[] }>({})
+  const [got, setGot] = useState<{ group?: Group; error?: string; signers?: WalletOption[]; signersError?: string; entries?: KeyEntryView[]; entrySigners?: WalletOption[] }>({})
   useEffect(() => {
     let live = true
     const set = (o: typeof got) => { if (live) setGot((x) => ({ ...x, ...o })) }
@@ -36,7 +36,9 @@ export function KeyGroupView({ ws, chain, c, open, refresh, rereadAccess, sel, o
       const group = gs.find((g) => same(g.address, c.address))
       set({ group, error: group ? undefined : 'This key group isn’t listed on the chain.' })
     }).catch((e) => { if (!cancelled(e)) set({ error: readError(e, chain.name) }) })
-    ws.signers(chain.id, c.address).catch(() => []).then((signers) => set({ signers }))
+    // a failed read leaves signers unread (no Add key, no false refusal) and says why; signed out: Sign in to add
+    ws.signers(chain.id, c.address).then((signers) => set({ signers, signersError: undefined }),
+      (e) => { if (!cancelled(e) && !(e instanceof SignInNeeded)) set({ signersError: readError(e, chain.name) }) })
     ws.keyEntries(chain.id).then((entries) => set({ entries }), () => set({ entries: [] }))
     // Edit name: the wallets that may write Key entries (none without them)
     ws.contracts(chain.id).then((cs) => {
@@ -51,7 +53,7 @@ export function KeyGroupView({ ws, chain, c, open, refresh, rereadAccess, sel, o
   const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
   const shown = (k: KeyView) => (k.registered === false ? '—' : k.walletId || ws.walletOf(k))
   const label = (k: KeyView) => { const id = shown(k); return s.wallets.list().find((w) => w.id === id)?.label ?? id }
-  return <KeyGroupBody group={got.group} error={got.error}>{got.group && <KeyGroupMembers key={got.group.address} chain={chain.name} group={got.group} entries={got.entries}
+  return <KeyGroupBody group={got.group} error={got.error ?? (got.group && got.signersError)}>{got.group && <KeyGroupMembers key={got.group.address} chain={chain.name} group={got.group} entries={got.entries}
     me={s.me} walletLabel={label} signers={got.signers} signedOut={!s.signedIn} wallets={s.wallets.list()} onKeys={keysOf}
     canEditName={!!got.entrySigners?.length} sel={sel} onSel={(x, replace, ifSel) => { if (!ifSel || stillSel(selRef.current, ifSel)) onSel?.(x, replace) }} onOpenGroup={open}
     onAdd={(raw, name, kw, by) => act.add(raw, name, kw, by, c.address as Address)}

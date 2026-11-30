@@ -16,6 +16,11 @@ describe('Table', () => {
     expect(d).toMatch(/<button[^>]*disabled/)
     expect(t()).not.toContain('<button')
   })
+  test('action: disabled with the reason (New key group for a non-admin)', () => {
+    const d = t({ action: { label: 'New key group', onClick: noop, disabled: 'Only members of admins can add here.' } })
+    expect(d).toMatch(/<button[^>]*title="Only members of admins can add here."[^>]*disabled=""[^>]*>New key group</)
+    expect(t({ action: { label: 'New key group', onClick: noop } })).not.toMatch(/disabled/)
+  })
   test('onSelect: rows are focusable with aria-selected', () => {
     const h = t({ onSelect: noop, selected: (r) => r === 'b' })
     expect(h).toContain('aria-selected="true"')

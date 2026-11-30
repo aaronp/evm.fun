@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Address } from 'viem'
-import { PREDATES, type KeyEntryView, type Workspace } from '@evmb/workspace'
+import { PREDATES, SignInNeeded, type KeyEntryView, type Workspace } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
 import type { AppViewProps } from '../apps/kinds'
 import { alert, card, h3, muted, small, useRun } from '../identity/IdentityCard'
@@ -23,7 +23,7 @@ import { entryRows, keyEntryError } from './view'
  */
 export function KeyEntriesCard(p: {
   chain: string; setup?: 'ready' | 'missing' | 'old'; canSetup?: boolean; entries?: KeyEntryView[]; error?: string; signedOut?: boolean
-  wallets: WalletOption[]; signers?: WalletOption[]; onKeys(wallet: string): Promise<KeyInfo[]>; onSetup(): Promise<void>
+  wallets: WalletOption[]; signers?: WalletOption[]; signersError?: string; onKeys(wallet: string): Promise<KeyInfo[]>; onSetup(): Promise<void>
   onRegister(raw: string, name: string, wallet: string, signWith?: string): Promise<void>
   onEdit(key: Address, name: string, wallet: string, signWith?: string): Promise<void>; onRemove(key: Address, signWith?: string): Promise<void>
   sel?: string; onSel?(sel?: string, replace?: boolean, ifSel?: string): void; onOpenGroup?(alias: string): void
@@ -68,6 +68,7 @@ export function KeyEntriesCard(p: {
               ]} />
             )}
           </>}
+      {ready && p.signersError && alert(p.signersError)}
       {alert(error)}
       {picked && <EntryDetail key={picked.key} entry={picked} wallet={picked.walletId ? label(picked.walletId) : '—'} wallets={p.wallets} canChange={ready}
         onEdit={(name, wallet) => p.onEdit(picked.key, name, wallet, signWith)} onRemove={() => p.onRemove(picked.key, signWith)}
@@ -109,7 +110,7 @@ export function EntryDetail(p: {
 export function KeyEntriesView({ ws, chain, c, open, refresh, sel, onSel }: AppViewProps) {
   const s = useApp()
   const [n, setN] = useState(0)
-  const [got, setGot] = useState<{ setup?: 'ready' | 'missing' | 'old'; list?: KeyEntryView[]; error?: string; signers?: WalletOption[]; can?: boolean }>({})
+  const [got, setGot] = useState<{ setup?: 'ready' | 'missing' | 'old'; list?: KeyEntryView[]; error?: string; signers?: WalletOption[]; signersError?: string; can?: boolean }>({})
   useEffect(() => {
     let live = true
     const set = (o: typeof got) => { if (live) setGot((x) => ({ ...x, ...o })) }
@@ -117,7 +118,9 @@ export function KeyEntriesView({ ws, chain, c, open, refresh, sel, onSel }: AppV
       set({ setup, error: undefined })
       if (setup !== 'old') set({ list: await ws.keyEntries(chain.id) })
     }).catch((e) => { if (!cancelled(e)) set({ error: readError(e, chain.name) }) })
-    ws.signers(chain.id, c.address).catch(() => []).then((signers) => set({ signers }))
+    // a failed read leaves signers unread (no Register key, no false refusal) and says why; signed out: Sign in to add
+    ws.signers(chain.id, c.address).then((signers) => set({ signers, signersError: undefined }),
+      (e) => { if (!cancelled(e) && !(e instanceof SignInNeeded)) set({ signersError: readError(e, chain.name) }) })
     ws.canInstall(chain.id).then((can) => set({ can }), () => set({ can: false }))
     return () => { live = false }
   }, [ws, chain.id, c.address, n, s.signins])
@@ -126,7 +129,7 @@ export function KeyEntriesView({ ws, chain, c, open, refresh, sel, onSel }: AppV
   const change = (by: string | undefined, fn: (w: Workspace) => Promise<void>) => { s.prime(by); return fn(ws).then(() => setN((x) => x + 1)) }
   const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
   return <KeyEntriesCard chain={chain.name} setup={got.setup} canSetup={got.can} entries={got.list} error={got.error} signedOut={!s.signedIn}
-    sel={sel} onSel={onSel} onOpenGroup={open} wallets={s.wallets.list()} signers={got.signers} onKeys={keysOf}
+    sel={sel} onSel={onSel} onOpenGroup={open} wallets={s.wallets.list()} signers={got.signers} signersError={got.signersError} onKeys={keysOf}
     onSetup={() => change(undefined, (w) => w.setupChain(chain.id)).then(refresh)}
     onRegister={(raw, name, wallet, by) => change(by, (w) => w.registerKey(chain.id, raw, name, wallet, by))}
     onEdit={(key, name, wallet, by) => change(by, (w) => w.updateKeyEntry(chain.id, key, name, wallet, by))}
