@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Address } from 'viem'
-import { PREDATES, type KeyEntryView } from '@evmb/workspace'
+import { PREDATES, type KeyEntryView, type Workspace } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
+import type { AppViewProps } from '../apps/kinds'
 import { alert, card, h3, muted, small, useRun } from '../identity/IdentityCard'
+import { cancelled, readError, useApp } from '../state'
 import { Table } from '../keygroups/Table'
 import { FONT, S, short } from '../theme'
 import { SignWith, chosen, type WalletOption } from '../wallets/SignWith'
@@ -68,4 +70,33 @@ export function KeyEntriesCard(p: {
         onSave={(key, name, wallet) => p.onEdit(key, name, wallet, signWith).then(done)} />}
     </section>
   )
+}
+
+/**
+ * The Key entries app (the `key-entries` kind's View): `c` is the chain's `keys`. Reads the chain's bootstrap, its entries,
+ * the wallets that may sign for `c` and whether I may set it up, then shows KeyEntriesCard; each change re-reads.
+ */
+export function KeyEntriesView({ ws, chain, c }: AppViewProps) {
+  const s = useApp()
+  const [n, setN] = useState(0)
+  const [got, setGot] = useState<{ setup?: 'ready' | 'missing' | 'old'; list?: KeyEntryView[]; error?: string; signers?: WalletOption[]; can?: boolean }>({})
+  useEffect(() => {
+    let live = true
+    const set = (o: typeof got) => { if (live) setGot((x) => ({ ...x, ...o })) }
+    ws.chainSetup(chain.id).then(async (setup) => {
+      set({ setup, error: undefined })
+      if (setup !== 'old') set({ list: await ws.keyEntries(chain.id) })
+    }).catch((e) => { if (!cancelled(e)) set({ error: readError(e, chain.name) }) })
+    ws.signers(chain.id, c.address).catch(() => []).then((signers) => set({ signers }))
+    ws.canInstall(chain.id).then((can) => set({ can }), () => set({ can: false }))
+    return () => { live = false }
+  }, [ws, chain.id, c.address, n, s.signins])
+  const change = (by: string | undefined, fn: (w: Workspace) => Promise<void>) => { s.prime(by); return fn(ws).then(() => setN((x) => x + 1)) }
+  const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
+  return <KeyEntriesCard chain={chain.name} setup={got.setup} canSetup={got.can} entries={got.list} error={got.error}
+    wallets={s.wallets.list()} signers={got.signers} onKeys={keysOf}
+    onSetup={() => change(undefined, (w) => w.setupChain(chain.id))}
+    onRegister={(raw, name, wallet, by) => change(by, (w) => w.registerKey(chain.id, raw, name, wallet, by))}
+    onEdit={(key, name, wallet, by) => change(by, (w) => w.updateKeyEntry(chain.id, key, name, wallet, by))}
+    onRemove={(key, by) => change(by, (w) => w.removeKeyEntry(chain.id, key, by))} />
 }

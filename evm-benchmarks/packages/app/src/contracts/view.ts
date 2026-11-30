@@ -1,6 +1,5 @@
-import { parseRecipe, type ContractView } from '@evmb/workspace'
-import { ONBOARDING_DESC, builtins } from '../studio/catalogue'
-import type { MarketEntry } from '../studio/market'
+import type { ContractView } from '@evmb/workspace'
+import { ONBOARDING_DESC, kindOf, type Market } from '../apps/kinds'
 import { C, ICONS, short } from '../theme'
 
 /** The prototype's TYPES, in its order (the second tier groups by it). */
@@ -18,21 +17,17 @@ export const TYPES = {
 } as const
 export type ContractType = keyof typeof TYPES
 
-// defined beside the built-ins: catalogue.ts needs it as it loads, and this module reads catalogue.ts only when called
 export { ONBOARDING_DESC }
 
 export const typeOf = (t: string | undefined): ContractType => (t !== undefined && Object.hasOwn(TYPES, t) ? (t as ContractType) : 'Custom')
 
 /**
- * An alias as the prototype's card: `onboarding` is the Onboarding template. Its type from its recipe: a built-in's,
- * or the marketplace entry's when `market` (the current index) has it; otherwise `onboarding` is Access, the rest Custom.
+ * An alias as the prototype's card: `onboarding` is the Onboarding template. Its type is its kind's (by recipe, see
+ * kindOf); with no kind, `onboarding` is Access, the rest Custom.
  */
-export function contractCard(c: ContractView, chainName: string, market?: { url: string; entries: MarketEntry[] }) {
+export function contractCard(c: ContractView, chainName: string, market?: Market) {
   const onboarding = c.name === 'onboarding'
-  const r = parseRecipe(c.recipe)
-  const type: ContractType = r?.kind === 'builtin' ? typeOf(builtins.find((b) => b.id === r.id)?.type)
-    : r?.kind === 'market' && r.index === market?.url ? typeOf(market.entries.find((e) => e.id === r.id)?.type)
-    : onboarding ? 'Access' : 'Custom'
+  const type: ContractType = kindOf(c, market)?.type ?? (onboarding ? 'Access' : 'Custom')
   return {
     name: onboarding ? 'Onboarding' : c.name, type, sub: `${type} · ${chainName}`,
     desc: onboarding ? ONBOARDING_DESC : '', perm: onboarding ? 'Own rules · 1 role' : 'Chain access',

@@ -1,0 +1,99 @@
+// The app's one list of contract kinds: what can be installed on a chain as an app, and how an installed one looks.
+import type { ReactNode } from 'react'
+import { hexToBytes, toHex, type Abi, type Address } from 'viem'
+import { HttpApi, KeyEntries, KeyGroup, MintableToken, Onboarding, Policy, Profile, Session, type Contract } from '@evmb/contracts'
+import { formatRecipe, parseMapping, parseRecipe, sha256Hex, type ChainRecord, type ContractView, type Workspace } from '@evmb/workspace'
+import { plural } from '../chains/view'
+import { typeOf, type ContractType } from '../contracts/view'
+import { KeyEntriesView } from '../keyentries/KeyEntriesCard'
+import type { MarketEntry } from '../studio/market'
+
+/** The prototype's Onboarding template description. */
+export const ONBOARDING_DESC = 'Issues access codes that let someone deploy a chain of their own. Set how long each code lasts and how many deployments it allows.'
+
+export type Market = { url: string; entries: MarketEntry[] }
+/** An Install form field: its constructor argument name, label and default. */
+export type Param = { name: string; label: string; value: string }
+/** What a kind's `params` defaults read: the chain, its installed contracts, and me. */
+export type KindCtx = { chain: ChainRecord; installed: ContractView[]; me?: Address }
+/** The Install form's answers: the alias name and each param's value by name. */
+export type InstallInput = { name: string; values: Record<string, string> }
+export type AppViewProps = { ws: Workspace; chain: ChainRecord; c: ContractView; open(alias: string): void }
+
+export type Kind = {
+  id: string; name: string; type: ContractType; desc: string; source: 'builtin' | 'market'
+  contract?: Contract; entry?: MarketEntry
+  /** singles only: the fixed Aliases name */
+  alias?: string
+  single?: boolean
+  /** the Deploy catalogue's roles and note */
+  roles?: string[]; note?: string
+  /** why it can't be installed on `chain` (copy), or undefined */
+  can?(chain: ChainRecord): string | undefined
+  params?(ctx: KindCtx): Param[]
+  install?(ws: Workspace, chain: ChainRecord, input: InstallInput): Promise<void>
+  /** the short line under an installed app's label */
+  summary?(ws: Workspace, chain: ChainRecord, c: ContractView): Promise<string>
+  View?: (p: AppViewProps) => ReactNode
+}
+
+const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
+const named = (cs: ContractView[], name: string) => cs.find((c) => c.name === name)?.address ?? ''
+/** a plain deploy of built-in `k` as `id`, its constructor args in `order` from the form */
+const deploy = (k: Contract, id: string, order: string[]) => async (ws: Workspace, chain: ChainRecord, i: InstallInput) => {
+  const recipe = formatRecipe({ kind: 'builtin', id, sha256: await sha256Hex(hexToBytes(k.bytecode)) })
+  await ws.install(chain.id, { name: i.name, abi: k.abi as Abi, bytecode: k.bytecode, args: order.map((n) => i.values[n] ?? ''), recipe })
+}
+const count = (k: Contract, fn: string, one: string, many: string) => async (ws: Workspace, chain: ChainRecord, c: ContractView) =>
+  plural(((await ws.read(chain.id, c.address, k.abi as Abi, fn, [])) as unknown[]).length, one, many)
+
+const BUILTINS: Kind[] = [
+  { id: 'key-group', name: 'Key group', type: 'Identity', source: 'builtin', contract: KeyGroup,
+    desc: 'A named set of keys that can act together, for example the people who may change a contract.',
+    params: (x) => [{ name: 'first', label: 'First key', value: x.me ?? '' }, { name: 'keyName', label: 'Its name', value: '' }, { name: 'wallet', label: 'Its wallet', value: '' }],
+    install: async (ws, chain, i) => { await ws.createKeyGroup(chain.id, i.name, { raw: i.values.first ?? '', name: i.values.keyName ?? '', wallet: i.values.wallet ?? '' }) },
+    summary: count(KeyGroup, 'members', 'member', 'members') },
+  { id: 'policy', name: 'Policy', type: 'Access', source: 'builtin', contract: Policy, single: true, alias: 'policy',
+    desc: 'The chain’s rules: which key group may change which contract.',
+    install: (ws, chain) => ws.setupChain(chain.id), summary: count(Policy, 'rules', 'rule', 'rules') },
+  { id: 'key-entries', name: 'Key entries', type: 'Registry', source: 'builtin', contract: KeyEntries, single: true, alias: 'keys',
+    desc: 'The keys this chain knows: their names, algorithms and the wallets that hold them.',
+    install: (ws, chain) => ws.setupChain(chain.id),
+    summary: async (ws, chain) => plural((await ws.keyEntries(chain.id)).length, 'key', 'keys'), View: KeyEntriesView },
+  { id: 'profile', name: 'Profile', type: 'Identity', source: 'builtin', contract: Profile, single: true, alias: 'profile',
+    desc: 'Who you are on this chain.', install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
+  { id: 'sessions', name: 'Sessions', type: 'Identity', source: 'builtin', contract: Session, single: true, alias: 'sessions',
+    desc: 'Lets sites act for you for a while, within the grants you approve.', install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
+  { id: 'token', name: 'Token', type: 'Token', source: 'builtin', contract: MintableToken, roles: ['Owner'],
+    desc: 'A fungible token the owner can mint.', note: 'Owner starts as you; hand it over with transferOwnership.',
+    params: () => [{ name: 'name_', label: 'Name', value: '' }, { name: 'symbol_', label: 'Symbol', value: '' }],
+    install: deploy(MintableToken, 'token', ['name_', 'symbol_']) },
+  { id: 'onboarding', name: 'Onboarding', type: 'Access', source: 'builtin', contract: Onboarding, roles: ['Issuer'], desc: ONBOARDING_DESC,
+    can: (chain) => (chain.id === 'root' ? undefined : 'Onboarding can only be installed on Root.'),
+    params: (x) => [{ name: 'issuers_', label: 'Issuers', value: named(x.installed, 'me') }, { name: 'salt', label: 'Salt', value: salt() }],
+    install: deploy(Onboarding, 'onboarding', ['issuers_', 'salt']) },
+  { id: 'http-api', name: 'HTTP API', type: 'API', source: 'builtin', contract: HttpApi, roles: ['Admin'],
+    desc: 'Serves a contract’s data over HTTP routes, to the people you choose.', note: 'Choose who can edit its routes and who can call it from its page.',
+    params: (x) => [{ name: 'target_', label: 'Target', value: x.installed.find((c) => parseRecipe(c.recipe)?.id !== 'http-api')?.address ?? '' }, { name: 'routes_', label: 'Routes', value: '' }],
+    // ponytail: blank routes aren't defaulted here (that needs the target's ABI); the Install dialog fills them
+    install: async (ws, chain, i) => { await ws.addApi(chain.id, { name: i.name, target: (i.values.target_ ?? '') as Address, routes: i.values.routes_ ?? '' }) },
+    summary: async (ws, chain, c) => plural(parseMapping((await ws.api(chain.id, c.name)).routes).routes.length, 'route', 'routes') },
+]
+
+/** Built-ins first, then the marketplace's entries (their type from the entry; no View). */
+export function kinds(market?: Market): Kind[] {
+  return [...BUILTINS, ...(market?.entries ?? []).map((e): Kind => ({ id: e.id, name: e.name, type: typeOf(e.type), desc: e.desc, source: 'market', entry: e, roles: e.roles }))]
+}
+
+/** `c`'s kind by its recipe: a built-in's id, or an entry of `market` (same index url) by id; else undefined. */
+export function kindOf(c: ContractView, market?: Market): Kind | undefined {
+  const r = parseRecipe(c.recipe)
+  if (r?.kind === 'builtin') return BUILTINS.find((k) => k.id === r.id)
+  if (r?.kind === 'market' && r.index === market?.url) return kinds(market).find((k) => k.source === 'market' && k.id === r.id)
+}
+
+/** What `chain` can install: kinds its `can` allows, less singles already installed. */
+export function available(chain: ChainRecord, installed: ContractView[], market?: Market): Kind[] {
+  const have = new Set(installed.map((c) => kindOf(c, market)))
+  return kinds(market).filter((k) => !k.can?.(chain) && !(k.single && have.has(k)))
+}
