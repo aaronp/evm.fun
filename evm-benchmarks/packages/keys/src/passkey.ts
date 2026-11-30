@@ -38,6 +38,8 @@ export function passkeyProvider(o: {
         },
       }).catch(cancelled)) as PublicKeyCredential | null
       if (!cred) throw new Error('cancelled')
+      // Don't keep a passkey that can't do PRF (some browsers leave `enabled` undefined: then get() decides).
+      if ((cred.getClientExtensionResults() as { prf?: { enabled?: boolean } }).prf?.enabled === false) throw new Error(NO_PRF)
       const made = new Uint8Array(cred.rawId)
       id = await persistence.ensureMeta('passkey-id', () => made)
     }
@@ -61,7 +63,8 @@ export function passkeyProvider(o: {
     if (!got) throw new Error('cancelled')
     const first = (got.getClientExtensionResults() as { prf?: { results?: { first?: BufferSource } } }).prf?.results?.first
     if (!first) throw new Error(NO_PRF)
-    const secret = new Uint8Array(ArrayBuffer.isView(first) ? first.buffer.slice(first.byteOffset, first.byteOffset + first.byteLength) : first.slice(0))
+    // A view, not a copy: zeroing it wipes the browser's result too.
+    const secret = ArrayBuffer.isView(first) ? new Uint8Array(first.buffer, first.byteOffset, first.byteLength) : new Uint8Array(first)
     try {
       return await fn({ ref, secret, salt: opts.salt })
     } finally {

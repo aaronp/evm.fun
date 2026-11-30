@@ -8,17 +8,19 @@ const hmac = async (key: Uint8Array, data: Uint8Array) => {
 }
 
 /** A fake authenticator: PRF(salt) = HMAC(rawId, salt). */
-function fake(o: { prf?: boolean; cancel?: boolean } = {}) {
+function fake(o: { prf?: boolean; createPrf?: boolean; cancel?: 'create' | 'get' } = {}) {
   const created: any[] = []
   const got: any[] = []
   const credentials = {
     async create(opts: any) {
       created.push(opts)
-      return { rawId: crypto.getRandomValues(new Uint8Array(16)).buffer }
+      if (o.cancel === 'create') throw new DOMException('The operation was cancelled.', 'NotAllowedError')
+      const prf = o.createPrf === undefined ? {} : { prf: { enabled: o.createPrf } }
+      return { rawId: crypto.getRandomValues(new Uint8Array(16)).buffer, getClientExtensionResults: () => prf }
     },
     async get(opts: any) {
       got.push(opts)
-      if (o.cancel) throw new DOMException('The operation was cancelled.', 'NotAllowedError')
+      if (o.cancel === 'get') throw new DOMException('The operation was cancelled.', 'NotAllowedError')
       const pk = opts.publicKey
       const first = await hmac(new Uint8Array(pk.allowCredentials[0].id), new Uint8Array(pk.extensions.prf.eval.first))
       return { getClientExtensionResults: () => (o.prf === false ? {} : { prf: { results: { first } } }) }
@@ -59,12 +61,21 @@ test('passkey: generate → sign → lock → sign; one passkey for several keys
   expect(await store.mechanismOf(a)).toBe('passkey-prf')
 })
 
-test('passkey: cancelled sheet → "cancelled"', async () => {
-  const { store, persistence } = setup({ cancel: true })
-  const err = await store.generate().catch((e) => e)
-  expect(err).toBeInstanceOf(Error)
-  expect(err.message).toBe('cancelled')
-  expect(await persistence.list()).toEqual([])
+for (const cancel of ['create', 'get'] as const) {
+  test(`passkey: cancelled ${cancel} sheet → "cancelled"`, async () => {
+    const { store, persistence } = setup({ cancel })
+    const err = await store.generate().catch((e) => e)
+    expect(err).toBeInstanceOf(Error)
+    expect(err.message).toBe('cancelled')
+    expect(await persistence.list()).toEqual([])
+  })
+}
+
+test('passkey: created without PRF → readable error, passkey not kept', async () => {
+  const { store, persistence, got } = setup({ createPrf: false })
+  await expect(store.generate()).rejects.toThrow("This browser's passkey can't protect keys (no PRF support).")
+  expect(await persistence.getMeta('passkey-id')).toBeUndefined()
+  expect(got).toEqual([])
 })
 
 test('passkey: no PRF result → readable error', async () => {
