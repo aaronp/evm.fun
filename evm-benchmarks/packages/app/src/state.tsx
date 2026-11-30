@@ -30,6 +30,8 @@ export type AppState = {
   issuer: boolean
   /** "You" is open (unlocked, or protected with nothing): signed reads run; else they stop with SignInNeeded */
   signedIn: boolean
+  /** bumped by each Sign in that unlocked (not by an action's own unlock): the stopped reads run again on it */
+  signins: number
   /** unlock "You" once (purpose `Sign in`); a cancel or failure is a notice, never a rejection */
   signIn(): Promise<void>
   prompt?: UnlockPrompt & { seq: number }
@@ -75,9 +77,10 @@ export const text = (e: unknown) =>
   e instanceof WalletError && e.message === e.code && e.code !== 'denied' ? WALLET_COPY[e.code]
     : e instanceof Error ? e.message : String(e)
 /** where a stopped read was: the copy shown with a Sign in button */
-export const signInCopy = (chain: string) => `Sign in to read ${chain}.`
-/** whether `t` is `signInCopy` (or SignInNeeded's own message): shown with a Sign in button */
-export const isSignInCopy = (t: string) => t.startsWith('Sign in to read')
+const signInCopies = new Set([new SignInNeeded().message])
+export const signInCopy = (chain: string) => { const t = `Sign in to read ${chain}.`; signInCopies.add(t); return t }
+/** whether `t` is a `signInCopy` made here (or SignInNeeded's own message): shown with a Sign in button */
+export const isSignInCopy = (t: string) => signInCopies.has(t)
 /** a read's error as shown for chain `chain`: SignInNeeded as `signInCopy`, a refusal as `openRefusalCopy` */
 export const readError = (e: unknown, chain: string) => (e instanceof SignInNeeded ? signInCopy(chain) : openRefusalCopy(text(e)))
 const remember = (a: Address) => { try { localStorage.setItem(ME_KEY, a) } catch {} }
@@ -91,6 +94,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [issuer, setIssuer] = useState(false)
   // assumed open until checked, so a `none` key never shows Sign in (a locked one shows it once checked)
   const [signedIn, setSignedIn] = useState(true)
+  const [signins, setSignins] = useState(0)
   const [notice, setNotice] = useState<Notice>()
   const answer = useRef<(p: string | null) => void>(undefined)
   const [walletAsk, setWalletAsk] = useState<WalletAsk>()
@@ -118,7 +122,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // whether `me` is open now (never prompts): on choose, after each unlock, and on Lock (or idle)
     const check = () => {
       const a = meNow.current
-      if (a) store.isOpen(a).then((o) => { if (meNow.current === a) setSignedIn(o) }, () => setSignedIn(false))
+      const set = (o: boolean) => { if (meNow.current !== a) return; setSignedIn(o); if (!o) setIssuer(false) }
+      if (a) store.isOpen(a).then(set, () => set(false))
     }
     const store = new BrowserKeyVault({ onLock: check, persistence, provider, providers: [noneProvider({ persistence }), passkeyProvider({ persistence, rp: { name: 'Chain workspace' } })] })
     // Runs fn, re-asking on a wrong passphrase (the dialog stays open, busy, until fn settles).
@@ -216,20 +221,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [me])
 
-  // reads root as me once signed in (never prompts); unreachable or refused → not an issuer
+  // reads root as me on open and after each Sign in (never prompts: false while signed out); unreachable or refused → not an issuer
   useEffect(() => {
-    if (!workspace || !signedIn) return
+    if (!workspace) return
     let live = true
     workspace.isIssuer().then((i) => { if (live) setIssuer(i) }, () => {})
     return () => { live = false }
-  }, [workspace, signedIn])
+  }, [workspace, signins])
 
   const value: AppState = {
     workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
     wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, walletAsk, protection, setProtection, importAsk,
-    choose: use, signedIn,
+    choose: use, signedIn, signins,
     signIn: async () => {
-      if (me) await core.unlocked(() => core.store.resolve(me, 'Sign in').then((k) => k.withSigner(async () => {}))).catch(warn)
+      if (!me) return
+      await core.unlocked(() => core.store.resolve(me, 'Sign in').then((k) => k.withSigner(async () => {})))
+        .then(() => setSignins((n) => n + 1), warn)
     },
     lock: () => core.store.lock(),
     submitPassphrase: (p) => { setPrompt((x) => x && { ...x, busy: true, error: '' }); take()?.(p) },

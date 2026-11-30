@@ -107,16 +107,13 @@ export function App() {
   }, [])
   // bumped to re-read the contracts (after Set up this chain), the key entries (after each change), and all after sign-in
   const [reread, setReread] = useState({ contracts: 0, entries: 0, signin: 0 })
-  // after sign-in (Sign in, or an action's unlock) the reads that stopped run again; an identity read that stopped is
-  // forgotten, so Show keys offers it again
-  const wasSignedIn = useRef(s.signedIn)
+  // after Sign in (not an action's own unlock, whose re-read follows its write) the reads that stopped run again; an
+  // identity read that stopped is forgotten, so Show keys offers it again
   useEffect(() => {
-    if (s.signedIn && !wasSignedIn.current) {
-      setReread((r) => ({ contracts: r.contracts + 1, entries: r.entries + 1, signin: r.signin + 1 }))
-      setIdent((x) => (x?.error || x?.groupsError ? undefined : x))
-    }
-    wasSignedIn.current = s.signedIn
-  }, [s.signedIn])
+    if (!s.signins) return
+    setReread((r) => ({ contracts: r.contracts + 1, entries: r.entries + 1, signin: r.signin + 1 }))
+    setIdent((x) => (x?.error || x?.groupsError ? undefined : x))
+  }, [s.signins])
   // the selected cloud chain's access, read once per chain and Workspace (key): a shared one's canRead, then access (one prompt at a time)
   const [access, setAccess] = useState<{ id: string; ws: Workspace; readable?: boolean; view?: AccessView; error?: string }>()
   useEffect(() => s.workspace?.onChange(() => rerender((n) => n + 1)), [s.workspace])
@@ -162,8 +159,11 @@ export function App() {
   // and its key groups (`groups`, or the `groupsError` their read gave)
   type Ident = { v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; signers?: { keys: WalletOption[]; sessions: WalletOption[] }; groups?: KeyGroupView[]; groupsError?: string; error?: string }
   const [ident, setIdent] = useState<{ id: string; ws: Workspace } & Ident>()
+  // the latest loadIdentity: an older one's results are dropped (a re-read started before a write mustn't land after it)
+  const identGen = useRef(0)
   const loadIdentity = (w: Workspace, id: string) => {
-    const mine = (x?: { id: string; ws: Workspace }) => x?.id === id && x.ws === w
+    const gen = ++identGen.current
+    const mine = (x?: { id: string; ws: Workspace }) => gen === identGen.current && x?.id === id && x.ws === w
     // each step keeps the groups shown until their re-read lands (Wallets and Key groups stay as they were)
     const set = (o: Ident) => setIdent((x) => (mine(x) ? { id, ws: w, groups: x!.groups, ...o } : x))
     setIdent((x) => rereadIdent(x, id, w))
