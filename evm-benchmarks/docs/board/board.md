@@ -1387,6 +1387,25 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: delete a key from This browser
+- id: t-205
+- parent: t-151
+- tags: keys, wallets, size-S
+- history:
+  - Doing @ 2026-12-01T02:00:00Z by Claude
+
+```md
+Check in a real browser that This browser's keys open a drawer with Delete key. Plan 45 ([plan](docs/superpowers/plans/2026-12-01-plan45-delete-keys.md)).
+```
+
+```dod
+- [ ] Clicking a key opens the drawer (address with copy, protection, key groups on the selected chain)
+- [ ] Delete key asks to confirm; the key leaves the list
+- [ ] Deleting "You" makes the first remaining key "You"
+- [ ] With one key left, Delete key is disabled: "This browser needs at least one key."
+- [ ] Simple wallet's keys have no drawer or Delete
+```
+
 ### Browser check: the contracts decide
 - id: t-204
 - parent: t-151
