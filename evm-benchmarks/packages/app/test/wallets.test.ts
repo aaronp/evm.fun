@@ -3,7 +3,7 @@ import type { Address } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { WalletError, type GrantRequest } from '@mychain/signer'
 import { conformance } from '@mychain/signer/conformance'
-import { cancelled, keyAdded, text } from '../src/state'
+import { afterRemove, cancelled, keyAdded, text } from '../src/state'
 import type { KeyGroupView, KeyView } from '@evmb/workspace'
 import { appWallets, browserWallet } from '../src/wallets/wallets'
 import { keyRows, walletError } from '../src/wallets/view'
@@ -11,6 +11,8 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { GenerateButton } from '../src/keys/GenerateButton'
 import { WalletPage, keyCell, protectionCell } from '../src/wallets/WalletsPage'
+import { KeyDetail, confirmText, groupNames } from '../src/wallets/KeyDetail'
+import { short } from '../src/theme'
 import { PROTECTIONS, protectionLabel, loadProtection, saveProtection } from '../src/keys/protection'
 
 /** A key store holding `accounts`, signing without a passphrase. */
@@ -260,5 +262,40 @@ describe('Generate split button and algorithm label', () => {
     expect(plain).toContain('secp256k1')
     expect(plain).not.toContain('aria-haspopup')
     expect(html(createElement(WalletPage, { ...base, protection: { value: 'passphrase', onChange() {} } }))).toContain('aria-haspopup="menu"')
+  })
+})
+
+describe('delete a key', () => {
+  const A = '0x00000000000000000000000000000000000000a1' as Address, B = '0x00000000000000000000000000000000000000b2' as Address
+  const grp = { name: 'admins', address: A, keys: [{ key: A, name: 'k', algorithm: 'secp256k1' }] } as unknown as KeyGroupView
+  const detail = (o: object = {}) => renderToStaticMarkup(createElement(KeyDetail, { row: { address: A, label: 'Passphrase', algorithm: '', name: '', groups: '' }, groups: [grp], chain: 'dev', canDelete: true, onDelete: async () => {}, onClose() {}, ...o }))
+  test('the drawer: full address with copy, protection, key groups, Delete key', () => {
+    const h = detail()
+    expect(h).toContain(A)
+    expect(h).toContain('aria-label="Copy address"')
+    expect(h).toContain('Passphrase')
+    expect(h).toContain('In key groups (dev)')
+    expect(h).toContain('admins')
+    expect(h).toContain('Delete key')
+    expect(h).not.toContain('disabled')
+  })
+  test('the last key: Delete key disabled with its reason', () => {
+    const h = detail({ canDelete: false })
+    expect(h).toContain('disabled')
+    expect(h).toContain('This browser needs at least one key.')
+  })
+  test('the confirm copy, with and without key groups', () => {
+    const base = `Delete ${short(A)}? This browser forgets it for good — it can't be recovered, and anything only this key can sign for (for example a chain where it's the only admin) stops working.`
+    expect(confirmText(A, [], 'dev')).toBe(base)
+    expect(confirmText(A, ['admins', 'ops'], 'dev')).toBe(`${base} It's in admins, ops on dev.`)
+    expect(groupNames([grp], A.toUpperCase().replace('0X', '0x'))).toEqual(['admins'])
+    expect(groupNames([grp], B)).toEqual([])
+  })
+  test('afterRemove: "You" stays unless removed, then the first remaining key', () => {
+    expect(afterRemove([A, B], A, B)).toBe(A)
+    expect(afterRemove([A, B], A, A)).toBe(B)
+    expect(afterRemove([B], A, A)).toBe(B)
+    expect(afterRemove([A, B], B, A.toLowerCase() as Address)).toBe(B)
+    expect(afterRemove([], A, A)).toBeUndefined()
   })
 })

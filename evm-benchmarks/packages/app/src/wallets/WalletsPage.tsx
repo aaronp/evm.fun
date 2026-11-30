@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { KeyGroupView } from '@evmb/workspace'
 import type { Mechanism } from '@evmb/keys'
+import type { Address } from 'viem'
 import type { KeyInfo, Wallet } from '@mychain/signer'
 import { glyph, initials } from '../chains/view'
 import { alert, card, h3, muted } from '../identity/IdentityCard'
@@ -11,6 +12,7 @@ import { C, FONT, R, S, short } from '../theme'
 import { GenerateButton } from '../keys/GenerateButton'
 import { mechanismOfLabel } from '../keys/protection'
 import { ProtectionIcon } from '../keys/ProtectionIcon'
+import { KeyDetail } from './KeyDetail'
 import { keyRows, walletError, type KeyRow } from './view'
 
 type Listed = { id: string; label: string }
@@ -71,12 +73,15 @@ export function WalletPage(p: {
   id: string; label: string; wallet: Wallet; connects: boolean; prime(): void
   /** This browser's Generate: the protection the split button shows and remembers */
   protection?: { value: Mechanism; onChange(m: Mechanism): void }
+  /** forget a key (only for the wallet the app owns): its rows open a drawer with Delete key */
+  onDelete?(a: Address): Promise<void>
   chain?: string; groups?: KeyGroupView[]; groupsError?: string; onLoadGroups?(): void
 }) {
   const [keys, setKeys] = useState<KeyInfo[]>()
   const [error, setError] = useState('')
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState<Address>()
   const { generator, store } = p.wallet
   const algorithms = generator?.algorithms ?? []
   const [algorithm, setAlgorithm] = useState(algorithms[0] ?? '')
@@ -132,12 +137,14 @@ export function WalletPage(p: {
           : p.chain && !p.groups && p.onLoadGroups && <div><button type="button" onClick={p.onLoadGroups} className="hov" style={S.secondary()}>Show key groups</button></div>}
         {!ready ? muted(`Connect to read ${p.label}’s keys.`)
           : keys === undefined ? muted('Reading the wallet’s keys…')
-          : <Table rows={rows} empty={`${p.label} holds no keys it can list.`} columns={[key, ...protection, ...(p.groups ? [
+          : <Table rows={rows} {...(p.onDelete ? { onSelect: (r: KeyRow) => setOpen(r.address), selected: (r: KeyRow) => r.address === open } : {})} empty={`${p.label} holds no keys it can list.`} columns={[key, ...protection, ...(p.groups ? [
               { title: 'Algorithm', cell: (r: KeyRow) => r.algorithm },
               { title: 'Name', cell: (r: KeyRow) => r.name === 'unregistered' ? <span style={{ color: C.muted }}>{r.name}</span> : r.name },
               { title: `In key groups (${p.chain})`, cell: (r: KeyRow) => r.groups },
             ] : [])]} />}
       </section>
+      {p.onDelete && open && rows.find((r) => r.address === open) && <KeyDetail row={rows.find((r) => r.address === open)!} groups={p.groups} chain={p.chain} canDelete={rows.length > 1}
+        onDelete={(a) => p.onDelete!(a).then(() => read())} onClose={() => setOpen(undefined)} />}
     </div>
   )
 }

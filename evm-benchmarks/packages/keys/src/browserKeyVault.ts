@@ -101,7 +101,9 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
   private signer(a: Address, purpose: string): Promise<LocalAccount> {
     const k = a.toLowerCase()
     let p = this.signers.get(k)
-    if (!p) {
+    // a cache hit re-checks storage: a scope held before a removal (e.g. in another tab) can't sign with the deleted key
+    if (p) p = p.then(async (s) => { if (!(await this.find(a))) { this.signers.delete(k); this.ready.delete(k); throw new KeyNotFound(a) } return s })
+    else {
       p = (async () => {
         const e = await this.find(a)
         if (!e) throw new KeyNotFound(a)

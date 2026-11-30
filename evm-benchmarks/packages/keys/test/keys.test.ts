@@ -199,6 +199,16 @@ describe('BrowserKeyVault', () => {
     expect(locks).toBe(0)
   })
 
+  test('a scope held before a removal (another tab) cannot sign with the deleted key', async () => {
+    const persistence = new MemoryKeyPersistence()
+    const mk = () => new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+    const one = mk(), two = mk()
+    const a = await one.generate()
+    const scope = await two.resolve(a, 'test')
+    await one.remove(a)
+    await expect(scope.withSigner(async (s) => s.address)).rejects.toBeInstanceOf(KeyNotFound)
+  })
+
   test('ensureMeta never replaces an existing value', async () => {
     const p = new MemoryKeyPersistence()
     const first = await p.ensureMeta('wallet-salt', () => new Uint8Array([1]))

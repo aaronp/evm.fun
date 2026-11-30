@@ -525,6 +525,7 @@ export function App() {
           const read = chain && offersChainKeys(chain.status, inCloud) ? identOf(chain.id) : undefined
           return <WalletPage key={w.id} id={w.id} label={w.label} wallet={f.wallet} connects={s.connects(w.id)} prime={() => s.prime(w.id)}
             protection={w.id === THIS_BROWSER ? { value: s.protection, onChange: s.setProtection } : undefined}
+            onDelete={w.id === THIS_BROWSER ? s.removeKey : undefined}
             chain={chain?.name} groups={read?.groupsError ? undefined : read?.groups} groupsError={read?.groupsError}
             onLoadGroups={chain && inCloud && !read ? () => loadIdentity(ws!, chain.id) : undefined} />
         })()}

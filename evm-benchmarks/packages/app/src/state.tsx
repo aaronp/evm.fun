@@ -48,6 +48,8 @@ export type AppState = {
   notice?: Notice
   setNotice(n: Notice | undefined): void
   choose(a: Address): void
+  /** forget key `a` in this browser (its signer first); when it was "You", the first remaining key becomes "You" */
+  removeKey(a: Address): Promise<void>
   lock(): void
   submitPassphrase(p: string): void
   cancelPassphrase(): void
@@ -89,6 +91,10 @@ const remembered = () => { try { return localStorage.getItem(ME_KEY) } catch { r
  */
 export const keyAdded = (list: () => Promise<Address[]>, setHeld: (l: Address[]) => void, me: () => Address | undefined, use: (a: Address) => void) =>
   (a: Address) => list().then((l) => { setHeld(l); if (!me()) use(a) })
+
+/** The "You" after `removed` is forgotten from `held`: unchanged unless it was the one, then the first key left (none: undefined). */
+export const afterRemove = (held: Address[], me: Address | undefined, removed: Address): Address | undefined =>
+  me && me.toLowerCase() !== removed.toLowerCase() ? me : held.find((a) => a.toLowerCase() !== removed.toLowerCase())
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [prompt, setPrompt] = useState<AppState['prompt']>()
@@ -229,6 +235,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
     wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, protection, setProtection, importAsk,
     choose: use, signedIn, signins,
+    removeKey: async (a) => {
+      await core.store.remove(a)
+      const l = await core.store.list()
+      setHeld(l)
+      const next = afterRemove(l, meNow.current, a)
+      if (next && next !== meNow.current) use(next)
+    },
     signIn: async () => {
       if (!me) return
       await core.unlocked(() => core.store.resolve(me, 'Sign in').then((k) => k.withSigner(async () => {})))
