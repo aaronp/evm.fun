@@ -171,6 +171,34 @@ describe('BrowserKeyVault', () => {
     store.lock()
   })
 
+  test('remove forgets the key without prompting or locking others', async () => {
+    const { store, asked } = setup()
+    const a = await store.generate()
+    const b = await store.generate()
+    const askedBefore = asked.length
+    await store.remove(a.toLowerCase() as Hex)
+    expect(await store.list()).toEqual([b])
+    expect(await store.hasKey(a)).toBe(false)
+    expect(await store.isOpen(a)).toBe(false)
+    expect(await store.isOpen(b)).toBe(true)
+    await expect(sign(store, a)).rejects.toBeInstanceOf(KeyNotFound)
+    await store.remove(a) // absent: no-op
+    expect(asked.length).toBe(askedBefore)
+  })
+
+  test('remove in one vault: another vault over the same storage fails with KeyNotFound, no onLock', async () => {
+    let locks = 0
+    const persistence = new MemoryKeyPersistence()
+    const mk = () => new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }), onLock: () => { locks++ } })
+    const one = mk(), two = mk()
+    const a = await one.generate()
+    await sign(two, a) // cached in two
+    await one.remove(a)
+    await expect(sign(two, a)).rejects.toBeInstanceOf(KeyNotFound)
+    expect(await two.isOpen(a)).toBe(false)
+    expect(locks).toBe(0)
+  })
+
   test('ensureMeta never replaces an existing value', async () => {
     const p = new MemoryKeyPersistence()
     const first = await p.ensureMeta('wallet-salt', () => new Uint8Array([1]))

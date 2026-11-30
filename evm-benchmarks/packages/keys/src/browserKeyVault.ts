@@ -51,6 +51,14 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
     return !!e && (e.ref.mechanism === 'none' || this.ready.has(a.toLowerCase()))
   }
 
+  /** Forget this key (its unlocked signer first, then storage); never prompts, doesn't lock other keys. */
+  async remove(a: Address): Promise<void> {
+    const l = a.toLowerCase()
+    this.signers.delete(l)
+    this.ready.delete(l)
+    await this.persistence.remove(a)
+  }
+
   /** Forget decrypted signers. */
   lock() {
     this.epoch++

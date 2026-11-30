@@ -29,6 +29,8 @@ export type StoredKey = { address: Address; encryptedPrivateKey: Uint8Array; iv:
 export type KeyPersistence = {
   store(e: StoredKey): Promise<void>
   list(): Promise<StoredKey[]>
+  /** Deletes the stored key (case-insensitive address); no-op when absent. */
+  remove(address: Address): Promise<void>
   getMeta(k: string): Promise<Uint8Array | undefined>
   /** Writes make() only if `k` is absent (atomic, also across tabs); returns the stored value. */
   ensureMeta(k: string, make: () => Uint8Array): Promise<Uint8Array>

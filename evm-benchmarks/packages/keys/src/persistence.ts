@@ -8,6 +8,7 @@ export class MemoryKeyPersistence implements KeyPersistence {
   private meta = new Map<string, Uint8Array>()
   async store(e: StoredKey) { this.keys.set(k(e.address), e) }
   async list() { return [...this.keys.values()] }
+  async remove(a: Address) { this.keys.delete(k(a)) }
   async getMeta(key: string) { return this.meta.get(key) }
   async ensureMeta(key: string, make: () => Uint8Array) {
     if (!this.meta.has(key)) this.meta.set(key, make())
@@ -42,6 +43,7 @@ export class IndexedDbKeyPersistence implements KeyPersistence {
 
   async store(e: StoredKey) { await this.run('keys', 'readwrite', (s) => s.put(e, k(e.address))) }
   list() { return this.run<StoredKey[]>('keys', 'readonly', (s) => s.getAll()) }
+  async remove(a: Address) { await this.run('keys', 'readwrite', (s) => s.delete(k(a))) }
   getMeta(key: string) { return this.run<Uint8Array | undefined>('meta', 'readonly', (s) => s.get(key)) }
   /** `add` fails with ConstraintError if another tab wrote first; then the stored value wins. */
   async ensureMeta(key: string, make: () => Uint8Array) {
