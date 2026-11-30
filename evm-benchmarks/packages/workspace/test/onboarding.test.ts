@@ -27,7 +27,7 @@ beforeAll(async () => {
   w = await startWorker()
   await keys.importKey(adminKey)
   for (const k of [sueKey, carlKey, wendyKey]) await keys.importKey(k)
-  await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [carl.address, 'secp256k1', 'carl', ''])
+  await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [carl.address])
   await w.adminCall(w.access, ChainAccess.abi as Abi, 'addWriter', [wendy.address])
 })
 afterAll(() => w.stop())

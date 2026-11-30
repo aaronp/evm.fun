@@ -111,12 +111,12 @@ describe('chain access', () => {
     await r.dispose()
   })
 
-  test('contracts on a fresh deployed chain is []', async () => {
-    expect(await (await open(A.a.address)).contracts(id)).toEqual([])
+  test('contracts on a fresh deployed chain: the bootstrap\'s', async () => {
+    expect((await (await open(A.a.address)).contracts(id)).map((c) => c.name)).toEqual(['admins', 'policy', 'keys'])
   })
 
-  test('contracts on a local chain is []', async () => {
+  test('contracts on a new local chain: the bootstrap\'s', async () => {
     const a = await open(A.a.address)
-    expect(await a.contracts((await a.createChain('local', '')).id)).toEqual([])
+    expect((await a.contracts((await a.createChain('local', '')).id)).map((c) => c.name)).toEqual(['admins', 'policy', 'keys'])
   })
 })

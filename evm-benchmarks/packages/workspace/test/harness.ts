@@ -1,10 +1,13 @@
 // An in-process worker with root, its identity (`me`, admin `admin`'s KeyGroup) and Onboarding, for the workspace tests.
 import { encodeFunctionData, keccak256, toBytes, type Abi, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { ChainHost, NodeClient, ensureRootIdentity, handle, issueTx, mined, setupTxs, type ChainHandleLike } from '@evmb/node'
+import { KeyEntries } from '@evmb/contracts'
+import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
+import { ChainHost, MemoryFollowerStore, NodeClient, ensureRootIdentity, handle, issueTx, mined, setupTxs, type ChainHandleLike } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { createNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
+import { MemoryWorkspaceStorage, Workspace } from '../src'
 import { bunSql } from '../../node/test/bunSql'
 import { wasm } from '../../node/test/workload'
 
@@ -45,5 +48,17 @@ export async function startWorker() {
     const data = encodeFunctionData({ abi, functionName, args } as never)
     mined(await a.submit('root', [await admin.signTransaction({ type: 'eip1559', chainId: 31337, nonce: await a.nonce('root'), to, data, gas: 500_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })]))
   }
-  return { url, onb, me, access, as, issue, adminCall, hosts, stop: () => srv.stop(true) }
+  /** The admin sets up root's bootstrap (setupChain: `admins`, `policy`, `keys`), then registers each `[key, walletId]` in `keys`. */
+  const rootEntries = async (entries: [Address, string][]) => {
+    const persistence = new MemoryKeyPersistence()
+    const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+    await keys.importKey(adminKey)
+    const ws = await Workspace.open({ workerUrl: url, keys, me: admin.address, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
+    try {
+      await ws.setupChain('root')
+      const at = (await ws.contracts('root')).find((c) => c.name === 'keys')!.address
+      for (const [k, walletId] of entries) await adminCall(at, KeyEntries.abi, 'register', [k, '0x', 'secp256k1', 'k', walletId])
+    } finally { await ws.dispose() }
+  }
+  return { url, onb, me, access, as, issue, adminCall, rootEntries, hosts, stop: () => srv.stop(true) }
 }

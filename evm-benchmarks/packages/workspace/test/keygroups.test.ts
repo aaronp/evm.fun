@@ -6,6 +6,7 @@ import { MemoryFollowerStore } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { memoryWallet } from '@mychain/signer/memory'
 import { localWallet } from '@mychain/wallet-local'
+import { KeyEntries } from '@evmb/contracts'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
 import { startWorker, wasm } from './harness'
 
@@ -17,7 +18,7 @@ let id: string
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 const auto = { decide: async (_r: unknown, held: Hex[]) => ({ key: held[0]!, mode: 'wallet' as const, policy: 'auto' as const }), confirm: async () => true }
-// `team`'s first key is held by the team wallet; A (this browser's key, in `me`) by the local one
+// `team`'s first key is held by the team wallet (its entry says so); A (this browser's key, in `me`) by the local one
 const team = memoryWallet()
 const sent = () => w.as(A).nonce(id)
 const group = async (name: string) => (await ws.keyGroups(id)).find((g) => g.name === name)
@@ -26,9 +27,9 @@ beforeAll(async () => {
   w = await startWorker()
   await keys.importKey(keccak256(toBytes('kg-a')))
   const wallets = createWallets()
-  wallets.register('local', localWallet(keys, auto), 'This browser')
+  wallets.register('this-browser', localWallet(keys, auto), 'This browser')
   wallets.register('teamw', team.wallet, 'Team wallet')
-  ws = await Workspace.open({ workerUrl: w.url, keys, me: A.address, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'local' })
+  ws = await Workspace.open({ workerUrl: w.url, keys, me: A.address, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
   id = (await ws.deploy((await ws.createChain('kg', '')).id, { code: await w.issue() })).id
   await ws.setupIdentity(id, 'Laptop')
 }, 120_000)
@@ -37,10 +38,14 @@ afterAll(() => w.stop())
 test('lists key groups, me first', async () => {
   const t = await ws.createKeyGroup(id, 'team', { raw: team.held, name: 't1', wallet: 'teamw' })
   const gs = await ws.keyGroups(id)
-  expect(gs.map((g) => g.name)).toEqual(['me', 'team'])
-  expect(gs[1]).toEqual(t)
-  expect(gs[0]!.keys.map((k) => k.key)).toEqual([A.address])
-  expect(t.keys.map((k) => [k.key, k.name, k.walletId])).toEqual([[team.held, 't1', 'teamw']])
+  expect(gs.map((g) => g.name)).toEqual(['me', 'admins', 'team'])
+  expect(gs[2]).toEqual(t)
+  expect(gs[0]!.keys.map((k) => [k.key, k.name])).toEqual([[A.address, 'This browser']])
+  // its name and wallet aren't recorded by create (yet): unregistered until its entry is
+  expect(t.keys.map((k) => [k.key, k.name, k.walletId])).toEqual([[team.held, 'unregistered', '']])
+  const entries = (await ws.contracts(id)).find((c) => c.name === 'keys')!.address
+  await ws.write(id, entries, KeyEntries.abi, 'register', [team.held, '0x', 'secp256k1', 't1', 'teamw'])
+  expect((await group('team'))!.keys.map((k) => [k.key, k.name, k.walletId])).toEqual([[team.held, 't1', 'teamw']])
 })
 
 test('create refuses a taken or bad name before deploying', async () => {
@@ -60,7 +65,7 @@ test('a group is changed by its own members', async () => {
   expect(await ws.signers(id, t.address)).toEqual([{ id: 'teamw', label: 'Team wallet' }])
   await ws.addKey(id, X(1), 'x1', 'teamw', 'teamw', t.address)
   expect(await sent()).toBe(n + 1)
-  expect((await group('team'))!.keys.find((k) => k.key === X(1))).toMatchObject({ name: 'x1', walletId: 'teamw' })
+  expect((await group('team'))!.keys.find((k) => k.key === X(1))).toMatchObject({ registered: false })
   expect((await group('me'))!.keys.map((k) => k.key)).toEqual([A.address])
   n = await sent()
   await ws.removeKey(id, X(1), 'teamw', t.address)
@@ -90,5 +95,5 @@ test('a name or address that is not a key group is refused, nothing sent', async
 test('remove a group', async () => {
   await expect(ws.removeKeyGroup(id, 'me')).rejects.toThrow('me can\'t be removed')
   await ws.removeKeyGroup(id, 'team')
-  expect((await ws.keyGroups(id)).map((g) => g.name)).toEqual(['me'])
+  expect((await ws.keyGroups(id)).map((g) => g.name)).toEqual(['me', 'admins'])
 })

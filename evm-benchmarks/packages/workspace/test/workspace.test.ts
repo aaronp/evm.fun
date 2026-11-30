@@ -32,7 +32,7 @@ describe('Workspace', () => {
     const c = await ws.createChain('Sue chain', 'a test chain')
     expect(c).toMatchObject({ name: 'Sue chain', desc: 'a test chain', status: 'local' })
     expect(c.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
-    expect(c.dump!.blocks.length).toBe(1)
+    expect(c.dump!.blocks.length).toBe(2) // genesis, then the bootstrap
     expect(changes).toBe(1)
     expect(get(await open(), c.id)).toEqual(c)
   })
@@ -56,7 +56,8 @@ describe('Workspace', () => {
     expect(c.deployedAt).toBeNumber()
     const info = await as(sue).info(id)
     expect(info.admin).toBe(sue.address)
-    expect(c.dump!.blocks.at(-1)!.hash).toBe(info.head.hash)
+    // the bootstrap's names copied to the cloud Aliases (a block after the record's dump)
+    expect((await ws.contracts(id)).map((x) => x.name)).toEqual(['admins', 'policy', 'keys'])
     expect(get(await open(), id).status).toBe('deployed')
     const f = await ws.follower(id)
     try { expect(f.head.hash).toBe(info.head.hash) } finally { await f.dispose() }

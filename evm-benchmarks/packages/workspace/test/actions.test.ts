@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { keccak256, parseSignature, serializeCompactSignature, signatureToCompactSignature, toBytes, type Abi, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { KeyGroup } from '@evmb/contracts'
+import { KeyEntries, KeyGroup } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, codeHash } from '@evmb/node'
 import { createWallets, type Grant, type Wallet } from '@mychain/signer'
@@ -41,7 +41,9 @@ beforeAll(async () => {
   await keys.importKey(keccak256(toBytes('act-m')))
   await walletKeys.importKey(keccak256(toBytes('act-x')))
   const tagged: [string, string][] = [[M.address, ''], [X.address, ''], ...inMe.map((h, i): [string, string] => [h.held, ids[i]!]), [L, 'liar'], [MM, 'metamask']]
-  for (const [a, id] of tagged) await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [a, 'secp256k1', 'k', id])
+  for (const [a] of tagged) await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [a])
+  // each key's wallet id is its entry's, on root's bootstrap
+  await w.rootEntries(tagged.filter(([, id]) => id).map(([a, id]) => [a as Hex, id]))
   inMe.forEach((h, i) => wallets.register(ids[i]!, h.wallet))
   wallets.register('w2', w2.wallet, 'Wallet two')
   // the default registered last: signers lists it first anyway
@@ -72,9 +74,9 @@ test('a key with an empty wallet id is signed via the default wallet: sent from 
   expect(ev!.args.signer).toBe(X.address)
 })
 
-test('addKey records the key\'s wallet id', async () => {
+test('a key added without an entry reads as unregistered, its wallet the default', async () => {
   await ws.addKey('root', B(9), 'phone', 'simple-wallet')
-  expect((await ws.identity('root'))!.keys.find((k) => k.key === B(9))).toMatchObject({ name: 'phone', walletId: 'simple-wallet', signingUrl: 'simple-wallet' })
+  expect((await ws.identity('root'))!.keys.find((k) => k.key === B(9))).toMatchObject({ name: 'unregistered', walletId: '', signingUrl: '', registered: false })
 })
 
 test('signWith a wallet not set up: refused with the copy, nothing sent', async () => {
@@ -90,7 +92,8 @@ test('signWith a wallet holding no eligible key: refused with the copy, nothing 
 })
 
 test('issueCode / revokeCode through w2: the code\'s issuer is w2\'s key, sent from me', async () => {
-  await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [w2.held, 'secp256k1', 'w2', 'w2'])
+  await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [w2.held])
+  await w.adminCall((await ws.contracts('root')).find((c) => c.name === 'keys')!.address, KeyEntries.abi, 'register', [w2.held, '0x', 'secp256k1', 'w2', 'w2'])
   const n = await sent()
   const { code } = await ws.issueCode({ label: 'from w2', validFor: '1h', uses: 1 }, 'w2')
   expect(await sent()).toBe(n + 1)
@@ -183,7 +186,11 @@ test('a cached grant whose key is no longer eligible: not reused, asked for agai
     grant: (r) => (r.keys.some((k) => k.toLowerCase() === a.held.toLowerCase()) ? a : b).wallet.grant(r),
   })
   wallets.register('pair', pair.wallet)
-  for (const h of [a, b]) await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [h.held, 'secp256k1', 'k', 'pair'])
+  const entries = (await ws.contracts('root')).find((c) => c.name === 'keys')!.address
+  for (const h of [a, b]) {
+    await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [h.held])
+    await w.adminCall(entries, KeyEntries.abi, 'register', [h.held, '0x', 'secp256k1', 'k', 'pair'])
+  }
   await ws.addKey('root', B(10), 'b10', '', 'pair')
   expect(pair.last!.key.address).toBe(a.held)
   await w.adminCall(w.me, KeyGroup.abi as Abi, 'remove', [a.held])

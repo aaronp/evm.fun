@@ -20,6 +20,8 @@ const storage = new MemoryWorkspaceStorage()
 // signs identity actions with the first key of `me` this store holds, without asking
 const wallets = () => { const ws = createWallets(); ws.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true })); return ws }
 const open = (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore(), wallets: wallets(), defaultWallet: 'this-browser' })
+/** The names every new chain starts with. */
+const BUNDLE = ['admins', 'policy', 'keys']
 const newChain = async (a: Workspace) => (await a.deploy((await a.createChain('id', '')).id, { code: await w.issue() })).id
 /** B's raw setMetadata on `profile`, straight to the worker. */
 const bWrites = async (id: string, profile: Address) => {
@@ -38,7 +40,7 @@ describe('identity', () => {
   let id: string
   beforeAll(async () => { id = await newChain(await open(A.a.address)) })
 
-  test('null on a fresh chain; set up: on, this key named after the device, the three aliases; one prompt; again a no-op', async () => {
+  test('null on a fresh chain; set up: on, this key (named by its entry), the three aliases; one prompt; again a no-op', async () => {
     const a = await open(A.a.address)
     expect(await a.identity(id)).toBeNull()
     keys.lock()
@@ -46,13 +48,13 @@ describe('identity', () => {
     const v = await a.setupIdentity(id, 'Laptop')
     expect(prompts).toBe(1)
     expect(v.on).toBe(true)
-    expect(v.keys).toEqual([{ key: A.a.address, algorithm: 'secp256k1', name: 'Laptop', signingUrl: '', walletId: '', addedAt: expect.any(Number) }])
-    const cs = await a.contracts(id)
-    expect(cs.map((c) => c.name)).toEqual(['me', 'profile', 'sessions'])
+    expect(v.keys).toEqual([{ key: A.a.address, algorithm: 'secp256k1', name: 'This browser', signingUrl: 'this-browser', walletId: 'this-browser', addedAt: expect.any(Number), registered: true }])
+    const cs = (await a.contracts(id)).slice(BUNDLE.length)
+    expect((await a.contracts(id)).map((c) => c.name)).toEqual([...BUNDLE, 'me', 'profile', 'sessions'])
     expect(cs.map((c) => [c.address, c.recipe.split(';')[0]])).toEqual([[v.keyGroup, 'builtin:key-group'], [v.profile, 'builtin:profile'], [v.sessions, 'builtin:sessions']])
     expect(await a.identity(id)).toEqual(v)
     expect(await a.setupIdentity(id, 'Other')).toEqual(v)
-    expect((await a.contracts(id)).length).toBe(3)
+    expect((await a.contracts(id)).length).toBe(BUNDLE.length + 3)
   })
 
   test('an interrupted setup resumes without a second KeyGroup', async () => {
@@ -62,12 +64,12 @@ describe('identity', () => {
     let n = 0
     a.install = async (id: string, c: Install) => { if (n++ === 1) throw new Error('interrupted'); return install(id, c) }
     await expect(a.setupIdentity(other, 'Laptop')).rejects.toThrow('interrupted')
-    const me = (await a.contracts(other)).map((c) => c.address)
+    const me = (await a.contracts(other)).slice(BUNDLE.length).map((c) => c.address)
     expect(me).toHaveLength(1)
     const v = await a.setupIdentity(other, 'Laptop')
     expect(v.keyGroup).toBe(me[0]!)
     expect(v.on).toBe(true)
-    expect((await a.contracts(other)).map((c) => c.name)).toEqual(['me', 'profile', 'sessions'])
+    expect((await a.contracts(other)).map((c) => c.name)).toEqual([...BUNDLE, 'me', 'profile', 'sessions'])
   })
 
   test('a local chain is refused', async () => {
@@ -80,7 +82,8 @@ describe('identity', () => {
     const { profile } = (await a.identity(id))!
     await expect(a.addKey(id, 'nope', 'B', '')).rejects.toThrow('bad key')
     await a.addKey(id, B.a.publicKey, 'Phone', '')
-    expect((await a.identity(id))!.keys.map((k) => [k.key, k.name])).toEqual([[A.a.address, 'Laptop'], [B.a.address, 'Phone']])
+    // B's name isn't recorded by addKey (yet): unregistered
+    expect((await a.identity(id))!.keys.map((k) => [k.key, k.name])).toEqual([[A.a.address, 'This browser'], [B.a.address, 'unregistered']])
     await bWrites(id, profile)
     await a.removeKey(id, B.a.address)
     expect((await a.identity(id))!.keys.map((k) => k.key)).toEqual([A.a.address])
@@ -111,7 +114,9 @@ describe('identity', () => {
     const old = crypto.randomUUID(), c = w.as(A.a)
     const deploy = (abi: unknown, bytecode: unknown, nonce: number, args?: unknown[]) =>
       A.a.signTransaction({ type: 'eip1559', chainId: 31337, nonce, data: encodeDeployData({ abi: abi as Abi, bytecode: bytecode as Hex, args } as never), gas: 3_000_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })
-    const setup = [await deploy(v2.abi, v2.bytecode, 0), await deploy(Aliases.abi, Aliases.bytecode, 1, [getContractAddress({ from: A.a.address, nonce: 0n })])] as [Hex, Hex]
+    // A's nonce after the dump's bootstrap (ChainAccess, Aliases, three installs, the rule, the entry)
+    const n = 10
+    const setup = [await deploy(v2.abi, v2.bytecode, n), await deploy(Aliases.abi, Aliases.bytecode, n + 1, [getContractAddress({ from: A.a.address, nonce: BigInt(n) })])] as [Hex, Hex]
     await c.createChain({ chainId: old, dump: dump!, setup, redeem: await redeemTx(A.a, await c.nonce('root'), w.onb, await w.issue(), old) })
     const b = await open(A.a.address, new MemoryWorkspaceStorage())
     await b.openShared(old)
@@ -128,7 +133,7 @@ describe('root admin group', () => {
     const c = w.as(who.a), data = encodeFunctionData({ abi: Profile.abi as Abi, functionName: 'setMetadata', args: ['{}'] })
     mined(await c.submit('root', [await who.a.signTransaction({ type: 'eip1559', chainId: 31337, nonce: await c.nonce('root'), to: profile, data, gas: 500_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })]))
   }
-  beforeAll(async () => { await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [RB.a.address, 'secp256k1', 'b', '']) })
+  beforeAll(async () => { await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [RB.a.address]) })
 
   test('access(root) for a key of me: admin, listed once, the KeyGroup address is no member', async () => {
     const v = await (await open(RB.a.address)).access('root')

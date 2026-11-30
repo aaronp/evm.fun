@@ -9,6 +9,8 @@ import { startWorker, wasm, noWallets } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('calls-a'), B = acct('calls-b')
+/** The names every new chain starts with. */
+const BUNDLE = ['admins', 'policy', 'keys']
 let w: Awaited<ReturnType<typeof startWorker>>
 let prompts = 0
 const persistence = new MemoryKeyPersistence()
@@ -57,7 +59,7 @@ describe('deploying a local chain copies its names', () => {
     const code = await w.issue()
     await Promise.all([a.install(id, token()), a.deploy(id, { code })])
     expect((await record(id)).status).toBe('deployed')
-    expect((await a.contracts(id)).map((c) => c.name)).toEqual(['token'])
+    expect((await a.contracts(id)).map((c) => c.name)).toEqual([...BUNDLE, 'token'])
   })
 
   test('two Workspaces (two tabs) installing on one local chain together: both land, under the chain\'s Web Lock', async () => {
@@ -71,7 +73,7 @@ describe('deploying a local chain copies its names', () => {
       const { id } = await a.createChain('tabs', '')
       const b = await open(A.a.address)
       await Promise.all([a.install(id, token('one')), b.install(id, token('two'))])
-      expect((await a.contracts(id)).map((c) => c.name).sort()).toEqual(['one', 'two'])
+      expect((await a.contracts(id)).map((c) => c.name).sort()).toEqual([...BUNDLE, 'one', 'two'].sort())
       expect(names).toEqual([`evmb-chain-${id}`, `evmb-chain-${id}`])
     } finally { delete (navigator as { locks?: unknown }).locks }
   })
@@ -102,15 +104,15 @@ describe('deploying a local chain copies its names', () => {
       throw new Error('boom')
     }, () => expect(a.deploy(id, { code })).rejects.toThrow('names not copied: boom'))
     expect(await record(id)).toMatchObject({ status: 'deployed', error: 'names not copied: boom', aliases: local })
-    expect((await a.contracts(id)).map((c) => c.name)).toEqual(['one'])
+    expect((await a.contracts(id)).map((c) => c.name)).toEqual(['admins'])
     const sent: number[] = []
     const c = await withSubmit((real, cl, chain, txs) => (sent.push(txs.length), real.call(cl, chain, txs)), () => a.retryDeploy(id))
-    expect(sent).toEqual([1])
+    expect(sent).toEqual([BUNDLE.length + 1])
     expect(c.status).toBe('deployed')
     expect(c.error).toBeUndefined()
     expect(c.aliases).toBeUndefined()
     expect(await record(id)).toEqual(c)
-    expect((await a.contracts(id)).map((c) => c.name)).toEqual(['one', 'two'])
+    expect((await a.contracts(id)).map((c) => c.name)).toEqual([...BUNDLE, 'one', 'two'])
     await expect(a.retryDeploy(id)).rejects.toThrow(`chain ${id} is deployed, not unfinished`)
   })
 })

@@ -53,15 +53,18 @@ describe('recipes', () => {
   })
 })
 
+/** The names every new chain starts with. */
+const BUNDLE = ['admins', 'policy', 'keys']
+
 describe('install on a local chain', () => {
   test('installs MintableToken: listed with its recipe; the record has by = me and aliases', async () => {
     const a = await open(A.a.address)
     const { id } = await a.createChain('local', '')
-    expect(await a.contracts(id)).toEqual([])
+    expect((await a.contracts(id)).map((c) => c.name)).toEqual(BUNDLE)
     expect(await a.canInstall(id)).toBe(true)
     const v = await a.install(id, token())
     expect(v).toMatchObject({ name: 'token', recipe, params: '["Test","TST"]' })
-    expect(await a.contracts(id)).toEqual([v])
+    expect((await a.contracts(id)).at(-1)).toEqual(v)
     const rec = (await open(A.a.address)).chains().find((c) => c.id === id)!
     expect(rec.by).toBe(A.a.address)
     expect(rec.aliases).toMatch(/^0x[0-9a-fA-F]{40}$/)
@@ -71,7 +74,7 @@ describe('install on a local chain', () => {
     const a = await open(A.a.address)
     const { id } = await a.createChain('pair', '')
     await Promise.all([a.install(id, token('one')), a.install(id, token('two'))])
-    expect((await a.contracts(id)).map((c) => c.name)).toEqual(['one', 'two'])
+    expect((await a.contracts(id)).map((c) => c.name).sort()).toEqual([...BUNDLE, 'one', 'two'].sort())
   })
 
   test('bad name before any prompt; a taken name; another key is not admin', async () => {
@@ -92,9 +95,9 @@ describe('install on a local chain', () => {
     const a = await open(A.a.address)
     const { id } = await a.createChain('unnamed', '')
     await expect(a.install(id, empty)).rejects.toThrow('deployed but not named: no contract')
-    expect(await a.contracts(id)).toEqual([])
-    await a.install(id, token()) // the saved dump holds the first install's set-up
-    expect((await a.contracts(id)).map((c) => c.name)).toEqual(['token'])
+    expect((await a.contracts(id)).map((c) => c.name)).toEqual(BUNDLE)
+    await a.install(id, token())
+    expect((await a.contracts(id)).map((c) => c.name)).toEqual([...BUNDLE, 'token'])
   })
 })
 
@@ -109,7 +112,7 @@ describe('install on a cloud chain', () => {
     const a = await open(A.a.address)
     expect(await a.canInstall(id)).toBe(true)
     const v = await a.install(id, token())
-    expect(await a.contracts(id)).toEqual([v])
+    expect((await a.contracts(id)).at(-1)).toEqual(v)
   })
 
   test('a writer is not admin', async () => {
