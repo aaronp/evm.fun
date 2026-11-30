@@ -4,6 +4,8 @@
 > keys-of-any-group UI (this draft's Tasks 5–6); the contracts table becomes a column on the existing ContractsPage;
 > rules point at key sets. Revise before executing.
 
+> **Update (plan 38):** `Policy` and `Guarded` were built in plan 38 (with Key Entries; see the design `../specs/2026-11-30-key-entries-bootstrap-design.md`, ADR-0035). The rest of this plan (Identity, rules on other contracts, the worker reading the policy) is plan 39 (t-194).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** One `Policy` per chain answers `allows(caller, target, action)`; Onboarding, KeyGroup and ChainAccess's

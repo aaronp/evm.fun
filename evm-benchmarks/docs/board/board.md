@@ -1312,9 +1312,45 @@ See t-152 (ADR-0025): no deployer list; the deploy role is checked on the submit
   - Backlog @ 2026-11-29T18:00:00Z by Claude
   - Next @ 2026-11-29T21:00:00Z by Claude (the chain policy is next, roadmap step 1)
   - Next @ 2026-11-29T22:00:00Z by Claude (after plan 34 (key groups across wallets); plan 35 to revise)
+  - Next @ 2026-11-30T14:00:00Z by Claude (Policy and Guarded built in plan 38; the rest is plan 39, t-194)
 
 ```md
 The chain policy: replace `ROOT_ADMIN` and Onboarding's code rules (roadmap step 2). Backlog 8 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+
+**Plan 38 built the Policy and Guarded contracts; the rest of this card (Identity, rules on other contracts, the worker reading the policy) moved to t-194 (plan 39).**
+```
+
+### Plan 39: Identity and policy rules
+- id: t-194
+- parent: t-151
+- tags: identity, contracts, size-L
+- history:
+  - Next @ 2026-11-30T14:00:00Z by Claude
+
+```md
+Identity (a KeyGroup or other Identities, answering `allows(caller)`), rules on the other contracts (Onboarding, KeyGroup, ChainAccess), the worker reading the policy, and the Identities and Policy rules tables on the Contracts page. The rest of t-174 after plan 38. [Design](superpowers/specs/2026-11-30-key-entries-bootstrap-design.md); ADR-0035.
+```
+
+```dod
+- [ ] An Identity answers `allows(caller)` for a KeyGroup or other Identities
+- [ ] Onboarding, KeyGroup and ChainAccess admin functions are guarded by the policy
+- [ ] Contracts shows Identities and Policy rules as tables
+```
+
+### Plan 40: Contacts from the chain
+- id: t-195
+- parent: t-151
+- tags: identity, web, size-M
+- history:
+  - Next @ 2026-11-30T14:00:00Z by Claude
+
+```md
+Contacts' "You" comes from the selected chain's Profile, which points at an Identity; Profile's `me` becomes that identity and the `me` alias goes (ADR-0035). After plan 39.
+```
+
+```dod
+- [ ] "You" in Contacts is read from the chain's Profile
+- [ ] The `me` alias is gone; `admins` governs
 ```
 
 ## Doing
@@ -1663,6 +1699,27 @@ This browser's New key and Import dialogs ask Protect with: Passkey (WebAuthn PR
 - [ ] Checked in a browser (Aaron): sign with each
 - [ ] Checked in a browser (Aaron): Lock, then sign again (passkey sheet, passphrase prompt, nothing)
 - [ ] Checked in a browser (Aaron): the passkey sheet opens from Create key in Safari and Chrome (user activation survives the awaits)
+```
+
+### Key entries and the chain bootstrap
+- id: t-193
+- parent: t-151
+- tags: identity, contracts, wallets, web, size-L
+- history:
+  - Doing @ 2026-11-30T14:00:00Z by Claude
+
+```md
+A Key Entries contract records each key's name, wallet id and algorithm on the chain, with a table to register, edit and remove them; a Policy and Guarded decide who may write it. A new chain is bootstrapped from one admin key (admins, policy, keys, the rule, my entry), local chains included, and local chains can now act. Plan 38; [design](../superpowers/specs/2026-11-30-key-entries-bootstrap-design.md); ADR-0035. Aaron, 2026-11-30.
+
+**Known limits:** adding an unregistered key on a cloud chain asks for two wallet approvals; chains made before plan 38 are not migrated (`make clear-local`); Sign with follows the policy only for contracts it guards (Key Entries); a key set that reverts or has no code counts as "no".
+```
+
+```dod
+- [x] KeyEntries, Policy, Guarded; KeyGroup without metadata; node, workspace and app updated
+- [x] ADR-0035, architecture entities and READMEs written
+- [ ] Checked in a browser (Aaron): create a local chain; Contracts shows admins, policy, keys and the Key entries table with your key
+- [ ] Checked in a browser (Aaron): register a Simple wallet key, edit it, remove it
+- [ ] Checked in a browser (Aaron): after `make clear-local`, Set up this chain on root
 ```
 
 ## Done

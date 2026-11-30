@@ -1918,3 +1918,52 @@ per-key-protection-on-own-screen. Claude's calls: Passphrase as the default; Pas
 - Risk R63 notes "nothing" keys; backlog t-192 changes an existing key's protection.
 - Card t-191 (folds in t-189).
 - approver: Aaron
+
+---
+id: ADR-0035
+title: "Key metadata in Key Entries; the chain bootstraps by deploy order"
+status: accepted
+date: 2026-11-30
+tags: architecture, contracts, identity, keys
+decision: key-entries-and-deploy-order-bootstrap
+---
+
+## Goal
+Serve the app's key data from the selected chain: one place for a key's name, algorithm and wallet id, and a chain that is never empty.
+
+## Hypothesis
+If metadata lives in one `KeyEntries` contract guarded by the policy, and a key group holds only addresses, a new chain can be bootstrapped from one admin key by deploy order alone, with no special group kind and no upgradeable contracts.
+
+## People
+- Aaron, who wants the app's data served from the chain
+- Admins, who register keys made on other devices
+
+## Criteria
+- one copy of each key's metadata
+- a new chain (local ones too) starts with admins, policy and key entries
+- no bootstrap special case, no proxies
+
+## Solution: Key Entries guarded by the policy
+- `KeyEntries` (`Guarded`): `register(key, publicKey, algorithm, name, walletId)`, `update`, `remove`; views `entry`, `entries`, `has`. `KeyGroup` keeps `Key { key, addedAt }` and `constructor(key, salt)`. `Policy` and `Guarded` follow plan 35's design; `setRule(..., 0)` clears a rule, and a key set that reverts or has no code counts as "no".
+- Bootstrap by deploy order: `admins` KeyGroup (my key), `policy` (bootstrap: me), `keys` (guarded by the policy), rule `chain WRITE -> admins` (ends the bootstrap), my key's entry. A key with no entry shows as unregistered. `setChain` is resumable; `createChain` runs it, so creating is all or nothing. Existing cloud chains show Set up this chain.
+- `admins` governs (the Policy's default and Key Entries' writers). `me` stops being an Aliases name and becomes Profile's identity in plan 40; plan 38 leaves the `me`-alias code alone.
+- Local chains can act: calls are applied to the stored dump, signed by the chain's admin.
+- Sign with follows the policy for contracts the policy guards (Key Entries now); other contracts behave as before.
+
+Pros:
+- One source for key metadata; no circular dependency to break
+- No proxies, no special group kind
+
+Cons:
+- Chains made before plan 38 are not migrated (`make clear-local`)
+- Adding an unregistered key on a cloud chain asks for two wallet approvals
+- Until plan 39 only Key Entries and the Policy itself are guarded
+
+## Decision
+key-entries-and-deploy-order-bootstrap. Claude's calls: adding a key to a group registers it when it has no entry; creating a chain is all or nothing; old-ABI chains show "predates key entries".
+
+## Consequences
+- Builds on ADR-0034 and plan 35's chain policy design; supersedes nothing.
+- Plan 39 (t-194): Identity and rules on other contracts; plan 40 (t-195): Contacts from the chain.
+- Card t-193; design `docs/superpowers/specs/2026-11-30-key-entries-bootstrap-design.md`.
+- approver: Aaron

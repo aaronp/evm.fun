@@ -53,19 +53,28 @@ erDiagram
   WALLET ||--o{ KEY : "holds (walletId)"
   WALLET |o--o| KEY_GENERATOR : "may offer (plan 36)"
   WALLET |o--o| KEY_STORE : "may offer (plan 36)"
-  KEY_GROUP ||--|{ KEY : holds
+  KEY_GROUP ||--|{ KEY : "holds (addresses only)"
+  KEY_ENTRIES ||--o{ KEY : "records metadata (plan 38)"
+  POLICY ||--o{ RULE : "holds (plan 38)"
+  IDENTITY ||--o{ KEY_SET : "answers allows (plan 39)"
+  PROFILE |o--|| IDENTITY : "points at (plan 40)"
   KEY_SET ||--o{ KEY : "resolves to"
   KEY_GROUP |o--|| KEY_SET : "is a"
   ALLOW_LIST |o--|| KEY_SET : "is a"
   CONTRACT ||--o{ RULE : "guarded by (plan 35)"
   RULE }o--|| KEY_SET : "allows"
   CHAIN ||--o{ CONTRACT : "lists (Aliases)"
+  CONTRACT }o--o| POLICY : "guarded by"
 
   WALLET { string id "opaque, app-local" string label }
   KEY_GENERATOR { string algorithms "generate({ algorithm })" }
   KEY_STORE { string import "the wallet takes the secret on its own screen" }
-  KEY { address key string algorithm string name string walletId "KeyGroup signingUrl; empty = default" uint addedAt }
-  KEY_GROUP { address address "Aliases kind key-group; governs itself" }
+  KEY { address key string algorithm string name string walletId "Key Entries; empty = default" uint addedAt }
+  KEY_GROUP { address address "Aliases kind key-group; members only, no metadata" }
+  KEY_ENTRIES { address address "Aliases keys; one per chain; guarded by POLICY" }
+  POLICY { address address "Aliases policy; (contract, action) to key set" }
+  IDENTITY { string note "plan 39: a KeyGroup or other Identities" }
+  PROFILE { string note "plan 40: metadata and named groups; points at an Identity" }
   KEY_SET { address address "IAllows: is this signer one of these keys?" }
   RULE { address contract bytes4 action "selector, or READ/WRITE" }
   CONTRACT { string name "Aliases" string kind }
@@ -75,11 +84,15 @@ erDiagram
   copy and paste, a popup wallet, later a library or a phone) is invisible to the app. A wallet may also offer a
   **KeyGenerator** (make a key in an algorithm it lists) and a **KeyStore** (import a key); the app shows Generate and
   Import only when they exist. Principle: wallets hold keys and sign; a key's metadata (name, algorithm, wallet id,
-  groups) lives in KeyGroup entries on chain, never in the wallet.
-- **Key**: a public key in a KeyGroup, with its wallet id as metadata.
-- **KeyGroup**: keys plus metadata; `me` is a convention for one. Today each governs itself (members add and remove).
+  groups) lives on chain (Key Entries), never in the wallet.
+- **Key**: an address; its metadata (name, algorithm, wallet id, added) is one entry in **Key Entries**. A key with no entry is unregistered.
+- **Key Entries** (plan 38): one per chain, guarded by the Policy; register, update, remove.
+- **KeyGroup**: member addresses only, no metadata. Today each governs itself (members add and remove) until plan 39.
+- **Policy** (plan 38): rules `(contract, action) -> key set`; `admins` is its default. Only Key Entries and the Policy itself are guarded until plan 39.
+- **`admins` vs `me`**: `admins` is the chain's governing KeyGroup. `me` stops being an Aliases name and becomes the Profile's identity (plan 40); plan 38 leaves the `me`-alias code alone.
+- **Identity** (plan 39) and **Profile** (plan 40) are not built yet.
 - **Key set**: anything answering `IAllows.allows(caller)`: KeyGroup, AllowList; later Session keys, any-of groups.
-- **Rule** (plan 35): a contract's action points at a key set.
+- **Rule** (plan 35, Policy built in plan 38): a contract's action points at a key set.
 - Known overlaps (access-control audit card): ChainAccess's own `IKeyGroup` beside `IAllows`; AllowList and KeyGroup
   are both self-governing key lists; the app's off-chain contact "groups" are not key groups.
 
