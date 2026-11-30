@@ -6,7 +6,6 @@ import { MemoryFollowerStore } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { memoryWallet } from '@mychain/signer/memory'
 import { localWallet } from '@mychain/wallet-local'
-import { KeyEntries } from '@evmb/contracts'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
 import { startWorker, wasm } from './harness'
 
@@ -41,11 +40,8 @@ test('lists key groups, me first', async () => {
   expect(gs.map((g) => g.name)).toEqual(['me', 'admins', 'team'])
   expect(gs[2]).toEqual(t)
   expect(gs[0]!.keys.map((k) => [k.key, k.name])).toEqual([[A.address, 'This browser']])
-  // its name and wallet aren't recorded by create (yet): unregistered until its entry is
-  expect(t.keys.map((k) => [k.key, k.name, k.walletId])).toEqual([[team.held, 'unregistered', '']])
-  const entries = (await ws.contracts(id)).find((c) => c.name === 'keys')!.address
-  await ws.write(id, entries, KeyEntries.abi, 'register', [team.held, '0x', 'secp256k1', 't1', 'teamw'])
-  expect((await group('team'))!.keys.map((k) => [k.key, k.name, k.walletId])).toEqual([[team.held, 't1', 'teamw']])
+  // create registers its first key (I'm in admins), in the same submit as the creation
+  expect(t.keys.map((k) => [k.key, k.name, k.walletId])).toEqual([[team.held, 't1', 'teamw']])
 })
 
 test('create refuses a taken or bad name before deploying', async () => {
@@ -80,7 +76,13 @@ test('roles only for me', async () => {
   expect(await sent()).toBe(n + 1) // the act only: no ChainAccess call
   n = await sent()
   await ws.addKey(id, X(2), 'x2', '')
-  expect(await sent()).toBe(n + 2) // `me`: the act and its role call
+  expect(await sent()).toBe(n + 3) // `me`: X(2)'s register (A is in admins), the act and its role call
+  expect((await group('me'))!.keys.find((k) => k.key === X(2))).toMatchObject({ name: 'x2', registered: true })
+  await ws.registerKey(id, X(5), 'x5', '')
+  n = await sent()
+  await ws.addKey(id, X(5), 'other', '')
+  expect(await sent()).toBe(n + 2) // it has an entry: no register
+  expect((await group('me'))!.keys.find((k) => k.key === X(5))).toMatchObject({ name: 'x5' })
 })
 
 test('a name or address that is not a key group is refused, nothing sent', async () => {

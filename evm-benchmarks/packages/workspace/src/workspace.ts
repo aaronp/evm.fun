@@ -1,7 +1,7 @@
 // The app layer, UI-free: this device's chains (local webevm chains kept as dumps), deploying one with an
 // onboarding code (or vouched for), retrying an unfinished deploy, following a deployed one, and root's codes.
 import { toAccount } from 'viem/accounts'
-import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, toHex, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, parseTransaction, toHex, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyVault } from '@evmb/keys'
@@ -13,7 +13,7 @@ import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } fro
 import { SELF_ID, checkDeleteContact, keyAddress, parseKeyList, type Contact, type Group } from './contacts'
 import { formatRecipe, parseRecipe, sha256Hex, validName } from './recipes'
 import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
-import { checkSignature, pendingAction, type ActionMessage, type PendingAction } from './actions'
+import { checkSignature, pendingAction, type ActionMessage } from './actions'
 
 export type CodeSource = { code: string } | { vouch: true }
 type RootInfo = { onboarding: Address; access: Address }
@@ -32,6 +32,8 @@ export type EventView = { name: string; args: Record<string, unknown>; block: nu
  */
 export type KeyView = { key: Address; algorithm: string; name: string; signingUrl: string; walletId: string; addedAt: number; registered: boolean }
 export type KeyGroupView = { name: string; address: Address; keys: KeyView[] }
+/** A `keys` entry; `groups`: the names of the listed key groups holding its key. */
+export type KeyEntryView = { key: Address; publicKey: Hex | ''; algorithm: string; name: string; walletId: string; addedAt: number; groups: string[] }
 /** Why identity can't be set up on a chain whose ChainAccess predates sessions. */
 export const OLD_CHAIN = 'This chain was created before sessions; create a new chain to use identity.'
 /** Why a chain's key groups can't be read: one has the KeyGroup from before Key Entries (pre plan 38). */
@@ -116,8 +118,10 @@ const keysOf = async (f: Reader, me: Address, group: Address, entries?: Address)
   })
 }
 const isKeyGroup = (c: ContractView) => parseRecipe(c.recipe)?.id === 'key-group'
-/** The chain's Key Entries (Aliases `keys`), if any. */
-const entriesOf = (cs: ContractView[]) => cs.find((c) => c.name === 'keys')?.address
+/** The contract named `name` of built-in recipe `recipe` in `cs`, if any (another recipe under that name isn't it). */
+const named = (cs: ContractView[], name: string, recipe: string) => cs.find((c) => c.name === name && parseRecipe(c.recipe)?.id === recipe)?.address
+/** The chain's Key Entries (Aliases `keys`, recipe `key-entries`), if any. */
+const entriesOf = (cs: ContractView[]) => named(cs, 'keys', 'key-entries')
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 /** Built-in contract `k` to install as `name`, its recipe `builtin:<id>`. */
 const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string, args: unknown[]): Promise<Install> =>
@@ -126,9 +130,14 @@ const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string,
 const WRITE = keccak256(toHex('mychain.write')).slice(0, 10) as Hex
 /** The bootstrap's rule: chain WRITE → `admins`. */
 const ruleCall = (policy: Address, admins: Address): Call => ({ to: policy, abi: Policy.abi, fn: 'setRule', args: [zeroAddress, WRITE, admins] })
-/** My key's entry in the Key Entries at `entries` (`publicKey` `0x` when unknown). */
-const registerMe = (entries: Address, me: Address, publicKey: Hex): Call =>
-  ({ to: entries, abi: KeyEntries.abi, fn: 'register', args: [me, publicKey, 'secp256k1', 'This browser', 'this-browser'] })
+/** `key`'s entry in the Key Entries at `entries` (`publicKey` `0x` when unknown). */
+const entryCall = (entries: Address, key: Address, publicKey: Hex, name: string, walletId: string): Call =>
+  ({ to: entries, abi: KeyEntries.abi, fn: 'register', args: [key, publicKey, 'secp256k1', name, walletId] })
+/** My key's entry. */
+const registerMe = (entries: Address, me: Address, publicKey: Hex) => entryCall(entries, me, publicKey, 'This browser', 'this-browser')
+/** The public key in a pasted key (an address or 0x04 public key), else `0x`. */
+const publicKeyIn = (raw: string): Hex => (/^0x04/i.test(raw.trim()) ? raw.trim() : '0x') as Hex
+const selector = (x: Call) => encode(x).slice(0, 10) as Hex
 /** Why `data` from `from` reverts on `f` now (re-run as an eth_call): its reason, else `tx reverted`. */
 const why = (f: Reader, from: Address, to: Address | undefined, data: Hex) => simulate(f, from, to, data).then(() => 'tx reverted', message)
 
@@ -199,7 +208,11 @@ export class Workspace {
       })
       for (const t of txs) await n.request({ method: 'eth_sendRawTransaction', params: [t] })
       await n.mine()
-      if (!(await Promise.all(txs.map((t) => succeeded(n, t)))).every(Boolean)) throw new Error('a setup tx reverted')
+      const ok = await Promise.all(txs.map((t) => succeeded(n, t)))
+      if (ok.includes(false)) {
+        const { to, data } = parseTransaction(txs[ok.indexOf(false)]!)
+        throw new Error(await why(reader(n), me, to ?? undefined, data!))
+      }
       return n.dumpState()
     })
     return this.put({ id: crypto.randomUUID(), name, desc, createdAt: Date.now(), status: 'local', by: me, aliases, dump })
@@ -208,7 +221,7 @@ export class Workspace {
   /** Whether chain `id` has the bootstrap (`admins`, `policy`, `keys`, the rule): `old` when a key group predates Key Entries. */
   async chainSetup(id: string): Promise<'ready' | 'missing' | 'old'> {
     const cs = await this.contracts(id)
-    const [admins, policy, entries] = ['admins', 'policy', 'keys'].map((n) => cs.find((c) => c.name === n)?.address)
+    const [admins, policy, entries] = [named(cs, 'admins', 'key-group'), named(cs, 'policy', 'policy'), entriesOf(cs)]
     if (!cs.length) return 'missing'
     return this.onChain(await this.record(id), async (f) => {
       for (const g of cs.filter(isKeyGroup)) if (await isOld(f, this.o.me, g.address)) return 'old'
@@ -223,9 +236,10 @@ export class Workspace {
    */
   async setupChain(id: string): Promise<void> {
     if (!(await this.canInstall(id))) throw new Error('admin only')
+    if ((await this.chainSetup(id)) === 'old') throw new Error(PREDATES)
     const { me } = this.o
     const cs = await this.contracts(id)
-    const at = async (c: Install) => cs.find((x) => x.name === c.name)?.address ?? (await this.install(id, c)).address
+    const at = async (c: Install) => named(cs, c.name, parseRecipe(c.recipe)!.id) ?? (await this.install(id, c)).address
     const admins = await at(await builtin('admins', KeyGroup, 'key-group', [me, salt()]))
     const policy = await at(await builtin('policy', Policy, 'policy', [me, salt()]))
     const entries = await at(await builtin('keys', KeyEntries, 'key-entries', [policy, salt()]))
@@ -533,11 +547,15 @@ export class Workspace {
     return this.onChain(await this.record(id), (f) => Promise.all(ordered.map(async ({ name, address }) => ({ name, address, keys: await keysOf(f, this.o.me, address, entries) }))))
   }
 
-  /** Install a KeyGroup `name` on chain `id` (as `install`) whose first key is `first.raw` (an address or 0x04 public key); its name and wallet aren't recorded yet. */
+  /**
+   * Install a KeyGroup `name` on chain `id` (as `install`) whose first key is `first.raw` (an address or 0x04 public key); its
+   * entry (`first.name`, wallet `first.wallet`) registered in the same submit, before, when it has none and I may write `keys`.
+   */
   async createKeyGroup(id: string, name: string, first: { raw: string; name: string; wallet: string }): Promise<KeyGroupView> {
     const key = keyAddress(first.raw)
     if (!key) throw new Error('bad key')
-    const c = await this.install(id, await builtin(name, KeyGroup, 'key-group', [key, salt()]))
+    const pre = await this.registration(id, key, first.raw, first.name, first.wallet, this.o.me)
+    const c = await this.install(id, await builtin(name, KeyGroup, 'key-group', [key, salt()]), pre ? [pre] : [])
     const entries = entriesOf(await this.contracts(id))
     return { name, address: c.address, keys: await this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, c.address, entries)) }
   }
@@ -550,10 +568,21 @@ export class Workspace {
     await this.calls(id, `Remove ${name}`, [{ to: aliases, abi: Aliases.abi as Abi, fn: 'remove', args: [name] }])
   }
 
-  /** Who may sign `action` on `contract` on chain `id`: a key group's own members for that group, else the chain's `me` members (on root, also Onboarding's issuers). */
-  async eligible(id: string, contract: Address, _action: string): Promise<KeyView[]> {
-    // ponytail: other actions take `me`'s members; the chain's policy will choose by `contract` and `action`
-    const cs = await this.contracts(id)
+  /**
+   * Who may sign `action` (a selector; anything else counts as WRITE) on `contract` on chain `id`. A contract guarded by the
+   * chain's `policy`: the members of the listed key group its rule resolves to. Else a key group's own members for that
+   * group, else the chain's `me` members (on root, also Onboarding's issuers).
+   */
+  async eligible(id: string, contract: Address, action: string): Promise<KeyView[]> {
+    const cs = await this.contracts(id), policy = named(cs, 'policy', 'policy'), { me } = this.o
+    const ruled = policy && await this.onChain(await this.record(id), async (f) => {
+      // only Guarded contracts ask the policy; KeyGroups (and the rest, until plan 39) govern themselves
+      if (!(await call<Address>(f, me, contract, KeyEntries.abi, 'policy').then((p) => same(p, policy), () => false))) return
+      const rule = await call<Address>(f, me, policy, Policy.abi, 'ruleOf', [contract, /^0x[0-9a-fA-F]{8}$/.test(action) ? action : WRITE])
+      const g = cs.find((c) => same(c.address, rule) && isKeyGroup(c))
+      return g && keysOf(f, me, g.address, entriesOf(cs))
+    })
+    if (ruled) return ruled
     const g = cs.find((c) => same(c.address, contract) && isKeyGroup(c))
     if (g && g.name !== 'me') return this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, g.address, entriesOf(cs)))
     return (await this.identityOf(id)).v.keys
@@ -571,14 +600,59 @@ export class Workspace {
 
   /**
    * Add the key `raw` (an address or 0x04 public key) to key group `group` (default `me`), signed through wallet `signWith` by a
-   * member of that group; to `me`, also make it a writer and deployer (admin only). `name` and `keyWallet` aren't recorded yet.
+   * member of that group; to `me`, also make it a writer and deployer (admin only). Its entry (`name`, wallet `keyWallet`) is
+   * registered in the same submit, before the add, when it has none and the signer may write `keys`.
    */
-  async addKey(id: string, raw: string, name: string, _keyWallet: string, signWith?: string, group?: Address): Promise<void> {
+  async addKey(id: string, raw: string, name: string, keyWallet: string, signWith?: string, group?: Address): Promise<void> {
     const key = keyAddress(raw)
     if (!key) throw new Error('bad key')
     const t = await this.target(id, group)
     return this.act(id, `Add ${name} to ${t.label}`, { to: t.at, abi: KeyGroup.abi, fn: 'add', args: [key] },
-      t.me && !(await this.groupAdmin(id, t.at)) ? { to: t.access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] } : undefined, signWith)
+      t.me && !(await this.groupAdmin(id, t.at)) ? { to: t.access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] } : undefined, signWith,
+      (by) => this.registration(id, key, raw, name, keyWallet, by))
+  }
+
+  /** Chain `id`'s `keys` entries ([] without one), each with the listed key groups holding its key. */
+  async keyEntries(id: string): Promise<KeyEntryView[]> {
+    const cs = await this.contracts(id), entries = entriesOf(cs), { me } = this.o
+    if (!entries) return []
+    return this.onChain(await this.record(id), async (f) => {
+      const groups = await Promise.all(cs.filter(isKeyGroup).map(async (g) => ({ name: g.name, members: await call<Address[]>(f, me, g.address, KeyGroup.abi, 'members') })))
+      return (await call<Entry[]>(f, me, entries, KeyEntries.abi, 'entries')).map((e) => ({
+        key: e.key, publicKey: e.publicKey === '0x' ? '' : e.publicKey, algorithm: e.algorithm, name: e.name, walletId: e.walletId, addedAt: Number(e.addedAt),
+        groups: groups.filter((g) => g.members.some((m) => same(m, e.key))).map((g) => g.name),
+      }))
+    })
+  }
+
+  /** Register `raw` (an address, or a 0x04 public key, which is stored) in chain `id`'s `keys`, signed through wallet `signWith`; a revert throws its reason before signing. */
+  async registerKey(id: string, raw: string, name: string, walletId: string, signWith?: string): Promise<void> {
+    const key = keyAddress(raw)
+    if (!key) throw new Error('bad key')
+    await this.act(id, `Register ${name}`, entryCall(await this.keysAt(id), key, publicKeyIn(raw), name, walletId), undefined, signWith)
+  }
+
+  async updateKeyEntry(id: string, key: Address, name: string, walletId: string, signWith?: string): Promise<void> {
+    await this.act(id, `Edit ${name}`, { to: await this.keysAt(id), abi: KeyEntries.abi, fn: 'update', args: [key, name, walletId] }, undefined, signWith)
+  }
+
+  async removeKeyEntry(id: string, key: Address, signWith?: string): Promise<void> {
+    await this.act(id, `Remove the entry of ${short(key)}`, { to: await this.keysAt(id), abi: KeyEntries.abi, fn: 'remove', args: [key] }, undefined, signWith)
+  }
+
+  /** Chain `id`'s Key Entries (`no key entries on this chain`). */
+  private async keysAt(id: string): Promise<Address> {
+    const at = entriesOf(await this.contracts(id))
+    if (!at) throw new Error('no key entries on this chain')
+    return at
+  }
+
+  /** The register of `key`'s entry when chain `id` has `keys`, `key` has no entry there, and `by` may register; else none. */
+  private async registration(id: string, key: Address, raw: string, name: string, walletId: string, by: Address): Promise<Call | undefined> {
+    const entries = entriesOf(await this.contracts(id))
+    if (!entries || await this.read(id, entries, KeyEntries.abi, 'has', [key])) return
+    const x = entryCall(entries, key, publicKeyIn(raw), name, walletId)
+    return (await this.eligible(id, entries, selector(x))).some((k) => same(k.key, by)) ? x : undefined
   }
 
   /** Remove `key` from key group `group` (default `me`), signed through wallet `signWith` (as addKey); from `me`, also take its writer (and deployer) role. */
@@ -640,7 +714,7 @@ export class Workspace {
     const { me } = this.o
     const expiry = BigInt(Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400)
     const x: Call = { to: v.sessions, abi: Session.abi, fn: 'approve', args: [me, siteHash(origin, me), expiry, false, [{ target: contract, read: true, write: true }]] }
-    await this.serial(() => this.signed(id, purpose, g, x), id)
+    await this.serial(async () => this.submitTxs(id, purpose, [await this.signed(id, purpose, g, x)]), id)
     return g
   }
 
@@ -657,41 +731,54 @@ export class Workspace {
   }
 
   /**
-   * `x` on chain `id` as an Action signed through a grant from wallet `signWith` (cached per wallet, chain and contract), with
-   * `role` (a ChainAccess call from `me`) after it in the same submit. A cached grant the wallet has revoked or forgotten is
-   * dropped and asked for once more. On a local chain, `x` and `role` are sent from `me` (as `calls`; `signWith` ignored).
+   * `x` on chain `id` as an Action signed through a grant from wallet `signWith`, with `role` (a ChainAccess call from `me`)
+   * after it in the same submit; `pre(signer)`, if a call, goes first, signed by the same key through its own grant. On a
+   * local chain, all are sent from `me` (as `calls`; `signWith` ignored).
    */
-  private async act(id: string, purpose: string, x: Call, role?: Call, signWith?: string): Promise<void> {
-    if ((await this.record(id))?.status === 'local') return this.calls(id, purpose, [x, ...(role ? [role] : [])])
+  private async act(id: string, purpose: string, x: Call, role?: Call, signWith?: string, pre?: (by: Address) => Promise<Call | undefined>): Promise<void> {
+    if ((await this.record(id))?.status === 'local') {
+      const p = await pre?.(this.o.me)
+      return this.calls(id, purpose, [...(p ? [p] : []), x, ...(role ? [role] : [])])
+    }
     return this.serial(async () => {
-      const { wallet, keys } = await this.holder(id, x.to, x.fn, signWith)
-      const selector = encode(x).slice(0, 10) as Hex
-      const { chainId, salt } = await this.domainOf(id, x.to)
-      const r: GrantRequest = { chain: id, chainId, salt, contract: x.to, functions: [selector], purpose, keys }
-      const cache = this.grants.get(wallet) ?? new Map<string, Grant>()
-      this.grants.set(wallet, cache)
-      const slot = `${id}|${x.to.toLowerCase()}`
-      // a cached grant for another function of this contract, or for a key no longer eligible, isn't this one's
-      const had = cache.get(slot)
-      const cached = had && sameScope(had.scope, r) && r.keys.some((k) => same(k, had.key.address)) ? had : undefined
-      const ask = async () => {
-        cache.delete(slot)
-        const g = this.checked(r, await wallet.grant(r))
-        // an identity action is signed by the wallet's key itself, never through a session
-        if (g.mode !== 'wallet') {
-          await g.revoke().catch(() => {})
-          throw new Error('This wallet offered a session; identity changes need the wallet\'s own signature.')
-        }
-        cache.set(slot, g)
-        return g
-      }
-      try {
-        await this.signed(id, purpose, cached ?? await ask(), x, role)
-      } catch (e) {
-        if (!cached || !(e instanceof WalletError && (e.code === 'revoked' || e.code === 'not-found'))) throw e
-        await this.signed(id, purpose, await ask(), x, role)
-      }
+      const { wallet, keys } = await this.holder(id, x.to, selector(x), signWith)
+      const a = await this.signedThrough(id, purpose, wallet, keys, x, role)
+      const p = await pre?.(a.by)
+      const b = p && await this.signedThrough(id, purpose, wallet, [a.by], p)
+      await this.submitTxs(id, purpose, [...(b ? [b] : []), a, ...(role ? [{ to: role.to, data: encode(role) }] : [])])
     }, id)
+  }
+
+  /**
+   * `x`'s `act` tx, signed through a grant from `wallet` for one of `keys` (cached per wallet, chain and contract); a cached grant
+   * the wallet has revoked or forgotten is dropped and asked for once more. Inside serial(…, id).
+   */
+  private async signedThrough(id: string, purpose: string, wallet: Wallet, keys: Address[], x: Call, role?: Call) {
+    const { chainId, salt } = await this.domainOf(id, x.to)
+    const r: GrantRequest = { chain: id, chainId, salt, contract: x.to, functions: [selector(x)], purpose, keys }
+    const cache = this.grants.get(wallet) ?? new Map<string, Grant>()
+    this.grants.set(wallet, cache)
+    const slot = `${id}|${x.to.toLowerCase()}`
+    // a cached grant for another function of this contract, or for a key no longer eligible, isn't this one's
+    const had = cache.get(slot)
+    const cached = had && sameScope(had.scope, r) && r.keys.some((k) => same(k, had.key.address)) ? had : undefined
+    const ask = async () => {
+      cache.delete(slot)
+      const g = this.checked(r, await wallet.grant(r))
+      // an identity action is signed by the wallet's key itself, never through a session
+      if (g.mode !== 'wallet') {
+        await g.revoke().catch(() => {})
+        throw new Error('This wallet offered a session; identity changes need the wallet\'s own signature.')
+      }
+      cache.set(slot, g)
+      return g
+    }
+    try {
+      return await this.signed(id, purpose, cached ?? await ask(), x, role)
+    } catch (e) {
+      if (!cached || !(e instanceof WalletError && (e.code === 'revoked' || e.code === 'not-found'))) throw e
+      return this.signed(id, purpose, await ask(), x, role)
+    }
   }
 
   /** `g` if it's a grant for `r`: one of `r.keys`, over `r`'s scope; else the refusal. */
@@ -708,9 +795,9 @@ export class Workspace {
 
   /**
    * `x` simulated as `g`'s key (and `role` as `me`), so a revert throws before signing; signed through `g`, the signature
-   * checked as `g`'s key's, then sent from `me` with `role`. Inside serial(…, id).
+   * checked as `g`'s key's: its `act` tx from `me` (`by`: the signer). Inside serial(…, id).
    */
-  private async signed(id: string, purpose: string, g: Grant, x: Call, role?: Call): Promise<void> {
+  private async signed(id: string, purpose: string, g: Grant, x: Call, role?: Call): Promise<{ by: Address; to: Address; data: Hex }> {
     const by = g.key.address
     const p = await this.onChain(await this.record(id), async (f) => {
       await simulate(f, by, x.to, encode(x), x.abi)
@@ -719,14 +806,8 @@ export class Workspace {
     })
     const sig = await g.signer().sign({ kind: 'typed', typedData: p.typedData } as Payload, purpose)
     if (!await checkSignature(p, sig)) throw new Error(`That signature isn’t from ${short(by)}.`)
-    await this.sendAct(p, sig, role && { to: role.to, data: encode(role) })
-  }
-
-  /** `p`'s `act(…, sig)` from `me`, then `role`, in one submit. Inside serial(…, p.chain). */
-  private async sendAct(p: PendingAction, sig: Hex, role?: { to: Address; data: Hex }): Promise<void> {
-    // KeyGroup's ABI for a Session's act too: both inherit SignedActions, so the selector and encoding are the same
-    const data = encodeFunctionData({ abi: KeyGroup.abi, functionName: 'act', args: [p.typedData.message as ActionMessage, sig] } as never)
-    await this.submitTxs(p.chain, p.purpose, [{ to: p.to, data }, ...(role ? [role] : [])])
+    // KeyGroup's ABI for any SignedActions' act (a Session's, Key Entries'): the selector and encoding are the same
+    return { by, to: p.to, data: encodeFunctionData({ abi: KeyGroup.abi, functionName: 'act', args: [p.typedData.message as ActionMessage, sig] } as never) }
   }
 
   /** `txs` from `me` to cloud chain `id` in one submit; a revert throws its reason. Inside serial(…, id). */
@@ -877,9 +958,9 @@ export class Workspace {
    * Deploy `c` on chain `id` and name it in the chain's Aliases (`register(name, created, recipe, params, 0)`), after the
    * txs on `id` before it. Refused before signing: `bad name`, `admin only`, `name taken`. A local chain's first install
    * also sets up its own ChainAccess and Aliases; the new dump is saved with `by: me`. A creation that lands with a
-   * register that doesn't: `deployed but not named: <reason>`.
+   * register that doesn't: `deployed but not named: <reason>`. `pre`: calls from me sent first, with the creation (simulated first).
    */
-  async install(id: string, c: Install): Promise<ContractView> {
+  async install(id: string, c: Install, pre: Call[] = []): Promise<ContractView> {
     if (!validName(c.name)) throw new Error('bad name')
     await this.installable(id, c.name)
     const params = c.params ?? JSON.stringify(c.args, (_, v) => (typeof v === 'bigint' ? v.toString() : v))
@@ -887,7 +968,7 @@ export class Workspace {
       // again in the queue: an install queued before this one may have taken the name
       await this.installable(id, c.name)
       const r = await this.record(id)
-      return r?.status === 'local' ? this.installLocal(r, c, params) : this.installCloud(id, c, params)
+      return r?.status === 'local' ? this.installLocal(r, c, params, pre) : this.installCloud(id, c, params, pre)
     }, id)
   }
 
@@ -897,34 +978,40 @@ export class Workspace {
   }
 
   /** Applied to the stored dump in one block (the set-up pair first, on the first install), then saved. */
-  private installLocal(r: ChainRecord, c: Install, params: string): Promise<ContractView> {
+  private installLocal(r: ChainRecord, c: Install, params: string, pre: Call[]): Promise<ContractView> {
     const { keys, me, wasm } = this.o
     return withNode(wasm, r.dump, async (n) => {
+      for (const x of pre) await simulate(reader(n), me, x.to, encode(x), x.abi)
       const nonce = await nonceOf(n, me)
       const aliases = r.aliases ?? getContractAddress({ from: me, nonce: BigInt(nonce + 1) })
-      const at = nonce + (r.aliases ? 0 : 2)
+      const first = nonce + (r.aliases ? 0 : 2), at = first + pre.length
       const target = getContractAddress({ from: me, nonce: BigInt(at) })
-      const txs = await (await keys.resolve(me, `Install ${c.name} on ${r.name}`)).withSigner(async (a) =>
-        [...(r.aliases ? [] : await setupTxs(a, nonce, CHAIN_ID)), ...(await installTxs(a, at, c, aliases, target, params))])
+      const txs = await (await keys.resolve(me, `Install ${c.name} on ${r.name}`)).withSigner(async (a) => [
+        ...(r.aliases ? [] : await setupTxs(a, nonce, CHAIN_ID)),
+        ...(await Promise.all(pre.map((x, i) => a.signTransaction({ ...TX, nonce: first + i, to: x.to, data: encode(x), gas: 10_000_000n })))),
+        ...(await installTxs(a, at, c, aliases, target, params)),
+      ])
       for (const t of txs) await n.request({ method: 'eth_sendRawTransaction', params: [t] })
       await n.mine()
       const ok = await Promise.all(txs.map((t) => succeeded(n, t)))
-      const [created, named] = ok.slice(-2)
-      if (ok.length > 2 && !(ok[0] && ok[1])) throw new Error('a setup tx reverted')
+      const [created, listed] = ok.slice(-2)
+      if (!ok.slice(0, -2).every(Boolean)) throw new Error('a setup tx reverted')
       if (!created) throw new Error(await why(reader(n), me, undefined, deployData(c)))
       await this.put({ ...(await this.stored(r.id)), by: me, aliases, dump: await n.dumpState() })
-      if (!named) throw new Error(`deployed but not named: ${await why(reader(n), me, aliases, registerData(c, target, params))}`)
+      if (!listed) throw new Error(`deployed but not named: ${await why(reader(n), me, aliases, registerData(c, target, params))}`)
       return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress }
     })
   }
 
   /** The creation, then the register, each submitted and mined. */
-  private async installCloud(id: string, c: Install, params: string): Promise<ContractView> {
+  private async installCloud(id: string, c: Install, params: string, pre: Call[]): Promise<ContractView> {
+    if (pre.length) await this.onChain(await this.record(id), async (f) => { for (const x of pre) await simulate(f, this.o.me, x.to, encode(x), x.abi) })
     const client = this.client(`Install ${c.name} on ${id}`)
     const [{ aliases }, nonce] = await Promise.all([cloud(client.info(id)), client.nonce(id)])
-    const target = getContractAddress({ from: this.o.me, nonce: BigInt(nonce) })
-    const [create, register] = await installTxs(client.account!, nonce, c, aliases, target, params)
-    mined(await client.submit(id, [create]))
+    const target = getContractAddress({ from: this.o.me, nonce: BigInt(nonce + pre.length) })
+    const before = await Promise.all(pre.map((x, i) => client.account!.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: encode(x), gas: 10_000_000n })))
+    const [create, register] = await installTxs(client.account!, nonce + pre.length, c, aliases, target, params)
+    mined(await client.submit(id, [...before, create]))
     try { mined(await client.submit(id, [register])) } catch (e) { throw new Error(`deployed but not named: ${message(e)}`, { cause: e }) }
     return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress }
   }

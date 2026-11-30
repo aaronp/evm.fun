@@ -14,6 +14,7 @@ import { startWorker, wasm } from './harness'
 
 const A = privateKeyToAccount(keccak256(toBytes('ke-a')))
 const X = privateKeyToAccount(keccak256(toBytes('ke-x'))).address
+const Y = privateKeyToAccount(keccak256(toBytes('ke-y')))
 let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
@@ -85,8 +86,8 @@ test('unregistered keys read without errors', async () => {
   const unregistered = { algorithm: '', name: 'unregistered', signingUrl: '', walletId: '', registered: false }
   // a key in a group with no entry
   const { id } = await ws.createChain('ke2', '')
-  const t = await ws.createKeyGroup(id, 'team', { raw: X, name: 'x', wallet: '' })
-  expect(t.keys).toEqual([{ key: X, ...unregistered, addedAt: expect.any(Number) }])
+  await ws.install(id, await builtin('team', KeyGroup, 'key-group', [X, salt()]))
+  expect((await ws.keyGroups(id)).find((g) => g.name === 'team')!.keys).toEqual([{ key: X, ...unregistered, addedAt: expect.any(Number) }])
   // an entry removed while its key is in a group
   const keysAt = (await ws.contracts(id)).find((c) => c.name === 'keys')!.address
   await ws.write(id, keysAt, KeyEntries.abi, 'remove', [A.address])
@@ -104,6 +105,84 @@ test('an old chain says so', async () => {
   await ws.install(id, await builtin('team', old as { abi: Abi; bytecode: Hex }, 'key-group', [A.address, 'secp256k1', 'Laptop', '', salt()]))
   expect(await ws.chainSetup(id)).toBe('old')
   await expect(ws.keyGroups(id)).rejects.toThrow(PREDATES)
+  await expect(ws.setupChain(id)).rejects.toThrow(PREDATES)
+  expect((await ws.contracts(id)).map((c) => c.name)).toEqual(['team'])
+})
+
+test('a contract named keys that is not Key Entries is not read as one', async () => {
+  const ws = await open()
+  const id = await bare()
+  await ws.install(id, await builtin('team', KeyGroup, 'key-group', [X, salt()]))
+  await ws.install(id, await builtin('keys', Policy, 'policy', [A.address, salt()]))
+  expect((await ws.keyGroups(id))[0]!.keys).toMatchObject([{ key: X, registered: false }])
+  expect(await ws.keyEntries(id)).toEqual([])
+  expect(await ws.chainSetup(id)).toBe('missing')
+})
+
+test('a create that reverts says why', async () => {
+  // the vault's signer claims another key's public key: my entry's register reverts
+  const lying = Object.assign(Object.create(keys), {
+    resolve: async (a: Hex, p: string) => {
+      const r = await keys.resolve(a, p)
+      return { ...r, withSigner: (fn: (s: unknown) => Promise<unknown>) => r.withSigner((s) => fn({ ...s, publicKey: Y.publicKey })) }
+    },
+  }) as KeyVault
+  const ws = await open(lying)
+  const before = ws.chains()
+  await expect(ws.createChain('liar', '')).rejects.toThrow('bad public key')
+  expect(ws.chains()).toEqual(before)
+})
+
+test('register by address or public key, update, remove; entries list their groups', async () => {
+  const ws = await open()
+  const { id } = await ws.createChain('ke4', '')
+  const keysAt = (await ws.contracts(id)).find((c) => c.name === 'keys')!.address
+  await ws.install(id, await builtin('team', KeyGroup, 'key-group', [X, salt()]))
+  await ws.registerKey(id, X, 'Laptop', 'w1')
+  await ws.registerKey(id, Y.publicKey, 'Phone', '')
+  await expect(ws.registerKey(id, 'nope', 'n', '')).rejects.toThrow('bad key')
+  await expect(ws.registerKey(id, X, 'again', '')).rejects.toThrow('key exists')
+  const entry = { algorithm: 'secp256k1', addedAt: expect.any(Number) }
+  expect(await ws.keyEntries(id)).toEqual([
+    { key: A.address, publicKey: A.publicKey, name: 'This browser', walletId: 'this-browser', groups: ['admins'], ...entry },
+    { key: X, publicKey: '', name: 'Laptop', walletId: 'w1', groups: ['team'], ...entry },
+    { key: Y.address, publicKey: Y.publicKey, name: 'Phone', walletId: '', groups: [], ...entry },
+  ])
+  await ws.updateKeyEntry(id, X, 'Desk', 'w2')
+  expect((await ws.keyEntries(id)).find((e) => e.key === X)).toMatchObject({ name: 'Desk', walletId: 'w2' })
+  await ws.removeKeyEntry(id, Y.address)
+  await expect(ws.removeKeyEntry(id, Y.address)).rejects.toThrow('no such key')
+  expect((await ws.keyEntries(id)).map((e) => e.key)).toEqual([A.address, X])
+  // a public key that isn't its key's: refused before sending, nothing saved
+  const dump = ws.chains().find((c) => c.id === id)!.dump
+  await expect(ws.write(id, keysAt, KeyEntries.abi, 'register', [Y.address, A.publicKey, 'secp256k1', 'y', ''])).rejects.toThrow('bad public key')
+  expect(ws.chains().find((c) => c.id === id)!.dump).toEqual(dump)
+})
+
+test('who may sign for keys follows the policy: admins, not a key only in me', async () => {
+  const ws = await open()
+  const { id } = await ws.createChain('ke5', '')
+  const cs = await ws.contracts(id)
+  await ws.install(id, await builtin('me', KeyGroup, 'key-group', [X, salt()]))
+  const team = await ws.install(id, await builtin('team', KeyGroup, 'key-group', [Y.address, salt()]))
+  expect((await ws.eligible(id, cs.find((c) => c.name === 'keys')!.address, '')).map((k) => k.key)).toEqual([A.address])
+  expect((await ws.eligible(id, cs.find((c) => c.name === 'policy')!.address, '')).map((k) => k.key)).toEqual([A.address])
+  // a key group still governs itself
+  expect((await ws.eligible(id, team.address, '')).map((k) => k.key)).toEqual([Y.address])
+})
+
+test('adding a key or creating a group registers a key with no entry', async () => {
+  const ws = await open()
+  const { id } = await ws.createChain('ke6', '')
+  await ws.addKey(id, Y.publicKey, 'Phone', 'w1', undefined, (await admins(ws, id)).address)
+  expect((await ws.keyEntries(id)).find((e) => e.key === Y.address)).toMatchObject({ publicKey: Y.publicKey, name: 'Phone', walletId: 'w1', groups: ['admins'] })
+  const t = await ws.createKeyGroup(id, 'team', { raw: X, name: 'x', wallet: 'w2' })
+  expect(t.keys).toMatchObject([{ key: X, name: 'x', walletId: 'w2', registered: true }])
+  // a key in admins with an entry: added without a register (a register would revert `key exists`)
+  const crew = await ws.createKeyGroup(id, 'crew', { raw: A.address, name: 'ignored', wallet: '' })
+  await ws.addKey(id, Y.address, 'other', '', undefined, crew.address)
+  expect((await ws.keyEntries(id)).find((e) => e.key === Y.address)).toMatchObject({ name: 'Phone', groups: ['admins', 'crew'] })
+  expect((await ws.keyEntries(id)).find((e) => e.key === A.address)).toMatchObject({ name: 'This browser' })
 })
 
 test('local chains can act', async () => {

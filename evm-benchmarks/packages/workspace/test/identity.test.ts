@@ -82,8 +82,8 @@ describe('identity', () => {
     const { profile } = (await a.identity(id))!
     await expect(a.addKey(id, 'nope', 'B', '')).rejects.toThrow('bad key')
     await a.addKey(id, B.a.publicKey, 'Phone', '')
-    // B's name isn't recorded by addKey (yet): unregistered
-    expect((await a.identity(id))!.keys.map((k) => [k.key, k.name])).toEqual([[A.a.address, 'This browser'], [B.a.address, 'unregistered']])
+    // A is in admins: addKey registers B's entry too
+    expect((await a.identity(id))!.keys.map((k) => [k.key, k.name])).toEqual([[A.a.address, 'This browser'], [B.a.address, 'Phone']])
     await bWrites(id, profile)
     await a.removeKey(id, B.a.address)
     expect((await a.identity(id))!.keys.map((k) => k.key)).toEqual([A.a.address])
