@@ -1387,6 +1387,26 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: one app per kind; deep links
+- id: t-202
+- parent: t-151
+- tags: contracts, web, size-S
+- history:
+  - Doing @ 2026-11-30T22:00:00Z by Claude
+
+```md
+Check in a real browser that multi-instance kinds open on a table of their instances and that navigation lives in the URL. Plan 41b; ADR-0039; [design addendum](docs/superpowers/specs/2026-11-30-contract-apps-design.md). The URL wiring has never run in a browser (no DOM tests).
+```
+
+```dod
+- [ ] Grid shows Key groups / Tokens / APIs with counts, singles open directly, unknown recipes under Other contracts
+- [ ] A row in Key groups opens it under Contracts / Key groups / admins; Uninstall of the last instance returns to the grid
+- [ ] A fresh tab on ?s=contracts&on=<id>&app=key-group&item=admins&panel=events opens that panel; item=nope lands on the Key groups table
+- [ ] Back from an instance → its collection; Back again → the grid; Forward works
+- [ ] ?code=… and ?chain=… links still open their dialogs
+- [ ] ?s=wallets&app=<gone> falls back to This browser
+```
+
 ### Browser check: Contracts as apps
 - id: t-201
 - parent: t-151
