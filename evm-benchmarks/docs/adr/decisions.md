@@ -2171,7 +2171,7 @@ If install, deploy and retry ask the chain's `ChainAccess.isAdmin(You)`, a key g
 - Generate in Wallets leaves "You" unchanged; the profile menu lists the new key
 
 ## Solution: one admin check, read from ChainAccess
-- Workspace: `adminOf(id)` (`{ ok, admin, group? }` from ChainAccess `isAdmin`/`admin()` and the admin's Aliases name), `canInstall` = `adminOf().ok`, `adminRefusal(v)` for the copy; deploy and retry refuse with it. `byOther` and every permission use of `ChainRecord.by` are gone. A new chain's bootstrap calls `ChainAccess.setAdmin(admins)`.
+- Workspace: `adminOf(id)` (`{ ok, admin, group? }` from ChainAccess `isAdmin`/`admin()` and the admin's Aliases name), `canInstall` = `adminOf().ok`, `adminRefusal(v)` for the copy; install, Set up this chain, deploy and retry refuse with it. `byOther` and every permission use of `ChainRecord.by` are gone. A new chain's bootstrap calls `ChainAccess.setAdmin(admins)`.
 - App: holds the selected chain's admin answer and reason; CollectionView's ＋ and AppsPage's `+ Install` show disabled with it (`title`, and AppsPage's note); KeyGroupMembers' ＋ is disabled `Only members of <group> can change it.` when no held wallet has a member key; KeyEntriesCard's ＋ is disabled `Only admins can change key entries.` when no held wallet may write it; signed out stays `Sign in to add`. The chain picker and chain page show `You: Admin` from the same read; the chain list no longer claims a role. A generated or imported key no longer becomes "You".
 
 Pros:
@@ -2183,7 +2183,7 @@ Cons:
 - Existing chains keep their single-key admin (no UI to repoint it)
 
 ## Decision
-contracts-decide. Claude's calls: Generate (and Import) no longer switch "You" (in the approved design, marked there as Claude's call); the first run's generated key still becomes "You", as the only key; the reason is read only when the answer is no (`canInstall`, then `adminOf` for the copy); the admin answer is re-read after a change on the chain (so adding "You" to `admins` enables the ＋) and is read for the selected chain in every section (the picker shows it); a ＋ whose signers are still being read stays hidden rather than flashing a refusal; when no reason can be read (an unfinished chain, a failed read) the copy falls back to `You don’t have Deploy permission…`; the chain list drops `· Admin`.
+contracts-decide. Claude's calls: Generate (and Import) no longer switch "You" (in the approved design, marked there as Claude's call); the first run's generated key still becomes "You", as the only key; the app reads `adminOf` once per chain and key (an unfinished chain can't install, with `This chain wasn’t created; retry its deploy first.`, as the workspace refuses it); the admin answer is re-read after a change on the chain (so adding "You" to `admins` enables the ＋) and is read for the selected chain in every section (the picker shows it); a ＋ whose signers are still being read stays hidden rather than flashing a refusal; one precedence for the reason everywhere: the chain's, else `Sign in to add` signed out, else `You don’t have Deploy permission…`; Uninstall in the gear and Add API show disabled with it too (kept names still have no Uninstall); the chain list drops `· Admin`.
 
 ## Consequences
 - Known limit: a deployed chain's cloud ChainAccess admin is the key that deployed it, so `admins` governs a chain only while it is local; to be addressed in design B (one way of talking to every chain).
