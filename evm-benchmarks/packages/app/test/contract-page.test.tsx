@@ -82,7 +82,7 @@ describe('contract page', () => {
     expect(none).toContain(kv.recipe)
   })
 
-  test('an installed contract is typed by its recipe: a built-in\'s type, a market entry\'s, else the alias rule', () => {
+  test('an installed contract is typed by its recipe: a built-in\'s type, a market entry\'s, else Custom', () => {
     const v = (recipe: string, name = 'x'): ContractView => ({ ...kv, name, recipe })
     expect(contractCard(v(`builtin:token;sha256=${SHA}`), 'Root').type).toBe('Token')
     expect(contractCard(v(`builtin:token;sha256=${SHA}`), 'Root').sub).toBe('Token · Root')
@@ -90,7 +90,7 @@ describe('contract page', () => {
     // not in the current index (or another index): Custom
     expect(contractCard(kv, 'Root').type).toBe('Custom')
     expect(contractCard(kv, 'Root', { url: 'https://other.test/index.json', entries: market.entries }).type).toBe('Custom')
-    expect(contractCard(v('onboarding', 'onboarding'), 'Root').type).toBe('Access')
+    expect(contractCard(v('onboarding', 'onboarding'), 'Root').type).toBe('Custom')
     expect(contractCard(v('kv@1', 'ledger'), 'Root').type).toBe('Custom')
   })
 

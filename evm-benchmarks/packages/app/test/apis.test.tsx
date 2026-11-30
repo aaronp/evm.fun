@@ -2,12 +2,12 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { renderToString } from 'react-dom/server'
 import { parseAbi, type AbiFunction } from 'viem'
-import { defaultMapping, encodeArgs, mappingText, matchRoute, parseMapping, type ApiView, type ChainRecord, type ContractView } from '@evmb/workspace'
+import { defaultMapping, encodeArgs, mappingText, matchRoute, parseMapping, type ApiView, type ContractView } from '@evmb/workspace'
 import { ApiDetail, TryResult } from '../src/apis/ApiPage'
 import { ApisCard } from '../src/apis/ApisCard'
 import { apiName, apisFor, isApi, ownRoutes, requestPath, routeUrl, routesOr } from '../src/apis/view'
 import { contractCard } from '../src/contracts/view'
-import { DeployPage } from '../src/studio/DeployPage'
+import { kinds } from '../src/apps/kinds'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
@@ -139,18 +139,10 @@ describe('HTTP APIs', () => {
     expect(card({ apis: [api('kv-public')] })).not.toContain('No APIs yet')
   })
 
-  test('the Deploy page lists HTTP API with its desc; its target is a picker of the chain\'s contracts', () => {
-    const chain: ChainRecord = { id: 'abc', name: 'Household', desc: '', createdAt: 0, status: 'local' }
-    const page = (select?: string) => html(<DeployPage chain={chain} installed={[kv, api('kv-public')]} canInstall market={{ url: '', entries: [] }} select={select}
-      onMarketUrl={noop} onInstall={async () => {}} onAddApi={async () => {}} drafts={[]} onNewDraft={async () => {}} onOpenDraft={noop} onDeleteDraft={noop} />)
-    expect(page()).toContain('>HTTP API</span>')
-    expect(page()).toContain('Serves a contract’s data over HTTP routes, to the people you choose.')
-    const panel = /aria-label="Selected contract"[\s\S]*?<\/aside>/.exec(page('builtin:http-api'))![0]
-    expect(panel).toContain('Choose a contract…')
-    expect(panel).toContain('<option value="kv">kv</option>')
-    // an API isn't a target; no raw address or routes_ constructor input
-    expect(panel).not.toContain('<option value="kv-public">')
-    expect(panel).not.toContain('target_')
-    expect(panel).toContain('Routes')
+  test('the HTTP API kind: its target a required pick of the chain\'s contracts, never an API; routes multi-line', () => {
+    const [target, routes] = kinds().find((k) => k.id === 'http-api')!.params!({ chain: { id: 'abc', name: 'Household', desc: '', createdAt: 0, status: 'local' }, installed: [kv, api('kv-public')] })
+    expect(target).toMatchObject({ name: 'target_', value: '' })
+    expect([kv, api('kv-public')].filter(target!.pick!).map((c) => c.name)).toEqual(['kv'])
+    expect(routes).toMatchObject({ name: 'routes_', value: '', rows: 6 })
   })
 })

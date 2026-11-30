@@ -1,5 +1,4 @@
 import type { Contract } from '@evmb/contracts'
-import { parseRecipe, type ChainRecord, type ContractView } from '@evmb/workspace'
 import { ONBOARDING_DESC, kinds } from '../apps/kinds'
 import { typeOf, type ContractType } from '../contracts/view'
 import type { MarketEntry } from './market'
@@ -11,7 +10,7 @@ export type Item = {
   note?: string; source: 'builtin' | 'market'; entry?: MarketEntry
 }
 
-// the Deploy page's built-ins: the kinds a plain deploy installs (the rest need their wiring; plan 41's Install dialog has it)
+// the built-ins a plain deploy installs (the rest need their wiring: see each kind's install)
 const DEPLOYABLE = ['token', 'onboarding', 'http-api']
 export const builtins: Item[] = kinds().filter((k) => DEPLOYABLE.includes(k.id)).map((k) => ({
   key: `builtin:${k.id}`, id: k.id, name: k.name, type: k.type, version: 'Built-in', publisher: 'Built-in', roles: k.roles ?? [], desc: k.desc,
@@ -29,16 +28,6 @@ export function items(market: MarketEntry[], marketUrl: string): Item[] {
   }))]
 }
 
-/** Is `item` already on the chain? Built-in by recipe id (Onboarding also by its alias); market by index url and id, not version. */
-export function onChain(item: Item, installed: ContractView[], marketUrl = ''): boolean {
-  return installed.some((c) => {
-    if (item.id === 'onboarding' && item.source === 'builtin' && c.name === 'onboarding') return true
-    const r = parseRecipe(c.recipe)
-    if (!r) return false
-    return item.source === 'builtin' ? r.kind === 'builtin' && r.id === item.id : r.kind === 'market' && r.index === marketUrl && r.id === item.id
-  })
-}
-
 /** `kv`, then `kv-2`, `kv-3` … among `taken`. A slug is lowercase a-z, 0-9, '-', at most 32. */
 export function defaultName(id: string, taken: string[]): string {
   const slug = id.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24).replace(/-+$/, '') || 'contract'
@@ -48,6 +37,3 @@ export function defaultName(id: string, taken: string[]): string {
   }
 }
 
-/** Why `item` can't be installed on `chain`, or undefined. */
-export const installable = (item: Item, chain: ChainRecord): string | undefined =>
-  item.source === 'builtin' ? kinds().find((k) => k.id === item.id)?.can?.(chain) : undefined

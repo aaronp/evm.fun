@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
-import type { ChainRecord, ContractView } from '@evmb/workspace'
+import type { ContractView } from '@evmb/workspace'
 import { formatRecipe, sha256Hex } from '@evmb/workspace'
 import { MintableToken } from '@evmb/contracts'
 import { hexToBytes } from 'viem'
-import { builtins, defaultName, installable, items, onChain } from '../src/studio/catalogue'
+import { builtins, defaultName, items } from '../src/studio/catalogue'
 import { loadIndex, loadRoutes, loadSource, parseIndex } from '../src/studio/market'
 import { resolveAbi } from '../src/studio/resolve'
 
@@ -57,26 +57,11 @@ describe('catalogue', () => {
     expect(builtins[0]!.note).toBe('Owner starts as you; hand it over with transferOwnership.')
     expect(all.slice(builtins.length).map((i) => [i.id, i.type, i.publisher])).toEqual([['kv', 'Storage', 'Community'], ['open-kv', 'Storage', 'Community'], ['z', 'Custom', 'Community']])
   })
-  test('onChain', () => {
-    const [token, onboarding] = builtins as [typeof builtins[0], typeof builtins[0]]
-    const kv = items(es, URL_)[builtins.length]!
-    expect(onChain(token, [view(formatRecipe({ kind: 'builtin', id: 'token', sha256: 'ab' }))])).toBe(true)
-    expect(onChain(token, [])).toBe(false)
-    expect(onChain(onboarding, [view('', 'onboarding')])).toBe(true)
-    expect(onChain(kv, [view(market('ab'))], URL_)).toBe(true)
-    expect(onChain(kv, [view(market('ab', 'https://other/index.json'))], URL_)).toBe(false)
-  })
   test('defaultName', () => {
     expect(defaultName('kv', [])).toBe('kv')
     expect(defaultName('kv', ['kv'])).toBe('kv-2')
     expect(defaultName('kv', ['kv', 'kv-2'])).toBe('kv-3')
     expect(defaultName('Key Value!', [])).toBe('key-value')
-  })
-  test('installable', () => {
-    const chain = (id: string): ChainRecord => ({ id, name: 'C', desc: '', createdAt: 0, status: 'local' })
-    expect(installable(builtins[1]!, chain('abc'))).toBe('Onboarding can only be installed on Root.')
-    expect(installable(builtins[1]!, chain('root'))).toBeUndefined()
-    expect(installable(builtins[0]!, chain('abc'))).toBeUndefined()
   })
 })
 

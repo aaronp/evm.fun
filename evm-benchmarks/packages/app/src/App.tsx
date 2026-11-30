@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
-import { SELF_ID, parseRecipe, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type KeyEntryView, type KeyGroupView, type KeyView, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
+import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type KeyGroupView, type KeyView, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
 import { compileInWorker } from '@evmb/solc'
 import { routesOr } from './apis/view'
 import { AppBar } from './shell/AppBar'
@@ -20,7 +20,6 @@ import { ContactDetail } from './contacts/ContactDetail'
 import { ContactsList } from './contacts/ContactsList'
 import { GroupDetail } from './contacts/GroupDetail'
 import { ChainKeysCard } from './identity/IdentityCard'
-import { KeyEntriesCard } from './keyentries/KeyEntriesCard'
 import { KeyGroupsCard } from './keygroups/KeyGroupsCard'
 import { WalletsCard } from './keygroups/WalletsCard'
 import { walletRows } from './keygroups/view'
@@ -33,10 +32,11 @@ import { NewGroupModal } from './contacts/NewGroupModal'
 import { accessOf, grantRef } from './contacts/access'
 import { contactRows } from './contacts/view'
 import { ContractPage } from './contracts/ContractDetail'
-import { ContractList, ContractsPage } from './contracts/ContractsPage'
-import { contractCard } from './contracts/view'
+import { AppsPage, useSummaries } from './apps/AppsPage'
+import { InstallDialog } from './apps/InstallDialog'
+import { kindOf, type Kind } from './apps/kinds'
 import { OnboardingPage } from './onboarding/OnboardingPage'
-import { DeployPage, useMarket } from './studio/DeployPage'
+import { CreatePage, MarketDialog, useMarket } from './studio/DeployPage'
 import { EditorPage } from './studio/EditorPage'
 import { resolveAbi } from './studio/resolve'
 import type { NewDraft } from './studio/CreateTab'
@@ -104,13 +104,13 @@ export function App() {
     u.searchParams.delete('chain')
     history.replaceState(history.state, '', u)
   }, [])
-  // bumped to re-read the contracts (after Set up this chain), the key entries (after each change), and all after sign-in
-  const [reread, setReread] = useState({ contracts: 0, entries: 0, signin: 0 })
+  // bumped to re-read the contracts (after an install), and all after sign-in
+  const [reread, setReread] = useState({ contracts: 0, signin: 0 })
   // after Sign in (not an action's own unlock, whose re-read follows its write) the reads that stopped run again; an
   // identity read that stopped is forgotten, so Show keys offers it again
   useEffect(() => {
     if (!s.signins) return
-    setReread((r) => ({ contracts: r.contracts + 1, entries: r.entries + 1, signin: r.signin + 1 }))
+    setReread((r) => ({ contracts: r.contracts + 1, signin: r.signin + 1 }))
     setIdent((x) => (x?.error || x?.groupsError ? undefined : x))
   }, [s.signins])
   // the selected cloud chain's access, read once per chain and Workspace (key): a shared one's canRead, then access (one prompt at a time)
@@ -230,35 +230,6 @@ export function App() {
     ws.contracts(contractsId).then((list) => set({ list }), (e) => set({ error: cancelled(e) ? undefined : readError(e, nameOf(ws, contractsId)) }))
     return () => { live = false }
   }, [ws, contractsId, reread.contracts])
-  // the selected chain's bootstrap (chainSetup) and Key entries, with the wallets that may sign for its `keys`
-  type Entries = { setup?: 'ready' | 'missing' | 'old'; list?: KeyEntryView[]; error?: string }
-  const [entries, setEntries] = useState<{ id: string; ws: Workspace } & Entries>()
-  useEffect(() => {
-    if (!ws || !contractsId) return
-    let live = true
-    const set = (o: Entries) => { if (live) setEntries((x) => ({ id: contractsId, ws, ...(x?.id === contractsId && x.ws === ws ? x : {}), ...o })) }
-    ws.chainSetup(contractsId).then(async (setup) => {
-      set({ setup, error: undefined })
-      if (setup === 'old') return
-      set({ setup, list: await ws.keyEntries(contractsId) })
-    }).catch((e) => { if (!cancelled(e)) set({ error: readError(e, nameOf(ws, contractsId)) }) })
-    return () => { live = false }
-  }, [ws, contractsId, reread.entries])
-  // the wallets that may sign for its `keys` (KeyEntries, found in the contracts read above, as the workspace does)
-  const keysAt = contracts?.id === contractsId ? contracts?.list?.find((c) => c.name === 'keys' && parseRecipe(c.recipe)?.id === 'key-entries')?.address : undefined
-  const [entrySigners, setEntrySigners] = useState<{ id: string; at: Address; ws: Workspace; list: WalletOption[] }>()
-  useEffect(() => {
-    if (!ws || !contractsId || !keysAt) return
-    let live = true
-    ws.signers(contractsId, keysAt).catch(() => []).then((list) => { if (live) setEntrySigners({ id: contractsId, at: keysAt, ws, list }) })
-    return () => { live = false }
-  }, [ws, contractsId, keysAt, reread.entries, reread.signin])
-  const shownEntries = chain && entries?.id === chain.id && entries.ws === ws ? entries : undefined
-  // a Key entries change, signed through `by` (primed first, in the click); then re-read them (and, after a setup, the contracts)
-  const entriesChange = (id: string, by: string | undefined, fn: (w: Workspace) => Promise<void>, contracts = false) => {
-    s.prime(by)
-    return fn(ws!).then(() => { if (selectedNow.current.id === id) setReread((r) => ({ ...r, contracts: r.contracts + (contracts ? 1 : 0), entries: r.entries + 1 })) })
-  }
   const listed = chain && contracts?.id === chain.id ? contracts : undefined
   const contractCount = chain && listed?.list?.length
   // whether I may install on the selected chain, read with its contracts (a cloud chain's is an access read)
@@ -271,17 +242,22 @@ export function App() {
     return () => { live = false }
   }, [ws, contractsId, reread.signin])
   const canInstall = can && can.id === chain?.id && can.ws === ws ? can.ok : undefined
-  // the Contracts pane (browse when unset), for the chain it was opened on: Deploy a contract, a draft in the editor, or a contract by alias
-  const [pane, setPane] = useState<{ id: string; kind: 'deploy'; tab?: 'create' } | { id: string; kind: 'editor'; draft: Draft } | { id: string; kind: 'detail'; alias: string }>()
+  // the current marketplace index: Available lists it, and installed market contracts take their kind from it
+  const market = useMarket(section === 'contracts')
+  const [marketOpen, setMarketOpen] = useState(false)
+  // + Install: the kind whose dialog is open, for the chain it was opened on
+  const [installing, setInstalling] = useState<{ id: string; kind: Kind }>()
+  const summaries = useSummaries(ws, chain, listed?.list)
+  // the Contracts pane (the apps grid when unset), for the chain it was opened on: Create your own, a draft in the
+  // editor, or a contract by alias (or, `of`, the first of a kind: the walkthrough's Onboarding)
+  const [pane, setPane] = useState<{ id: string; kind: 'create' } | { id: string; kind: 'editor'; draft: Draft } | { id: string; kind: 'detail'; alias?: string; of?: string }>()
   const shown = pane && pane.id === chain?.id ? pane : undefined
-  const openContract = shown?.kind === 'detail' ? listed?.list?.find((c) => c.name === shown.alias) : undefined
+  const openContract = shown?.kind === 'detail' ? listed?.list?.find((c) => (shown.alias !== undefined ? c.name === shown.alias : kindOf(c, market)?.id === shown.of)) : undefined
   const setOpened = (o?: { id: string; alias: string }) => setPane(o && { ...o, kind: 'detail' })
   const onSection = (x: Section) => { setSection(x); setPane(undefined) }
-  // the current marketplace index: Deploy a contract lists it, and installed market contracts take their type from it
-  const market = useMarket(section === 'contracts')
-  // this browser's drafts, read each time Deploy a contract opens
+  // this browser's drafts, read each time Create your own opens
   const [drafts, setDrafts] = useState<Draft[]>([])
-  useEffect(() => { if (ws && shown?.kind === 'deploy') ws.drafts().then(setDrafts, () => setDrafts([])) }, [ws, shown?.kind])
+  useEffect(() => { if (ws && shown?.kind === 'create') ws.drafts().then(setDrafts, () => setDrafts([])) }, [ws, shown?.kind])
   const newDraft = (id: string) => async (d: NewDraft) => setPane({ id, kind: 'editor', draft: await ws!.saveDraft(d) })
   const deleteDraft = (id: string) => ws!.deleteDraft(id).then(() => setDrafts((l) => l.filter((d) => d.id !== id)), (e) => s.setNotice({ text: text(e), kind: 'warn' }))
   // install, then add it to the list as the chain now has it, say so and open it (an API also from its target's page)
@@ -291,6 +267,13 @@ export function App() {
     setPane((q) => (q?.id === c.id && (fromDetail || q.kind !== 'detail') ? { id: c.id, kind: 'detail', alias: v.name } : q))
   }
   const installOn = (c: ChainRecord) => async (x: Install) => installed(c, await ws!.install(c.id, x))
+  // the Install dialog's install (one or more contracts, e.g. Policy's whole bundle): re-read the list, say so and open it
+  const installedKind = (c: ChainRecord, name: string) => {
+    setInstalling(undefined)
+    if (selectedNow.current.id === c.id) setReread((r) => ({ ...r, contracts: r.contracts + 1 }))
+    s.setNotice({ text: `Deployed “${name}” to ${c.name}.`, kind: 'ok' })
+    setPane((q) => (q === undefined || q.id === c.id ? { id: c.id, kind: 'detail', alias: name } : q))
+  }
   // an HTTP API over `target`; blank routes: the default mapping of the target's ABI
   const addApiOn = (c: ChainRecord) => async (a: { name: string; target: ContractView; routes: string }) => {
     const w = ws!
@@ -346,7 +329,7 @@ export function App() {
     // ponytail: scrolls only if the card has rendered by the next frame (root's identity may still be loading)
     else if (g === 'key-groups') { pick('root'); requestAnimationFrame(() => document.querySelector('section[aria-label="Key groups"]')?.scrollIntoView({ block: 'start' })) }
     else if (g === 'wallets') manageKeys()
-    else if (g === 'onboarding') { setSection('contracts'); setSelected('root'); setPane({ id: 'root', kind: 'detail', alias: 'onboarding' }) }
+    else if (g === 'onboarding') { setSection('contracts'); setSelected('root'); setPane({ id: 'root', kind: 'detail', of: 'onboarding' }) }
     else { setSection('chains'); setSelected(undefined) }
   }
 
@@ -413,8 +396,7 @@ export function App() {
           ? <WalletList wallets={s.wallets.list()} selected={walletSel} onPick={setWalletSel} />
           : section === 'chains'
           ? <ChainList chains={chains} me={s.me} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
-          : <ContractList chain={chain} list={listed?.list} open={openContract?.name} deploying={shown?.kind === 'deploy' || shown?.kind === 'editor'} canDeploy={canInstall} market={market}
-              onDeploy={() => setPane({ id: chain!.id, kind: 'deploy' })} onBrowse={() => setOpened(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} />}
+          : undefined}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
           open: profileOpen, me: s.me, keys: s.held, onToggle: () => setProfileOpen(!profileOpen),
@@ -464,23 +446,18 @@ export function App() {
             chain={chain?.name} groups={read?.groupsError ? undefined : read?.groups} groupsError={read?.groupsError}
             onLoadGroups={chain && inCloud && !read ? () => loadIdentity(ws!, chain.id) : undefined} />
         })()}
-        {section === 'contracts' && (shown?.kind === 'deploy'
-          ? <DeployPage key={chain!.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} market={market} onMarketUrl={market.setUrl}
-              tab={shown.tab} drafts={drafts} onInstall={installOn(chain!)} onAddApi={addApiOn(chain!)} onNewDraft={newDraft(chain!.id)}
+        {section === 'contracts' && (shown?.kind === 'create'
+          ? <CreatePage key={chain!.id} market={market} drafts={drafts} onBack={() => setPane(undefined)} onNewDraft={newDraft(chain!.id)}
               onOpenDraft={(draft) => setPane({ id: chain!.id, kind: 'editor', draft })} onDeleteDraft={deleteDraft} />
           : shown?.kind === 'editor'
           ? <EditorPage key={shown.draft.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} draft={shown.draft}
-              onSave={(d) => ws!.saveDraft(d)} onInstall={installOn(chain!)} onBack={() => setPane({ id: chain!.id, kind: 'deploy', tab: 'create' })} />
+              onSave={(d) => ws!.saveDraft(d)} onInstall={installOn(chain!)} onBack={() => setPane({ id: chain!.id, kind: 'create' })} />
           : !openContract
-          ? <ContractsPage chain={chain} list={listed?.list} error={listed?.error} market={market} onOpen={(alias) => setOpened({ id: chain!.id, alias })}
-              keyEntries={chain && <KeyEntriesCard key={chain.id} chain={chain.name} setup={shownEntries?.setup} canSetup={canInstall} entries={shownEntries?.list} error={shownEntries?.error}
-                wallets={s.wallets.list()} signers={entrySigners?.id === chain.id && entrySigners.at === keysAt && entrySigners.ws === ws ? entrySigners?.list : undefined} onKeys={keysOf}
-                onSetup={() => entriesChange(chain.id, undefined, (w) => w.setupChain(chain.id), true)}
-                onRegister={(raw, name, wallet, by) => entriesChange(chain.id, by, (w) => w.registerKey(chain.id, raw, name, wallet, by))}
-                onEdit={(key, name, wallet, by) => entriesChange(chain.id, by, (w) => w.updateKeyEntry(chain.id, key, name, wallet, by))}
-                onRemove={(key, by) => entriesChange(chain.id, by, (w) => w.removeKeyEntry(chain.id, key, by))} />} />
-          // Onboarding's page works on root's: only root's opens it
-          : chain!.id === 'root' && contractCard(openContract, chain!.name, market).opensOnboarding
+          ? <AppsPage chain={chain} installed={listed?.list} error={listed?.error} market={market} canInstall={canInstall} summaries={summaries}
+              onOpen={(alias) => setOpened({ id: chain!.id, alias })} onInstall={(kind) => setInstalling({ id: chain!.id, kind })}
+              onCreate={() => setPane({ id: chain!.id, kind: 'create' })} onMarket={() => setMarketOpen(true)} />
+          // Onboarding's page works on root's: only root's opens it (found by recipe)
+          : chain!.id === 'root' && kindOf(openContract, market)?.id === 'onboarding'
             ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />
             : <ContractPage key={openContract.name} ws={ws!} chain={chain!} contract={openContract} market={market}
                 contracts={listed?.list} canAddApi={canInstall} origin={s.workerUrl} me={s.me} contacts={people?.contacts} groups={people?.groups} held={s.held}
@@ -491,6 +468,10 @@ export function App() {
       {deploying && <DeployModal key={deploying.id} chain={deploying} issuer={s.issuer} initialCode={dialog?.kind === 'deploy' ? dialog.code : undefined} onDeploy={deploy(deploying.id)} onClose={() => setDialog(undefined)} />}
       {adding === 'contact' && <NewContactModal contacts={people?.contacts ?? []} onCreate={ws && people && createContact} onClose={() => setAdding(undefined)} />}
       {adding === 'group' && <NewGroupModal groups={people?.groups ?? []} onCreate={ws && people && createGroup} onClose={() => setAdding(undefined)} />}
+      {section === 'contracts' && chain && installing?.id === chain.id && (
+        <InstallDialog key={`${chain.id}:${installing.kind.source}:${installing.kind.id}`} kind={installing.kind} chain={chain} installed={listed?.list ?? []} market={market}
+          onDone={(name) => installedKind(chain, name)} onClose={() => setInstalling(undefined)} />)}
+      {marketOpen && <MarketDialog url={market.url} error={market.error} onUrl={market.setUrl} onClose={() => setMarketOpen(false)} />}
       {s.importAsk && <ImportKeyDialog onClose={() => void s.importAsk!.answer(null)} onImport={(key, m) => s.importAsk!.answer({ key, m })} />}
       {s.prompt && <UnlockDialog key={s.prompt.seq} {...s.prompt} onSubmit={s.submitPassphrase} onCancel={s.cancelPassphrase} />}
     </>

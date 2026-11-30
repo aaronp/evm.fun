@@ -21,20 +21,11 @@ export { ONBOARDING_DESC }
 
 export const typeOf = (t: string | undefined): ContractType => (t !== undefined && Object.hasOwn(TYPES, t) ? (t as ContractType) : 'Custom')
 
-/**
- * An alias as the prototype's card: `onboarding` is the Onboarding template. Its type is its kind's (by recipe, see
- * kindOf); with no kind, `onboarding` is Access, the rest Custom.
- */
+/** An alias as the prototype's card: its type is its kind's (by recipe, see kindOf); no kind is the Custom look. */
 export function contractCard(c: ContractView, chainName: string, market?: Market) {
-  const onboarding = c.name === 'onboarding'
-  const type: ContractType = kindOf(c, market)?.type ?? (onboarding ? 'Access' : 'Custom')
-  return {
-    name: onboarding ? 'Onboarding' : c.name, type, sub: `${type} · ${chainName}`,
-    desc: onboarding ? ONBOARDING_DESC : '', perm: onboarding ? 'Own rules · 1 role' : 'Chain access',
-    short: short(c.address), opensOnboarding: onboarding,
-  }
+  const type: ContractType = kindOf(c, market)?.type ?? 'Custom'
+  return { name: c.name, type, sub: `${type} · ${chainName}`, perm: 'Chain access', short: short(c.address) }
 }
-export type ContractCardView = ReturnType<typeof contractCard>
 
 /** A contract page's card (Read, Write, Events, APIs …). */
 export const card = { margin: 0, padding: 24, display: 'flex', flexDirection: 'column', gap: 16, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const

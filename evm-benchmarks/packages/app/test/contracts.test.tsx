@@ -1,9 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
-import type { ChainRecord, ContractView } from '@evmb/workspace'
+import type { ContractView } from '@evmb/workspace'
 import { Shell } from '../src/App'
 import { contractCard } from '../src/contracts/view'
-import { ContractList, ContractsPage } from '../src/contracts/ContractsPage'
 import { ContractDetail } from '../src/contracts/ContractDetail'
 import { OnboardingPage } from '../src/onboarding/OnboardingPage'
 
@@ -11,8 +10,6 @@ const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->
 const noop = () => {}
 const ONB = '0x5000000000000000000000000000000000000005'
 const me = '0x1234567890abcdef1234567890abcdef12345678' as const
-const root: ChainRecord = { id: 'root', name: 'Root', desc: '', createdAt: 0, status: 'shared' }
-const local: ChainRecord = { id: '0e7a1f52-3c1d-4f7e-9a0b-6f2d8c4b1a90', name: 'Household ledger', desc: '', createdAt: 1, status: 'local' }
 const onboarding: ContractView = { name: 'onboarding', address: '0xAbCdEf0000000000000000000000000000001234', recipe: 'onboarding', params: '', access: me }
 const ledger: ContractView = { name: 'ledger', address: '0x9999000000000000000000000000000000005678', recipe: 'kv@1', params: '{"owner":"me"}', access: me }
 const profile = { open: false, me, keys: [me], onToggle: noop, onChoose: noop, onLock: noop }
@@ -21,15 +18,9 @@ const shell = (o: { section?: 'chains' | 'contracts'; contractCount?: number }) 
 )
 
 describe('contracts', () => {
-  test('contractCard maps onboarding to the Onboarding template and others to Custom', () => {
-    expect(contractCard(onboarding, 'Root')).toEqual({
-      name: 'Onboarding', type: 'Access', sub: 'Access · Root',
-      desc: 'Issues access codes that let someone deploy a chain of their own. Set how long each code lasts and how many deployments it allows.',
-      perm: 'Own rules · 1 role', short: '0xAbCd…1234', opensOnboarding: true,
-    })
-    expect(contractCard(ledger, 'Household')).toEqual({
-      name: 'ledger', type: 'Custom', sub: 'Custom · Household', desc: '', perm: 'Chain access', short: '0x9999…5678', opensOnboarding: false,
-    })
+  test('contractCard: the kind by recipe; an unknown or empty recipe (even named onboarding) has the Custom look', () => {
+    expect(contractCard(onboarding, 'Root')).toEqual({ name: 'onboarding', type: 'Custom', sub: 'Custom · Root', perm: 'Chain access', short: '0xAbCd…1234' })
+    expect(contractCard(ledger, 'Household')).toEqual({ name: 'ledger', type: 'Custom', sub: 'Custom · Household', perm: 'Chain access', short: '0x9999…5678' })
   })
 
   test('nav shows Contracts under Chains with the selected chain\'s count, and no Onboarding item', () => {
@@ -40,31 +31,6 @@ describe('contracts', () => {
     expect(h).not.toContain('Onboarding')
     // not loaded yet: no number
     expect(shell({}).match(/<nav[\s\S]*?<\/nav>/)![0]).toMatch(/>Contracts<\/span><\/button>/)
-  })
-
-  test('no chain selected shows "Choose a chain to see its contracts."', () => {
-    expect(html(<ContractsPage onOpen={noop} />)).toContain('Choose a chain to see its contracts.')
-  })
-
-  test('a local chain lists its contracts like any other', () => {
-    expect(html(<ContractsPage chain={local} list={[]} onOpen={noop} />)).toContain('No contracts yet')
-    const h = html(<ContractsPage chain={local} list={[ledger]} onOpen={noop} />)
-    expect(h).toContain('Custom · Household ledger')
-    expect(h).not.toContain('Deploy this chain to add contracts.')
-  })
-
-  test('a chain\'s contracts show as cards and the second-tier list, grouped by type; errors inline', () => {
-    const h = html(<ContractsPage chain={root} list={[onboarding, ledger]} onOpen={noop} />)
-    expect(h).toContain('All contracts')
-    expect(h).toContain('Access · Root')
-    expect(h).toContain('Own rules · 1 role')
-    expect(h).toContain('Chain access')
-    expect(h).toContain('0xAbCd…1234')
-    const l = html(<ContractList chain={root} list={[onboarding, ledger]} onDeploy={noop} onBrowse={noop} onOpen={noop} />)
-    expect(l).toMatch(/All contracts<\/span>[\s\S]*>2</)
-    expect(l.indexOf('>Access<')).toBeLessThan(l.indexOf('>Onboarding<'))
-    expect(l.indexOf('>Custom<')).toBeLessThan(l.indexOf('>ledger<'))
-    expect(html(<ContractsPage chain={root} error="no access to this chain" onOpen={noop} />)).toContain('no access to this chain')
   })
 
   test('opening onboarding on Root shows the Onboarding page with header "Access · Root"', () => {

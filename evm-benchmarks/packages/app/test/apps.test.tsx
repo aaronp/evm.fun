@@ -1,0 +1,153 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import { renderToString } from 'react-dom/server'
+import { hexToBytes, type Abi } from 'viem'
+import { MintableToken } from '@evmb/contracts'
+import { defaultMapping, mappingText, sha256Hex, type ChainRecord, type ContractView, type Workspace } from '@evmb/workspace'
+import { AppsPage, savedView } from '../src/apps/AppsPage'
+import { InstallDialog } from '../src/apps/InstallDialog'
+import { available, kinds } from '../src/apps/kinds'
+import { MarketDialog } from '../src/studio/DeployPage'
+import type { MarketEntry } from '../src/studio/market'
+import { Ctx, type AppState } from '../src/state'
+
+const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
+const noop = () => {}
+const SHA = 'ab'.repeat(32)
+const URL_ = 'https://m.test/market/index.json'
+const root: ChainRecord = { id: 'root', name: 'Root', desc: '', createdAt: 0, status: 'shared' }
+const view = (name: string, recipe: string, n = 1): ContractView => ({ name, address: `0x${String(n).padStart(40, '0')}`, recipe, params: '', access: '0x0000000000000000000000000000000000000002' })
+const builtin = (name: string, id: string, n?: number) => view(name, `builtin:${id};sha256=${SHA}`, n)
+const kv: MarketEntry = { id: 'kv', name: 'Key-value store', type: 'Storage', version: 'v0.1', roles: ['Writer'], desc: 'A store.', source: 'KeyValueStore.sol' }
+const market = { url: URL_, entries: [kv] }
+const installed = [builtin('keys', 'key-entries', 1), builtin('admins', 'key-group', 2), view('bench', '', 3)]
+const page = (o: Partial<Parameters<typeof AppsPage>[0]> = {}) => html(
+  <AppsPage chain={root} installed={installed} summaries={{ keys: '3 keys', admins: '2 members' }} market={market} canInstall
+    onOpen={noop} onInstall={noop} onCreate={noop} onMarket={noop} {...o} />,
+)
+const setStorage = (s: unknown) => Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => { if (s instanceof Error) throw s; return s } })
+const had = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+afterEach(() => { if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete (globalThis as { localStorage?: unknown }).localStorage })
+
+describe('the Contracts screen', () => {
+  test('installed cards show the label, then summary · kind name; an unknown recipe has the Custom look', () => {
+    const h = page()
+    expect(h).toContain('>keys<')
+    expect(h).toContain('3 keys · Key entries')
+    expect(h).toContain('2 members · Key group')
+    expect(h).toMatch(/>bench<\/b><small[^>]*>Custom</)
+  })
+
+  test('the Available divider precedes the wireframes with + Install; Create your own is the last card', () => {
+    const h = page()
+    const n = available(root, installed, market).length
+    expect(h.split('+ Install').length - 1).toBe(n)
+    expect(h.indexOf('>Available<')).toBeLessThan(h.indexOf('+ Install'))
+    expect(h.lastIndexOf('+ Install')).toBeLessThan(h.indexOf('Create your own'))
+    expect(h).toContain('Marketplace…')
+    // a single already installed isn't offered; Key group (multi) still is
+    expect(h).not.toMatch(/>Key entries<\/b>/)
+    expect(h).toMatch(/>Key group<\/b>/)
+    expect(h).toMatch(/>Key-value store<\/b><small[^>]*>Marketplace</)
+  })
+
+  test('the toggle: All, Installed 3, Available N; Installed remembered hides Available', () => {
+    const h = page()
+    expect(h).toContain('>All<')
+    expect(h).toContain('Installed 3')
+    expect(h).toContain(`Available ${available(root, installed, market).length}`)
+    setStorage({ getItem: (k: string) => (k === 'contracts-view' ? 'Installed' : null), setItem: noop })
+    const only = page()
+    expect(only).not.toContain('+ Install')
+    expect(only).not.toContain('Create your own')
+    expect(only).toContain('3 keys · Key entries')
+  })
+
+  test('savedView: a throwing localStorage → All', () => {
+    setStorage(new Error('denied'))
+    expect(savedView()).toBe('All')
+    setStorage({ getItem: () => 'nonsense' })
+    expect(savedView()).toBe('All')
+    setStorage({ getItem: () => 'Available' })
+    expect(savedView()).toBe('Available')
+  })
+
+  test('signed out: the sign-in notice in place of the grid; Available still lists the kinds', () => {
+    const h = page({ installed: undefined, error: 'Sign in to read Root.', canInstall: false })
+    expect(h).toContain('Sign in to read Root.')
+    expect(h).toContain('+ Install')
+    expect(h).not.toContain('Deploy permission')
+  })
+
+  test('no permission: the existing copy, Install disabled', () => {
+    const h = page({ canInstall: false })
+    expect(h).toContain('You don’t have Deploy permission on Root.')
+    expect(h).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>)[\s\S])*\+ Install/)
+  })
+
+  test('no chain selected', () => {
+    expect(page({ chain: undefined })).toContain('Choose a chain to see its contracts.')
+  })
+})
+
+describe('each built-in kind installs through its workspace call', () => {
+  const calls: string[] = []
+  const ws = new Proxy({}, { get: (_, k) => async () => { calls.push(String(k)) } }) as unknown as Workspace
+  const want: Record<string, string> = {
+    policy: 'setupChain', 'key-entries': 'setupChain', profile: 'setupIdentity', sessions: 'setupIdentity',
+    'key-group': 'createKeyGroup', token: 'install', onboarding: 'install', 'http-api': 'addApi',
+  }
+  for (const [id, call] of Object.entries(want)) {
+    test(`${id} → ${call}`, async () => {
+      calls.length = 0
+      const k = kinds().find((x) => x.id === id)!
+      await k.install!(ws, root, { name: 'x', values: { target_: '0x0000000000000000000000000000000000000001', routes_: 'r: get()' } })
+      expect(calls).toEqual([call])
+    })
+  }
+  test('HTTP API with blank routes: the default mapping of its target\'s ABI', async () => {
+    const tok = builtin('tok', 'token', 7)
+    tok.recipe = `builtin:token;sha256=${await sha256Hex(hexToBytes(MintableToken.bytecode))}`
+    let got: { routes?: string } = {}
+    const w = { contracts: async () => [tok], drafts: async () => [], addApi: async (_: string, a: { routes: string }) => { got = a } } as unknown as Workspace
+    await kinds().find((x) => x.id === 'http-api')!.install!(w, root, { name: 'tok-api', values: { target_: tok.address, routes_: '' } })
+    expect(got.routes).toBe(mappingText(defaultMapping(MintableToken.abi as Abi)))
+  })
+})
+
+describe('the Install dialog', () => {
+  const state = { me: undefined, workspace: {}, setNotice: noop, prime: noop } as unknown as AppState
+  const dialog = (id: string) => html(<Ctx.Provider value={state}>
+    <InstallDialog kind={kinds().find((k) => k.id === id)!} chain={root} installed={[...installed, builtin('kv-api', 'http-api', 4)]} market={market} onDone={noop} onClose={noop} />
+  </Ctx.Provider>)
+
+  test('HTTP API: its target is a required pick of the chain\'s contracts (not an API); name from defaultName', () => {
+    const h = dialog('http-api')
+    expect(h).toContain('Install HTTP API')
+    expect(h).toContain('Choose a contract…')
+    expect(h).toContain('>keys</option>')
+    expect(h).not.toContain('>kv-api</option>')
+    expect(h).toContain('value="http-api"')
+    expect(h).toMatch(/<button type="submit" disabled/)
+  })
+
+  test('a single: no name to choose', () => {
+    const h = dialog('policy')
+    expect(h).toContain('Install Policy')
+    expect(h).not.toContain('Name on this chain')
+  })
+
+  test('Token: name and its params', () => {
+    const h = dialog('token')
+    expect(h).toContain('Name on this chain')
+    expect(h).toContain('value="token"')
+    expect(h).toContain('>Symbol')
+  })
+})
+
+describe('Marketplace…', () => {
+  test('the dialog shows the URL and the load error', () => {
+    const h = html(<MarketDialog url={URL_} error="index not found" onUrl={noop} onClose={noop} />)
+    expect(h).toContain(`value="${URL_}"`)
+    expect(h).toContain('index not found')
+  })
+})
