@@ -1387,6 +1387,26 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: Contracts as apps
+- id: t-201
+- parent: t-151
+- tags: contracts, web, size-M
+- history:
+  - Doing @ 2026-11-30T20:00:00Z by Claude
+
+```md
+Check in a real browser that Contracts is one apps screen and apps open on their own view. Plan 41; ADR-0038; [design](docs/superpowers/specs/2026-11-30-contract-apps-design.md). Root's Onboarding shows as an app only after root's next fresh deploy (`make clear-local`, `make dev-services`); before that it is Custom and the onboarding walkthrough lands on the grid.
+```
+
+```dod
+- [ ] Installed apps on top, Available wireframes below the divider; All · Installed · Available toggle remembered
+- [ ] + Install for Token, Key group, HTTP API (target asked) and a marketplace entry; a taken name is refused before any prompt
+- [ ] Installing Policy or Key entries on a chain without them runs Set up this chain; Profile/Sessions not offered on a local chain
+- [ ] Opening keys shows the Key entries table; the gear menu opens, closes on choose, Escape and an outside click
+- [ ] Permissions, Read & write, Events, ABI, Block explorer, APIs work; Open in Studio greyed for built-ins
+- [ ] Uninstall shown to admins only, not for me/admins/policy/keys/profile/sessions; the app leaves the grid at once
+```
+
 ### Browser check: Copy and paste wallet removed
 - id: t-199
 - parent: t-151
