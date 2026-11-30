@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Abi, AbiFunction } from 'viem'
 import { compileInWorker } from '@evmb/solc'
 import { defaultMapping, mappingText, parseRecipe, type ChainRecord, type Contact, type ContractView, type EventView, type Group, type Workspace } from '@evmb/workspace'
@@ -6,7 +6,7 @@ import type { Address } from 'viem'
 import { ApiPage } from '../apis/ApiPage'
 import { ApisCard } from '../apis/ApisCard'
 import { apiName, apisFor, isApi, ownRoutes } from '../apis/view'
-import { cancelled, text } from '../state'
+import { Ctx, cancelled, readError, text } from '../state'
 import { AbiForm, parseArgs } from '../studio/AbiForm'
 import type { MarketEntry } from '../studio/market'
 import { resolveAbi, type Resolved } from '../studio/resolve'
@@ -149,7 +149,7 @@ export function ContractPage(p: {
   const [resolved, setResolved] = useState<Resolved>()
   const [own, setOwn] = useState<string>()
   const [ev, setEv] = useState<{ list?: EventView[]; error?: string }>({})
-  const loadEvents = (abi: Abi) => ws.events(chain.id, k.address, abi).then((list) => setEv({ list }), (e) => setEv({ error: text(e) }))
+  const loadEvents = (abi: Abi) => ws.events(chain.id, k.address, abi).then((list) => setEv({ list }), (e) => setEv({ error: readError(e, chain.name) }))
   useEffect(() => {
     if (api) return
     let live = true
@@ -162,6 +162,9 @@ export function ContractPage(p: {
     return () => { live = false }
   }, [ws, chain.id, k.address, k.recipe])
   const abi = resolved && 'abi' in resolved ? resolved.abi : undefined
+  // a Sign in re-reads the events it stopped
+  const signins = useContext(Ctx)?.signins
+  useEffect(() => { if (signins && abi) void loadEvents(abi) }, [signins])
   const people = { contacts: p.contacts, groups: p.groups, held: p.held }
   return (
     <ContractDetail contract={k} chainName={chain.name} market={p.market} resolved={resolved} events={ev.list} eventsError={ev.error}

@@ -3,8 +3,8 @@ import { renderToString } from 'react-dom/server'
 import type { Abi } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { browserWallet } from '../src/wallets/wallets'
-import { abiHash, type ContractView, type SessionRequest } from '@evmb/workspace'
-import { ApproveForm, type Loaded } from '../src/identity/ApprovePage'
+import { SignInNeeded, abiHash, type ContractView, type SessionRequest } from '@evmb/workspace'
+import { ApproveForm, identityRead, type Loaded } from '../src/identity/ApprovePage'
 import { NOT_HELD, approve, candidates, durations, receive, refusal, reply, ttlLabel, type Inbox } from '../src/identity/approve'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -128,6 +128,15 @@ describe('the approval page', () => {
   const form = (o: Partial<Parameters<typeof ApproveForm>[0]> = {}) =>
     html(<ApproveForm request={req()} origin={SITE} chains={[{ id: 'c1', name: 'Ledger' }, { id: 'c2', name: 'Notes' }]} chain="c1" loaded={loaded()} deployName="Open key–value store"
       onChain={noop} onApprove={noop} onRefuse={noop} {...o} />)
+
+  test('a chains read stopped for sign-in: the notice with Sign in, not "no identity"', () => {
+    expect(() => identityRead(new SignInNeeded())).toThrow(SignInNeeded)
+    expect(identityRead(new Error('Not set up'))).toBeNull()
+    const h = form({ chains: undefined, chain: undefined, loaded: undefined, stopped: new SignInNeeded().message })
+    expect(h).toContain('Sign in to read.')
+    expect(h).toContain('>Sign in<')
+    expect(h).not.toContain('None of your chains')
+  })
 
   test('waiting', () => {
     const h = html(<ApproveForm onChain={noop} onApprove={noop} onRefuse={noop} />)

@@ -2007,7 +2007,7 @@ Cons:
 - The real key still signs every read once signed in; idle lock still 15 minutes
 
 ## Decision
-reads-never-prompt-explicit-sign-in. Claude's calls: `signedIn` starts true until checked (a `none` key never flashes Sign in); after any sign-in (Sign in, or an action's unlock) the app re-reads everything it shows; reads made inside a page (contract events, an API) show `Sign in to read.` and aren't re-run.
+reads-never-prompt-explicit-sign-in. Claude's calls: `signedIn` starts true until checked (a `none` key never flashes Sign in); only an explicit Sign in re-reads everything the app shows (including reads made inside a page: contract events, an API, the approve popup); an action's unlock only re-checks the issuer role, so it never re-reads behind the action.
 
 ## Consequences
 - Builds on ADR-0034 (key protection); supersedes nothing.

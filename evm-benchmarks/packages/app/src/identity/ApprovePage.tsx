@@ -1,10 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Abi, Address } from 'viem'
 import { compileInWorker } from '@evmb/solc'
-import { abiHash, type ContractView, type SessionRequest, type Workspace } from '@evmb/workspace'
-import { openRefusalCopy } from '../chains/view'
+import { SignInNeeded, abiHash, type ContractView, type SessionRequest, type Workspace } from '@evmb/workspace'
 import { UnlockDialog } from '../keys/UnlockDialog'
-import { cancelled, text, useApp } from '../state'
+import { cancelled, readError, text, useApp } from '../state'
 import { build, useMarket } from '../studio/DeployPage'
 import { defaultName, items } from '../studio/catalogue'
 import { resolveAbi } from '../studio/resolve'
@@ -20,6 +19,9 @@ type Chosen = { contract?: Address; read: boolean; write: boolean; chainWrite: b
 /** The picked chain's matching contracts, and whether the request's key is already a member there. */
 export type Loaded = { options: ContractView[]; member: boolean; error?: string }
 
+/** an identity read's failure while listing chains: a cancel or a sign-in stops the list (to retry, or to Sign in); else no identity */
+export const identityRead = (e: unknown) => { if (cancelled(e) || e instanceof SignInNeeded) throw e; return null }
+
 const field = { display: 'flex', flexDirection: 'column', gap: 8, margin: 0, padding: 0, border: 0 } as const
 const legend = { padding: 0, marginBottom: 8, fontSize: 13, fontWeight: 500, color: C.text } as const
 const check = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: C.ink } as const
@@ -32,12 +34,12 @@ const fact = (k: string, v: string, mono = false) => (
 
 /**
  * The approval screen, data injected: `request` undefined → waiting. `chains` (with identity on) and `loaded` (for
- * `chain`) undefined while read; `onRetry` set when the chains' read was cancelled. `onApprove` gets the choice (no `contract`: deploy a new `deployName`); while it runs
+ * `chain`) undefined while read; `onRetry` set when the chains' read was cancelled, `stopped` when it stopped for sign-in. `onApprove` gets the choice (no `contract`: deploy a new `deployName`); while it runs
  * `busy`, and its failure shows inline as `error`.
  */
 export function ApproveForm(p: {
   request?: SessionRequest; origin?: string; chains?: { id: string; name: string }[]; chain?: string; loaded?: Loaded; deployName?: string
-  busy?: boolean; error?: string; onChain(id: string): void; onApprove(c: Chosen): void; onRefuse(): void; onRetry?(): void
+  busy?: boolean; error?: string; stopped?: string; onChain(id: string): void; onApprove(c: Chosen): void; onRefuse(): void; onRetry?(): void
 }) {
   const r = p.request
   const choices = durations(r?.ttl ?? 0)
@@ -66,7 +68,8 @@ export function ApproveForm(p: {
             {fact('Asks for', `${r.want.name} · ${short(r.want.abiHash)}`)}
             {fact('For', ttlLabel(r.ttl))}
           </div>
-          {p.onRetry ? <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{muted('Cancelled.')}
+          {p.stopped ? alert(p.stopped)
+            : p.onRetry ? <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>{muted('Cancelled.')}
               <button type="button" onClick={p.onRetry} className="hov" style={S.secondary()}>Try again</button></div>
             : !p.chains ? muted('Reading your chains…')
             : !p.chains.length ? muted('None of your chains has identity set up. Set it up on a chain’s page first.')
@@ -147,8 +150,8 @@ export function ApprovePage() {
   const r = box.request
 
   // cloud chains with identity on, read one at a time (one passphrase prompt), once there's a request
-  // (a cancelled passphrase stops the read, to be retried)
-  const [chains, setChains] = useState<{ ws: Workspace; list?: { id: string; name: string }[] }>()
+  // (a cancelled passphrase stops the read, to be retried; a locked "You" stops it until Sign in)
+  const [chains, setChains] = useState<{ ws: Workspace; list?: { id: string; name: string }[]; stopped?: string }>()
   const [tries, setTries] = useState(0)
   useEffect(() => {
     if (!ws || !r) return
@@ -157,15 +160,16 @@ export function ApprovePage() {
     ;(async () => {
       const list = []
       for (const c of ws.chains().filter((c) => c.id !== 'root' && (c.status === 'deployed' || c.status === 'shared')).sort((a, b) => a.createdAt - b.createdAt)) {
-        const v = await ws.identity(c.id).catch((e) => { if (cancelled(e)) throw e; return null })
+        const v = await ws.identity(c.id).catch(identityRead)
         if (v && v !== 'unsupported' && v.on) list.push({ id: c.id, name: c.name })
       }
       return list
-    })().then((list) => { if (live) setChains({ ws, list }) }, () => { if (live) setChains({ ws }) })
+    })().then((list) => { if (live) setChains({ ws, list }) }, (e) => { if (live) setChains({ ws, stopped: e instanceof SignInNeeded ? text(e) : undefined }) })
     return () => { live = false }
-  }, [ws, r, tries])
+  }, [ws, r, tries, s.signins])
   const list = chains?.ws === ws ? chains.list : undefined
-  const retry = chains?.ws === ws && !chains.list ? () => setTries((n) => n + 1) : undefined
+  const stopped = chains?.ws === ws ? chains.stopped : undefined
+  const retry = chains?.ws === ws && !chains.list && !stopped ? () => setTries((n) => n + 1) : undefined
   const [picked, setPicked] = useState<string>()
   const chain = list?.find((c) => c.id === picked)?.id ?? list?.[0]?.id
 
@@ -184,14 +188,14 @@ export function ApprovePage() {
         const got = await resolveAbi(c, { drafts, compile: compileInWorker, marketUrl: market.url }).catch(() => undefined)
         if (got && 'abi' in got) abis.set(c.address, got.abi)
       }
-      // an access read the key can't make just shows no warning
-      const view = await ws.access(chain).catch(() => undefined)
+      // an access read the key can't make just shows no warning (one stopped for sign-in stops the load)
+      const view = await ws.access(chain).catch((e) => { if (e instanceof SignInNeeded) throw e })
       const k = r.key.toLowerCase()
       const member = !!view && (view.admin.toLowerCase() === k || view.members.some((m) => m.address.toLowerCase() === k))
       set({ options: candidates(r.want, cs, (c) => abis.get(c.address)), member })
-    })().catch((e) => set({ options: [], member: false, error: cancelled(e) ? 'Cancelled.' : openRefusalCopy(text(e)) }))
+    })().catch((e) => set({ options: [], member: false, error: cancelled(e) ? 'Cancelled.' : readError(e, list?.find((c) => c.id === chain)?.name ?? chain) }))
     return () => { live = false }
-  }, [ws, chain, r])
+  }, [ws, chain, r, s.signins])
   const shown = loaded?.id === chain && loaded?.ws === ws ? loaded : undefined
 
   // a new contract per chain, once: an approve that fails after its deploy reuses it on retry
@@ -216,7 +220,7 @@ export function ApprovePage() {
   return (
     <>
       <ApproveForm request={r} origin={box.origin} chains={list} chain={chain} loaded={shown} deployName={item?.name}
-        busy={busy} error={error} onChain={setPicked} onRetry={retry} onApprove={onApprove} onRefuse={() => { send(refusal(now.current, REFUSED)); window.close() }} />
+        busy={busy} error={error} stopped={stopped} onChain={setPicked} onRetry={retry} onApprove={onApprove} onRefuse={() => { send(refusal(now.current, REFUSED)); window.close() }} />
       {s.prompt && <UnlockDialog key={s.prompt.seq} {...s.prompt} onSubmit={s.submitPassphrase} onCancel={s.cancelPassphrase} />}
     </>
   )

@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { isAddress, type AbiFunction, type Address } from 'viem'
 import { nameFor, parseMapping, resolve, type ApiView, type ChainRecord, type Contact, type ContractView, type Group, type Mapping, type Ref, type Workspace } from '@evmb/workspace'
 import { card } from '../contracts/view'
-import { cancelled, text } from '../state'
+import { Ctx, cancelled, readError, text } from '../state'
 import { AbiForm } from '../studio/AbiForm'
 import { C, FONT, R, S, short } from '../theme'
 import { canEdit, requestPath, routeUrl } from './view'
@@ -185,8 +185,10 @@ export function ApiDetail(p: People & {
 export function ApiPage(p: People & { ws: Workspace; chain: ChainRecord; contract: ContractView; origin: string; me?: string }) {
   const { ws, chain, contract: k } = p
   const [got, setGot] = useState<{ view?: ApiView; error?: string }>({})
-  const load = () => ws.api(chain.id, k.name).then((view) => setGot({ view }), (e) => setGot(cancelled(e) ? {} : { error: text(e) }))
-  useEffect(() => { void load() }, [ws, chain.id, k.name])
+  const load = () => ws.api(chain.id, k.name).then((view) => setGot({ view }), (e) => setGot(cancelled(e) ? {} : { error: readError(e, chain.name) }))
+  // again after a Sign in, which re-reads what stopped
+  const signins = useContext(Ctx)?.signins
+  useEffect(() => { void load() }, [ws, chain.id, k.name, signins])
   return (
     <ApiDetail name={k.name} chainId={chain.id} origin={p.origin} me={p.me} view={got.view} error={got.error} contacts={p.contacts} groups={p.groups} held={p.held}
       onTry={(path) => { const q = path.indexOf('?'); return q < 0 ? ws.callApi(chain.id, k.name, path) : ws.callApi(chain.id, k.name, path.slice(0, q), path.slice(q + 1)) }}
