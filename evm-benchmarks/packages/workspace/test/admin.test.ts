@@ -39,7 +39,9 @@ test('a new chain is governed by admins: another key may add only once A adds it
   expect(v).toEqual({ ok: false, admin: admins, group: 'admins' })
   expect(b.adminRefusal(v)).toBe('Only members of admins can add here.')
   expect(await b.canInstall(id)).toBe(false)
-  await expect(b.install(id, token())).rejects.toThrow('admin only')
+  // install and Set up this chain: the same check, the same copy
+  await expect(b.install(id, token())).rejects.toThrow('Only members of admins can add here.')
+  await expect(b.setupChain(id)).rejects.toThrow('Only members of admins can add here.')
 
   await a.addKey(id, B.a.address, 'b', 'this-browser', undefined, admins)
   expect(await b.adminOf(id)).toEqual({ ok: true, admin: admins, group: 'admins' })
@@ -94,6 +96,8 @@ test('deploy and retry as a non-admin: refused with the same copy, before any pr
   await expect(b2.retryDeploy(id)).rejects.toThrow('Only members of admins can add here.')
   expect(prompts).toBe(0)
   expect((await storage.load()).find((c) => c.id === id)).toEqual(unfinished)
+  // nothing installs on an unfinished chain (it has no node), not even for its admin
+  await expect((await open(A.a.address)).install(id, token())).rejects.toThrow('This chain wasn’t created; retry its deploy first.')
 })
 
 test("a 403 on another admin's retry (the grant isn't its) leaves the record unfinished", async () => {

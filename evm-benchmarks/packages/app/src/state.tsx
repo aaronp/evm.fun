@@ -83,8 +83,12 @@ export const readError = (e: unknown, chain: string) => (e instanceof SignInNeed
 const remember = (a: Address) => { try { localStorage.setItem(ME_KEY, a) } catch {} }
 const remembered = () => { try { return localStorage.getItem(ME_KEY) } catch { return null } }
 
-/** "You" after this browser generates or imports key `a`: unchanged (only the profile menu switches it); `a` when there's none yet (first run). */
-export const youAfterAdd = (me: Address | undefined, a: Address) => me ?? a
+/**
+ * The handler for a key this browser just generated or imported: re-list the held keys (`list` → `setHeld`); "You" stays
+ * (only the profile menu switches it), except on first run, when there is none yet and the new key is `use`d.
+ */
+export const keyAdded = (list: () => Promise<Address[]>, setHeld: (l: Address[]) => void, me: () => Address | undefined, use: (a: Address) => void) =>
+  (a: Address) => list().then((l) => { setHeld(l); if (!me()) use(a) })
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [prompt, setPrompt] = useState<AppState['prompt']>()
@@ -175,7 +179,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const warn = (e: unknown) => { if (!cancelled(e)) setNotice({ text: text(e), kind: 'warn' }) }
   const use = (a: Address) => { remember(a); setMe(a) }
   // a new key in this browser is listed; it becomes "You" only on first run (no "You" yet)
-  const added = (a: Address) => core.store.list().then((list) => { setHeld(list); const you = youAfterAdd(meNow.current, a); if (you !== meNow.current) use(you) }, warn)
+  const added = (a: Address) => keyAdded(() => core.store.list(), setHeld, () => meNow.current, use)(a).catch(warn)
   // the wallets, built once (so a connected popup wallet survives a switch of `me`); this browser reads `me` at each grant
   // (the Workspace, reopened per `me`, caches grants per wallet)
   const { wallets, prime, connects } = useMemo(() => appWallets({

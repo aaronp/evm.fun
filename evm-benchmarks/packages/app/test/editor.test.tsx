@@ -19,6 +19,12 @@ const editor = (result?: CompileResult, d: Draft = draft) => html(
   <EditorPage chain={root} installed={[]} canInstall draft={d} initialResult={result} onSave={async (d) => ({ ...draft, ...d })} onInstall={async () => {}} onBack={noop} />,
 )
 
+test('the editor without Deploy permission says the chain\'s reason', () => {
+  const h = html(<EditorPage chain={root} installed={[]} canInstall={false} denied="Only members of admins can add here." draft={draft} onSave={async (d) => ({ ...draft, ...d })} onInstall={async () => {}} onBack={noop} />)
+  expect(h).toContain('Only members of admins can add here.')
+  expect(h).not.toContain('Deploy permission')
+})
+
 describe('create your own', () => {
   test('three cards, Import compiled not built yet, and Your drafts with a draft', () => {
     const h = html(<CreateTab market={market} drafts={[draft]} onCreate={noop} onFork={noop} onOpen={noop} onDelete={noop} />)

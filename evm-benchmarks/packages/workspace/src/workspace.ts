@@ -247,7 +247,7 @@ export class Workspace {
    */
   async setupChain(id: string): Promise<void> {
     await this.unlock('Set up this chain', id)
-    if (!(await this.canInstall(id))) throw new Error('admin only')
+    await this.mayInstall(id)
     if ((await this.chainSetup(id)) === 'old') throw new Error(PREDATES)
     const { me } = this.o
     const cs = await this.contracts(id)
@@ -1024,6 +1024,12 @@ export class Workspace {
     return (await this.adminOf(id)).ok
   }
 
+  /** Refused unless I may install on chain `id`: never on an unfinished chain (no node yet), else as `admitted`. */
+  private async mayInstall(id: string): Promise<void> {
+    if ((await this.record(id))?.status === 'unfinished') throw new Error('This chain wasn’t created; retry its deploy first.')
+    await this.admitted(id)
+  }
+
   /** Refused with adminRefusal unless I'm an admin of chain `id`. */
   private async admitted(id: string): Promise<void> {
     const v = await this.adminOf(id)
@@ -1032,7 +1038,7 @@ export class Workspace {
 
   /**
    * Deploy `c` on chain `id` and name it in the chain's Aliases (`register(name, created, recipe, params, 0)`), after the
-   * txs on `id` before it. Refused before signing: `bad name`, `admin only`, `name taken`. A local chain's first install
+   * txs on `id` before it. Refused before signing: `bad name`, `adminRefusal`'s copy (an unfinished chain: `This chain wasn’t created; retry its deploy first.`), `name taken`. A local chain's first install
    * also sets up its own ChainAccess and Aliases; the new dump is saved with `by: me`. A creation that lands with a
    * register that doesn't: `deployed but not named: <reason>`. `pre`: calls from me sent first, with the creation (simulated first).
    */
@@ -1050,7 +1056,7 @@ export class Workspace {
   }
 
   private async installable(id: string, name: string) {
-    if (!(await this.canInstall(id))) throw new Error('admin only')
+    await this.mayInstall(id)
     if ((await this.contracts(id)).some((x) => x.name === name)) throw new Error('name taken')
   }
 

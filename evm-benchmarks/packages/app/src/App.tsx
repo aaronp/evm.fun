@@ -87,6 +87,9 @@ export function Shell(p: {
 /** The Contracts pane a URL's navigation opens: an app (and item, panel) on chain `on`. */
 const paneOf = (n: NavState) => (n.s === 'contracts' && n.on && n.app ? { id: n.on, kind: 'detail' as const, app: n.app, item: n.item, panel: n.panel, sel: n.sel } : undefined)
 
+/** Why nothing installs on an unfinished chain (the workspace's refusal). */
+const UNFINISHED = 'This chain wasn’t created; retry its deploy first.'
+
 export function App() {
   const s = useApp()
   const [navOpen, setNavOpen] = useState(true)
@@ -248,15 +251,17 @@ export function App() {
   useEffect(() => {
     if (!ws || !adminId) return
     let live = true
-    ws.canInstall(adminId).then(async (ok) => {
-      const v = ok ? undefined : await ws.adminOf(adminId).catch(() => undefined)
-      if (live) setCan({ id: adminId, ws, ok, admin: v ? v.ok : ok, why: v && !v.ok ? ws.adminRefusal(v) : undefined })
+    ws.adminOf(adminId).then((v) => {
+      // an unfinished chain has no node to install on, whoever its admin is
+      const unfinished = ws.chains().find((c) => c.id === adminId)?.status === 'unfinished'
+      if (live) setCan({ id: adminId, ws, ok: v.ok && !unfinished, admin: v.ok, why: v.ok ? (unfinished ? UNFINISHED : undefined) : ws.adminRefusal(v) })
     }, (e) => { if (live) setCan({ id: adminId, ws, ok: cancelled(e) ? undefined : false }) })
     return () => { live = false }
   }, [ws, adminId, reread.signin, reread.contracts])
   const mineNow = can && can.id === chain?.id && can.ws === ws ? can : undefined
   const canInstall = mineNow?.ok
-  const denied = mineNow?.why
+  // why I can't install, in one precedence: the chain's reason, else Sign in to add (signed out), else no Deploy permission
+  const denied = canInstall === false ? mineNow?.why ?? (s.signedIn ? `You don’t have Deploy permission on ${chain!.name}.` : 'Sign in to add') : undefined
   // the current marketplace index: Available lists it, and installed market contracts take their kind from it
   const market = useMarket(section === 'contracts')
   const [marketOpen, setMarketOpen] = useState(false)
@@ -526,7 +531,7 @@ export function App() {
           ? <CreatePage key={chain!.id} market={market} drafts={drafts} onBack={() => setPane(undefined)} onNewDraft={newDraft(chain!.id)}
               onOpenDraft={(draft) => setPane({ id: chain!.id, kind: 'editor', draft })} onDeleteDraft={deleteDraft} />
           : shown?.kind === 'editor'
-          ? <EditorPage key={shown.draft.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} draft={shown.draft}
+          ? <EditorPage key={shown.draft.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} denied={denied} draft={shown.draft}
               onSave={(d) => ws!.saveDraft(d)} onInstall={installOn(chain!)} onBack={() => setPane({ id: chain!.id, kind: 'create' })} />
           : openApp && 'collection' in openApp && !openContract
           ? <CollectionView key={`${chain!.id}/${openApp.app}`} entry={openApp} summaries={summaries} canInstall={canInstall} denied={denied} signedOut={!s.signedIn} onBack={() => setPane(undefined)}
@@ -537,7 +542,7 @@ export function App() {
               onCreate={() => setPane({ id: chain!.id, kind: 'create' })} onMarket={() => setMarketOpen(true)} />
           : <AppView key={`${chain!.id}/${openContract.name}`} ws={ws!} chain={chain!} c={openContract} kind={kindOf(openContract, market)} installed={listed?.list ?? []}
               collection={openApp && 'collection' in openApp ? { title: openApp.title, onOpen: () => setPane({ id: chain!.id, kind: 'detail', app: openApp.app }) } : undefined}
-              market={market} canAdd={canInstall} panel={detail?.panel} onPanel={(panel) => setPane({ ...detail!, panel, sel: undefined })}
+              market={market} canAdd={canInstall} denied={denied} panel={detail?.panel} onPanel={(panel) => setPane({ ...detail!, panel, sel: undefined })}
               // the view's drawer: opening pushes, a selection that's gone is dropped with replace (the view knows when its rows are read)
               sel={detail?.sel} onSel={(sel, replace) => setPane((q) => {
                 if (q?.kind !== 'detail' || q.sel === sel) return q

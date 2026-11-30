@@ -63,8 +63,10 @@ describe('the app view', () => {
     expect(html(<GearMenu open admin name="kv" studio onToggle={noop} onChoose={noop} />)).not.toMatch(/disabled=""[^>]*>Open in Studio/)
   })
 
-  test('Uninstall is for chain admins only', () => {
+  test('Uninstall: a non-admin sees it disabled with the chain\'s reason; none while the answer is read', () => {
     expect(items(html(<GearMenu open name="kv" studio onToggle={noop} onChoose={noop} />))).not.toContain('Uninstall')
+    const h = html(<GearMenu open admin={false} denied="Only members of admins can add here." name="kv" studio onToggle={noop} onChoose={noop} />)
+    expect(h).toMatch(/<button[^>]*disabled=""[^>]*title="Only members of admins can add here."[^>]*>Uninstall<|<button[^>]*title="Only members of admins can add here."[^>]*disabled=""[^>]*>Uninstall</)
   })
 
   test('kept names don\'t offer Uninstall', () => {

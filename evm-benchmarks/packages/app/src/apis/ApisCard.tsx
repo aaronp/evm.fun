@@ -7,10 +7,11 @@ import { alert, h3 } from './ApiPage'
 
 /**
  * A contract's APIs (those serving it), each opening its page; for the chain admin, Add API with a name (`name` by
- * default) and routes (`routes` by default; blank: the contract's default mapping), validated as typed.
+ * default) and routes (`routes` by default; blank: the contract's default mapping), validated as typed. Not an admin
+ * (`canAdd` false): Add API disabled with why (`denied`).
  */
 export function ApisCard(p: {
-  apis?: ContractView[]; canAdd?: boolean; name: string; routes: string
+  apis?: ContractView[]; canAdd?: boolean; denied?: string; name: string; routes: string
   onOpen(alias: string): void; onAdd(a: { name: string; routes: string }): Promise<void>
 }) {
   const [form, setForm] = useState<{ name?: string; routes?: string }>()
@@ -34,6 +35,7 @@ export function ApisCard(p: {
             {p.apis.map((a) => <li key={a.name}><button type="button" onClick={() => p.onOpen(a.name)} className="hov" style={{ ...S.secondary(true), minHeight: 36, padding: '0 12px', fontSize: 13, fontFamily: FONT.mono }}>{a.name}</button></li>)}
           </ul>
         : <p style={{ margin: 0, fontSize: 14, color: C.muted }}>No APIs yet</p>)}
+      {p.canAdd === false && <div><button type="button" disabled title={p.denied ?? 'You don’t have Deploy permission.'} style={S.secondary(false)}>Add API</button></div>}
       {p.canAdd && (form
         ? <form onSubmit={(e) => { e.preventDefault(); if (ok) add() }} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <label style={S.label}>Name on this chain

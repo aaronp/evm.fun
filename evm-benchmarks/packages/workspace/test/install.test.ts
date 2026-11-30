@@ -88,7 +88,7 @@ describe('install on a local chain', () => {
     await expect(a.install(id, token())).rejects.toThrow('name taken')
     const b = await open(B.a.address)
     expect(await b.canInstall(id)).toBe(false)
-    await expect(b.install(id, token('other'))).rejects.toThrow('admin only')
+    await expect(b.install(id, token('other'))).rejects.toThrow(/^Only .+ can add here\.$/)
   })
 
   test('a creation that lands with a register that reverts', async () => {
@@ -143,7 +143,7 @@ describe('install on a cloud chain', () => {
     const wr = await open(W.a.address, new MemoryWorkspaceStorage())
     await wr.openShared(id)
     expect(await wr.canInstall(id)).toBe(false)
-    await expect(wr.install(id, token('mine'))).rejects.toThrow('admin only')
+    await expect(wr.install(id, token('mine'))).rejects.toThrow(/^Only .+ can add here\.$/)
   })
 
   test('a creation that lands with a register that reverts', async () => {

@@ -83,8 +83,9 @@ describe('the Contracts screen', () => {
   })
 
   test('signed out: the sign-in notice in place of the grid; Available still lists the kinds', () => {
-    const h = page({ installed: undefined, error: 'Sign in to read Root.', canInstall: false })
+    const h = page({ installed: undefined, error: 'Sign in to read Root.', canInstall: false, denied: 'Sign in to add' })
     expect(h).toContain('Sign in to read Root.')
+    expect(h).toContain('title="Sign in to add"')
     expect(h).toContain('+ Install')
     expect(h).not.toContain('Deploy permission')
   })

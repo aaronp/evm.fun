@@ -51,7 +51,7 @@ export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof f
  * `panel`: the gear's panel shown (none: its own view, else Read & write), chosen with `onPanel` (App keeps it in the URL); `sel`/`onSel`: its view's selected row (also in the URL).
  */
 export function AppView(p: {
-  ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; collection?: { title: string; onOpen(): void }; installed: ContractView[]; market: Market; canAdd?: boolean; body?: ReactNode; panel?: Panel; sel?: string
+  ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; collection?: { title: string; onOpen(): void }; installed: ContractView[]; market: Market; canAdd?: boolean; denied?: string; body?: ReactNode; panel?: Panel; sel?: string
   onBack(): void; onOpen(alias: string): void; onChanged(): void; rereadAccess?(): Promise<void>; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void; onPanel?(p?: Panel): void; onSel?(sel?: string, replace?: boolean): void
 }) {
   const { ws, chain, c } = p
@@ -120,7 +120,7 @@ export function AppView(p: {
           </span>
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600, overflowWrap: 'anywhere' }}>{c.name}</h2>
         </div>
-        <GearMenu open={menu} name={c.name} admin={p.canAdd === true} studio={!!got.studio} onToggle={() => setMenu((o) => !o)} onChoose={choose} />
+        <GearMenu open={menu} name={c.name} admin={p.canAdd} denied={p.denied} studio={!!got.studio} onToggle={() => setMenu((o) => !o)} onChoose={choose} />
       </div>
       {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, overflowWrap: 'anywhere' }}>{error}</p>}
       {!panel ? own : (
@@ -132,7 +132,7 @@ export function AppView(p: {
           {panel === 'Events' && <EventsPanel events={ev.list} error={ev.error} resolved={got.resolved} />}
           {panel === 'ABI' && <AbiPanel contract={c} market={p.market} resolved={got.resolved} />}
           {panel === 'Block explorer' && <ActivityPanel events={ev.list} error={ev.error} resolved={got.resolved} />}
-          {panel === 'APIs' && <ApisCard apis={apisFor(c.address, p.installed)} canAdd={p.canAdd} name={apiName(c.name, p.installed.map((x) => x.name))}
+          {panel === 'APIs' && <ApisCard apis={apisFor(c.address, p.installed)} canAdd={p.canAdd} denied={p.denied} name={apiName(c.name, p.installed.map((x) => x.name))}
             routes={got.routes ?? (abi ? mappingText(defaultMapping(abi)) : '')} onOpen={p.onOpen} onAdd={addApi} />}
         </div>
       )}

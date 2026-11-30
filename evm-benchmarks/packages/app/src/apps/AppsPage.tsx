@@ -67,7 +67,9 @@ export function AppsPage(p: {
   const label = (v: Shown) => (v === 'Installed' ? (apps ? `Installed ${apps.length}` : v) : v === 'Available' ? `Available ${offer.length}` : v)
   // undefined: still checking (no note yet); a read that stopped explains itself
   const can = p.canInstall === true
-  const note = p.canInstall === false && !p.error ? p.denied ?? `You don’t have Deploy permission on ${p.chain.name}.` : ''
+  const why = p.canInstall === false ? p.denied ?? `You don’t have Deploy permission on ${p.chain.name}.` : ''
+  // a read that stopped (signed out) explains itself above; the reason stays on hover
+  const note = p.error ? '' : why
   return (
     <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -108,7 +110,7 @@ export function AppsPage(p: {
           {p.market.error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, overflowWrap: 'anywhere' }}>{p.market.error}</p>}
           <div style={grid}>
             {offer.map((k) => (
-              <button key={`${k.source}:${k.id}`} type="button" disabled={!can} title={note || undefined} onClick={() => p.onInstall(k)} style={{ ...wire, cursor: can ? 'pointer' : 'default' }}>
+              <button key={`${k.source}:${k.id}`} type="button" disabled={!can} title={why || undefined} onClick={() => p.onInstall(k)} style={{ ...wire, cursor: can ? 'pointer' : 'default' }}>
                 {icon(k.type, true)}<b style={{ fontSize: 14, color: C.faint }}>{k.name}</b>
                 <small style={{ ...small, color: C.faint }}>{k.source === 'builtin' ? 'Built-in' : 'Marketplace'}</small>
                 <span style={{ fontSize: 12, fontWeight: 600, color: can ? '#3538CD' : C.faint }}>+ Install</span>

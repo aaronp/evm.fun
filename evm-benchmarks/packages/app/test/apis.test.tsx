@@ -133,7 +133,9 @@ describe('HTTP APIs', () => {
     expect(card()).toContain('>APIs<')
     expect(card()).toContain('No APIs yet')
     expect(card()).toContain('>Add API<')
-    expect(card({ canAdd: false })).not.toContain('>Add API<')
+    // not an admin: Add API disabled with why; still reading: none
+    expect(card({ canAdd: false, denied: 'Only members of admins can add here.' })).toMatch(/<button[^>]*title="Only members of admins can add here."[^>]*disabled=""[^>]*>Add API<|<button[^>]*disabled=""[^>]*title="Only members of admins can add here."[^>]*>Add API</)
+    expect(card({ canAdd: undefined })).not.toContain('>Add API<')
     expect(card({ apis: [api('kv-public')] })).toContain('>kv-public<')
     expect(card({ apis: [api('kv-public')] })).not.toContain('No APIs yet')
   })

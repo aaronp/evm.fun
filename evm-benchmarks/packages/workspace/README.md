@@ -19,7 +19,7 @@ Test: `bun test packages/workspace`. End to end against the local worker: `make 
 - Cloud deploy of a local chain sends the dump plus a fresh setup pair (the chain's real ChainAccess and Aliases), then copies the local Aliases' names into it, one `register` each. If that fails the chain is `deployed` with `error: names not copied: <reason>`; `retryDeploy(id)` then copies only the names still missing. The local pair stays in state, unused (risk R71).
 - `read(id, address, abi, fn, args)`, `write(id, address, abi, fn, args)` (simulated first, so a revert throws its reason before signing; one at a time per chain) and `events(id, address, abi, limit = 20)` (newest first). A cloud chain's events come from the worker's blocks, a local chain's from its dump.
 - Drafts: `drafts()` (newest first), `saveDraft({ id?, name, source, from? })`, `deleteDraft(id)`; kept in this browser's storage for every key, not in chain state.
-- Refusals (exact strings): `bad name`, `name taken`, `admin only` (all before signing), `deployed but not named: <reason>` (the contract is on the chain without a name), `names not copied: <reason>`, `bad marketplace index` (`@evmb/app`'s index parser).
+- Refusals (exact strings): `bad name`, `name taken`, `adminRefusal`'s copy (`Only members of <group> can add here.` or `Only <short key> can add here.`; an unfinished chain: `This chain wasn’t created; retry its deploy first.`) (all before signing), `deployed but not named: <reason>` (the contract is on the chain without a name), `names not copied: <reason>`, `bad marketplace index` (`@evmb/app`'s index parser).
 
 ## Contacts
 

@@ -18,7 +18,7 @@ type Compiled = { source: string; result: CompileResult }
  * `initialResult`: a compile result for the draft's source as given (tests render without a worker).
  */
 export function EditorPage(p: {
-  chain: ChainRecord; installed: ContractView[]; canInstall?: boolean; draft: Draft; initialResult?: CompileResult
+  chain: ChainRecord; installed: ContractView[]; canInstall?: boolean; denied?: string; draft: Draft; initialResult?: CompileResult
   compile?: (source: string, file: string) => Promise<CompileResult>
   onSave(d: { id: string; name: string; source: string; from?: string; routes?: string }): Promise<Draft>; onInstall(c: Install): Promise<void>; onBack(): void
 }) {
@@ -45,7 +45,7 @@ export function EditorPage(p: {
   const contract = contracts.find((c) => c.name === pick) ?? contracts.at(-1)
   const inputs: readonly AbiParameter[] = (contract?.abi.find((x) => x.type === 'constructor') as { inputs?: AbiParameter[] } | undefined)?.inputs ?? []
   const current = compiled?.source === source
-  const reason = p.canInstall === false ? `You don’t have Deploy permission on ${p.chain.name}.` : undefined
+  const reason = p.canInstall === false ? p.denied ?? `You don’t have Deploy permission on ${p.chain.name}.` : undefined
   const canDeploy = p.canInstall === true && !!contract && current && !busy
   const save = () => p.onSave({ id: p.draft.id, name: p.draft.name, source, ...(p.draft.from && { from: p.draft.from }), ...(routes !== undefined && { routes }) })
   const routesText = routes ?? (contract ? mappingText(defaultMapping(contract.abi as Abi)) : '')

@@ -10,7 +10,6 @@ import { keyGroupError } from './view'
 const NAME_COPY: Record<string, string> = {
   'bad name': 'Use 1–32 lowercase letters, digits or dashes.',
   'name taken': 'That name is taken on this chain.',
-  'admin only': "Only the chain's admin can create key groups.",
 }
 
 /**

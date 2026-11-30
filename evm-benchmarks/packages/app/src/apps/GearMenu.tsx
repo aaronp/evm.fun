@@ -7,8 +7,11 @@ export const PANELS = ['Permissions', 'Read & write', 'Events', 'ABI', 'Block ex
 export type Panel = (typeof PANELS)[number]
 export type GearItem = Panel | 'Open in Studio' | 'Uninstall'
 
-/** The panels, Open in Studio (disabled unless `studio`), then Uninstall (`admin` only, not for kept names); closes on choose, Escape or a click outside. */
-export function GearMenu(p: { open: boolean; name: string; studio: boolean; admin?: boolean; onToggle(): void; onChoose(i: GearItem): void }) {
+/**
+ * The panels, Open in Studio (disabled unless `studio`), then Uninstall (not for kept names; once `admin` is read, disabled
+ * with why, `denied`, when false); closes on choose, Escape or a click outside.
+ */
+export function GearMenu(p: { open: boolean; name: string; studio: boolean; admin?: boolean; denied?: string; onToggle(): void; onChoose(i: GearItem): void }) {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!p.open) return
@@ -17,8 +20,8 @@ export function GearMenu(p: { open: boolean; name: string; studio: boolean; admi
     document.addEventListener('mousedown', away); document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
   }, [p.open])
-  const item = (i: GearItem, enabled = true, color?: string) => (
-    <button key={i} type="button" role="menuitem" className="hov" disabled={!enabled} onClick={() => { p.onToggle(); p.onChoose(i) }}
+  const item = (i: GearItem, enabled = true, color?: string, why?: string) => (
+    <button key={i} type="button" role="menuitem" className="hov" disabled={!enabled} title={enabled ? undefined : why} onClick={() => { p.onToggle(); p.onChoose(i) }}
       style={{ ...S.menuItem, minHeight: 36, fontSize: 13, ...(color && { color }), ...(!enabled && { color: C.faint, cursor: 'default' }) }}>{i}</button>
   )
   return (
@@ -29,9 +32,9 @@ export function GearMenu(p: { open: boolean; name: string; studio: boolean; admi
         <div role="menu" aria-label="App" style={{ ...S.menu, top: 40, width: 210, zIndex: 2 }}>
           {PANELS.map((x) => item(x))}
           {item('Open in Studio', p.studio)}
-          {p.admin && !KEPT.includes(p.name) && <>
+          {p.admin !== undefined && !KEPT.includes(p.name) && <>
             <div role="separator" style={{ height: 1, background: C.divider, margin: '4px 0' }} />
-            {item('Uninstall', true, C.error)}
+            {item('Uninstall', p.admin, C.error, p.denied ?? 'You don’t have Deploy permission.')}
           </>}
         </div>
       )}
