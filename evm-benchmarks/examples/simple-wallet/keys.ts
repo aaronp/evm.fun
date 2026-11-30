@@ -21,4 +21,4 @@ const ask = (f: ImportForm) => () => new Promise<Hex | null>(res => {
 })
 
 export const simpleKeys = (vault: { generate(): Promise<Address>; importKey(k: Hex): Promise<Address> }, form: ImportForm): LocalKeys =>
-  ({ generate: () => vault.generate(), importKey: k => vault.importKey(k), importUi: ask(form) })
+  ({ generate: () => vault.generate(), import: async () => { const k = await ask(form)(); return k && vault.importKey(k) } })

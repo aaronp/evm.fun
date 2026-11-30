@@ -20,7 +20,10 @@ export function browserWallet(keys: KeyVault, confirm: LocalPolicy['confirm'] = 
   const w = localWallet(keys, {
     decide: async (_r, held) => ({ key: held.find((k) => same(k, me())) ?? held[0]!, mode: 'wallet', policy: 'auto' }),
     confirm,
-  }, undefined, { importUi, generate: generate && (async () => tell(await generate())), importKey: importKey && (async (k) => tell(await importKey(k))) })
+  }, undefined, {
+    generate: generate && (async () => tell(await generate())),
+    import: importKey && importUi && (async () => { const k = await importUi(); return k && tell(await importKey(k)) }),
+  })
   // built once: a grant remembered for another key mustn't outlast a switch of `me`, so a request listing `me` asks for it alone
   return { ...w, grant: (r) => { const m = r.keys.filter((k) => same(k, me())); return w.grant(m.length ? { ...r, keys: m } : r) } }
 }

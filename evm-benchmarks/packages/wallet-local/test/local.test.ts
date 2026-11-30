@@ -17,7 +17,7 @@ async function setup(mode: 'wallet' | 'session', policy: 'auto' | 'confirm' = 'a
     confirm: async () => confirm(),
   }
   let ui: 'ok' | 'cancel' = 'ok'
-  const keys = { generate: () => ks.generate(), importKey: (k: Hex) => ks.importKey(k), importUi: async () => ui === 'ok' ? generatePrivateKey() : null }
+  const keys = { generate: () => ks.generate(), import: async () => ui === 'ok' ? ks.importKey(generatePrivateKey()) : null }
   return { ks, held, wallet: localWallet(ks, p, store, keys), importUi: (a: 'ok' | 'cancel') => { ui = a }, answer: (n: 'approve' | 'deny') => { next = n }, decides: () => decides }
 }
 
@@ -93,7 +93,7 @@ test('local: importing a held key lists it once', async () => {
   const persistence = new MemoryKeyPersistence()
   const ks = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
   const k = generatePrivateKey()
-  const w = localWallet(ks, { decide: async () => 'deny', confirm: async () => false }, undefined, { importKey: x => ks.importKey(x), importUi: async () => k })
+  const w = localWallet(ks, { decide: async () => 'deny', confirm: async () => false }, undefined, { import: () => ks.importKey(k) })
   const a = await w.store!.import()
   const b = await w.store!.import()
   expect(b.address).toBe(a.address)
@@ -103,6 +103,24 @@ test('local: importing a held key lists it once', async () => {
 test('local: without keys there is neither generator nor store', async () => {
   const h = await setup('wallet')
   const w = localWallet(h.ks, { decide: async () => 'deny', confirm: async () => false })
+  expect(w.generator).toBeUndefined()
+  expect(w.store).toBeUndefined()
+})
+
+test('local: a generate or import screen that returns null is denied', async () => {
+  const h = await setup('wallet')
+  const w = localWallet(h.ks, { decide: async () => 'deny', confirm: async () => false }, undefined, { generate: async () => null, import: async () => null })
+  expect(await w.generator!.generate({ algorithm: 'secp256k1' }).catch(e => (e as WalletError).code)).toBe('denied')
+  expect(await w.store!.import().catch(e => (e as WalletError).code)).toBe('denied')
+  expect(await w.generator!.generate({ algorithm: 'ed25519' as never }).catch(e => (e as WalletError).code)).toBe('unavailable')
+})
+
+test('local: keys() carries the label the host gives', async () => {
+  const h = await setup('wallet')
+  const other = random()
+  const ks = { list: async () => [h.held, other], resolve: h.ks.resolve.bind(h.ks) }
+  const w = localWallet(ks, { decide: async () => 'deny', confirm: async () => false }, undefined, { label: async a => a === h.held ? 'Passkey' : undefined })
+  expect(await w.keys()).toEqual([{ address: h.held, label: 'Passkey' }, { address: other }])
   expect(w.generator).toBeUndefined()
   expect(w.store).toBeUndefined()
 })
