@@ -2048,10 +2048,10 @@ Pros:
 
 Cons:
 - Signing outside the app (cast, a script) is no longer offered
-- A pasted address has no wallet, so it shows as This browser, the default
+- A pasted address has no wallet: Key entries shows it as `—`, and key groups sign it through This browser, the default
 
 ## Decision
-remove-copy-paste-wallet. Claude's call: a key left under `manual` is not migrated; it lists as `manual` and Sign with offers it through the default wallet.
+remove-copy-paste-wallet. Claude's call: a key left under `manual` is not migrated; it lists as `manual`, and `Workspace.walletOf` maps any wallet id not registered to the default wallet, so Sign with offers it there and it signs when that wallet holds the key.
 
 ## Consequences
 - Supersedes the Copy and paste part of ADR-0029 and ADR-0030; the rest stands.

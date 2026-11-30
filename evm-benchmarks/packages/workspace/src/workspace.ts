@@ -619,8 +619,8 @@ export class Workspace {
     return (await this.identityOf(id)).v.keys
   }
 
-  /** The wallet id that holds `k`. */
-  walletOf(k: KeyView): string { return k.walletId || this.o.defaultWallet }
+  /** The wallet id that holds `k`: its recorded one if registered, else (none, or one removed from the app) the default. */
+  walletOf(k: KeyView): string { return this.o.wallets.get(k.walletId).ok ? k.walletId : this.o.defaultWallet }
 
   /** The registered wallets holding a key eligible for actions on `contract` on chain `id`: the default first, then as registered. */
   async signers(id: string, contract: Address): Promise<{ id: string; label: string }[]> {

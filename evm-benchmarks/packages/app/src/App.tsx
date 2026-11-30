@@ -184,8 +184,8 @@ export function App() {
   const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
   // a wallet's keys, for Add key: primed first, in the click that chose it
   const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
-  // a key's wallet as the Wallet columns show and count it: an unregistered key's is unknown (—)
-  const shownWallet = (k: KeyView) => (k.registered === false ? '—' : ws!.walletOf(k))
+  // a key's wallet as the Wallet columns show and count it: the recorded id (even one no longer registered), else the default; an unregistered key's is unknown (—)
+  const shownWallet = (k: KeyView) => (k.registered === false ? '—' : k.walletId || ws!.walletOf(k))
   // ...by its label, else its id
   const walletLabel = (k: KeyView) => { const id = shownWallet(k); return s.wallets.list().find((x) => x.id === id)?.label ?? id }
   // set up identity, add or remove a key, revoke a session (signed through the wallet chosen in Sign with, primed first

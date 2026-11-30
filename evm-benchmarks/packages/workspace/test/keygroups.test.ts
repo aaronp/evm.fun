@@ -101,3 +101,16 @@ test('remove a group', async () => {
   await ws.removeKeyGroup(id, 'team')
   expect((await ws.keyGroups(id)).map((g) => g.name)).toEqual(['me', 'admins'])
 })
+
+test('a key recorded with a wallet no longer registered (manual) is offered, and signs, through the default wallet', async () => {
+  const K = privateKeyToAccount(keccak256(toBytes('kg-manual')))
+  await keys.importKey(keccak256(toBytes('kg-manual'))) // held by This browser's vault
+  const g = await ws.createKeyGroup(id, 'legacy', { raw: K.address, name: 'pasted', wallet: 'manual' })
+  expect(g.keys.map((k) => [k.key, k.walletId])).toEqual([[K.address, 'manual']])
+  expect(ws.walletOf(g.keys[0]!)).toBe('this-browser')
+  expect(await ws.signers(id, g.address)).toEqual([{ id: 'this-browser', label: 'This browser' }])
+  const n = await sent()
+  await ws.addKey(id, X(7), 'x7', 'teamw', undefined, g.address)
+  expect(await sent()).toBe(n + 1)
+  expect((await group('legacy'))!.keys.map((k) => k.key)).toContain(X(7))
+})

@@ -1,5 +1,5 @@
 // The app's one context: the key store, the chosen `me`, the Workspace opened for it, the app's wallets by id, and the
-// passphrase and copy-and-paste wallet prompts.
+// passphrase prompts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Address, Hex } from 'viem'
 import { wasmUrl } from 'revm-wasm/wasm-url' // Vite emits and rewrites this asset URL
@@ -45,7 +45,6 @@ export type AppState = {
   setProtection(m: Mechanism): void
   /** This browser's Import screen, open: answer with the pasted key and its protection (rejects: stays open), or null when closed */
   importAsk?: { answer(a: { key: Hex; m: Mechanism } | null): Promise<void> }
-  /** what the copy-and-paste wallet is waiting on */
   notice?: Notice
   setNotice(n: Notice | undefined): void
   choose(a: Address): void
