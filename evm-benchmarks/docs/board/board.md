@@ -1404,6 +1404,7 @@ Check in a real browser the round ＋ on tables and the key detail drawer. Plan 
 - [ ] Clicking a member opens the drawer (address and public key with copy, wallet, algorithm, added, key groups as links); Remove from group closes it
 - [ ] Key entries rows open the same drawer with Edit and Remove; ＋ Register key
 - [ ] Escape closes an open dialog first, then the drawer; focus returns to the row
+- [ ] Open key A, click key B, Escape: focus returns to B; Escape on the passphrase prompt over a busy dialog closes the prompt
 - [ ] A link with &sel=<address> opens the drawer; Back closes it; a stale sel is dropped
 ```
 
