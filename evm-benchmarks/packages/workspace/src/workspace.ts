@@ -128,7 +128,7 @@ const isKeyGroup = (c: ContractView) => parseRecipe(c.recipe)?.id === 'key-group
 const named = (cs: ContractView[], name: string, recipe: string) => cs.find((c) => c.name === name && parseRecipe(c.recipe)?.id === recipe)?.address
 /** The chain's Key Entries (Aliases `keys`, recipe `key-entries`), if any. */
 const entriesOf = (cs: ContractView[]) => named(cs, 'keys', 'key-entries')
-/** Aliases removeKeyGroup won't unlist: `me` (identity) and the bootstrap's governing group. */
+/** Aliases uninstall (and removeKeyGroup) won't unlist: `me`, the bootstrap's governing group, and the chain's single contracts (policy, keys, profile, sessions). */
 const KEPT = ['me', 'admins', 'policy', 'keys', 'profile', 'sessions']
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 /** Built-in contract `k` to install as `name`, its recipe `builtin:<id>`. */
@@ -590,7 +590,7 @@ export class Workspace {
     return { name, address: c.address, keys: await this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, c.address, entries)) }
   }
 
-  /** Unlist key group `name` from chain `id`'s Aliases, as the chain admin (the contract stays); `me` and the bootstrap's are refused. */
+  /** Unlist key group `name` from chain `id`'s Aliases, as the chain admin (the contract stays); kept names (see KEPT) are refused. A key group only; else `uninstall`. */
   async removeKeyGroup(id: string, name: string): Promise<void> {
     return this.uninstall(id, name, isKeyGroup, 'no such key group')
   }

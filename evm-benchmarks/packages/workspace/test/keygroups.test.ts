@@ -97,6 +97,7 @@ test('a name or address that is not a key group is refused, nothing sent', async
 test('remove a group', async () => {
   await expect(ws.removeKeyGroup(id, 'me')).rejects.toThrow('me can\'t be removed')
   // the chain rule's group: unlisting it would leave Set up this chain unable to repair the bootstrap
+  await expect(ws.removeKeyGroup(id, 'profile')).rejects.toThrow('profile can\'t be removed')
   await expect(ws.removeKeyGroup(id, 'admins')).rejects.toThrow('admins can\'t be removed')
   await ws.removeKeyGroup(id, 'team')
   expect((await ws.keyGroups(id)).map((g) => g.name)).toEqual(['me', 'admins'])

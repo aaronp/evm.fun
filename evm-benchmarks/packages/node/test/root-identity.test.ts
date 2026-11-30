@@ -64,6 +64,8 @@ describe('ensureRootIdentity', () => {
     for (const [n, id] of [['me', 'key-group'], ['profile', 'profile'], ['sessions', 'sessions'], ['onboarding', 'onboarding']])
       expect(by(n).recipe).toMatch(new RegExp(`^builtin:${id};sha256=[0-9a-f]{64}$`))
     expect(lc(await s.call(ChainAccess.abi, 'sessions'))).toBe(lc(by('sessions').target))
+    // the recorded params are the args it was deployed with: [me, salt]
+    expect(JSON.parse((await s.call(Aliases.abi, 'get', [by('onboarding').name], s.aliases) as { params: string }).params)).toEqual([me, expect.stringMatching(/^0x[0-9a-f]{64}$/)])
     expect(lc(await s.call(Onboarding.abi, 'issuers', [], onboarding))).toBe(lc(me))
   })
 

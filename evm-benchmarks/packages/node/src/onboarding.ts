@@ -44,18 +44,19 @@ export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccou
   const salt = () => bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
   const meArgs = [rootKey.address, salt()]
   const sessionArgs = [profile, salt()]
+  const onbArgs = [me, salt()]
   const register = async (name: string, target: Address, id: string, c: Contract, args: unknown[], k: number) =>
     fn(aliases, Aliases.abi, 'register', [name, target, await builtin(id, c), JSON.stringify(args), zeroAddress], k)
   mined(await client.submit('root', [
     await deploy(KeyGroup, meArgs, 0),
     await deploy(Profile, [me], 1),
     await deploy(Session, sessionArgs, 2),
-    await deploy(Onboarding, [me, salt()], 3),
+    await deploy(Onboarding, onbArgs, 3),
     await register('me', me, 'key-group', KeyGroup, meArgs, 4),
     await register('profile', profile, 'profile', Profile, [me], 5),
     await register('sessions', sessions, 'sessions', Session, sessionArgs, 6),
     await fn(root.access as Address, ChainAccess.abi, 'setSessions', [sessions], 7),
-    await register('onboarding', onboarding, 'onboarding', Onboarding, [me, salt()], 8),
+    await register('onboarding', onboarding, 'onboarding', Onboarding, onbArgs, 8),
     await fn(root.access as Address, ChainAccess.abi, 'setAdmin', [me], 9),
   ]))
   // mined() throws on a reverted tx; this also catches an admin or alias that ended up elsewhere
