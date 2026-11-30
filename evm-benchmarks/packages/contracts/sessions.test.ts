@@ -47,7 +47,7 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>) {
   const reverts = (from: Account, to: Address, abi: Abi, functionName: string, args: unknown[], reason: string) =>
     expect(pub.simulateContract({account: from, address: to, abi, functionName, args} as any)).rejects.toThrow(reason)
   const read = (to: Address, abi: Abi, functionName: string, args: unknown[] = []) => pub.readContract({address: to, abi, functionName, args} as any) as Promise<any>
-  const kg = await deploy(KeyGroup, [A.address, 'secp256k1', 'laptop', 'https://sign.example', toHex(crypto.getRandomValues(new Uint8Array(32)))])
+  const kg = await deploy(KeyGroup, [A.address, toHex(crypto.getRandomValues(new Uint8Array(32)))])
   const profile = await deploy(Profile, [kg])
   const session = await deploy(Session, [profile, toHex(crypto.getRandomValues(new Uint8Array(32)))])
   return {deploy, send, reverts, read, kg, profile, session}
@@ -57,14 +57,14 @@ test('KeyGroup: members add and remove keys', () => setup(async ({send, reverts,
   const k = (from: Account, fn: string, args: unknown[]) => send(from, kg, KeyGroup.abi, fn, args)
   expect(await read(kg, KeyGroup.abi, 'isMember', [A.address])).toBe(true)
   expect(await read(kg, KeyGroup.abi, 'isMember', [B.address])).toBe(false)
-  await reverts(B, kg, KeyGroup.abi, 'add', [B.address, 'secp256k1', 'phone', ''], 'members only')
-  const r = await k(A, 'add', [B.address, 'secp256k1', 'phone', ''])
+  await reverts(B, kg, KeyGroup.abi, 'add', [B.address], 'members only')
+  const r = await k(A, 'add', [B.address])
   const [ev] = parseEventLogs({abi: KeyGroup.abi, logs: r.logs, eventName: 'KeyAdded'}) as any[]
-  expect(ev.args).toMatchObject({key: B.address, name: 'phone'})
+  expect(ev.args).toEqual({key: B.address})
   const keys = await read(kg, KeyGroup.abi, 'keys')
   expect(keys.map((x: any) => x.key)).toEqual([A.address, B.address])
-  expect(keys[0]).toMatchObject({algorithm: 'secp256k1', name: 'laptop', signingUrl: 'https://sign.example', addedAt: t})
-  await reverts(A, kg, KeyGroup.abi, 'add', [B.address, 'secp256k1', 'phone', ''], 'key exists')
+  expect(keys[0]).toEqual({key: A.address, addedAt: t})
+  await reverts(A, kg, KeyGroup.abi, 'add', [B.address], 'key exists')
   await k(A, 'remove', [B.address])
   expect(await read(kg, KeyGroup.abi, 'isMember', [B.address])).toBe(false)
   await reverts(A, kg, KeyGroup.abi, 'remove', [A.address], 'last key')
@@ -129,6 +129,6 @@ test('KeyGroup: allows is isMember; members lists the key addresses', () => setu
   expect(await read(kg, KeyGroup.abi, 'allows', [A.address, '0x' + '00'.repeat(16), zero])).toBe(true)
   expect(await read(kg, KeyGroup.abi, 'allows', [B.address, '0x' + '00'.repeat(16), zero])).toBe(false)
   expect(await read(kg, KeyGroup.abi, 'members')).toEqual([A.address])
-  await send(A, kg, KeyGroup.abi, 'add', [B.address, 'secp256k1', 'phone', ''])
+  await send(A, kg, KeyGroup.abi, 'add', [B.address])
   expect(await read(kg, KeyGroup.abi, 'members')).toEqual([A.address, B.address])
 }), 60_000)

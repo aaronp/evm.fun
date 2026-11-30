@@ -49,11 +49,11 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>) {
     const message = {data: encodeFunctionData({abi, functionName, args} as any), nonce: salt() as Hex, deadline}
     return [message, await signer.signTypedData({domain, types, primaryType: 'Action', message})] as const
   }
-  const kg = await deploy(KeyGroup, [A.address, 'secp256k1', 'laptop', '', salt()])
+  const kg = await deploy(KeyGroup, [A.address, salt()])
   return {deploy, send, reverts, read, sign, kg}
 }
 
-const addArgs = (k: Address) => [k, 'secp256k1', 'phone', '']
+const addArgs = (k: Address) => [k]
 
 test('KeyGroup: a member\'s signed add, submitted by anyone, takes effect as the signer', () => setup(async ({send, read, sign, kg}) => {
   const action = await sign(A, kg, KeyGroup.abi, 'add', addArgs(B.address))
@@ -75,7 +75,7 @@ test('KeyGroup: act refuses non-members, expired, reused, bad and wrong-domain s
   await act([m, `0x${'ab'.repeat(65)}`], 'bad signature')
   await act([m, '0x1234'], 'bad signature')
   // same args, another salt: the signature is for kg2's domain, so on kg it recovers to some non-member
-  const kg2 = await deploy(KeyGroup, [A.address, 'secp256k1', 'laptop', '', salt()])
+  const kg2 = await deploy(KeyGroup, [A.address, salt()])
   const other = await sign(A, kg2, KeyGroup.abi, 'add', addArgs(C.address))
   await act(other, /members only|bad signature/)
   expect(await read(kg, KeyGroup.abi, 'isMember', [C.address])).toBe(false)
@@ -93,7 +93,7 @@ test('KeyGroup: a signed remove of the last key reverts "last key"; direct calls
 
 test('KeyGroup and Session expose their EIP-712 domain with the constructor salt', () => setup(async ({deploy, read}) => {
   const s = salt()
-  const kg = await deploy(KeyGroup, [A.address, 'secp256k1', 'laptop', '', s])
+  const kg = await deploy(KeyGroup, [A.address, s])
   const session = await deploy(Session, [await deploy(Profile, [kg]), s])
   for (const at of [kg, session])
     expect(await read(at, KeyGroup.abi, 'eip712Domain')).toEqual(['0x1f', 'mychain', '1', 31337n, at, s, []])

@@ -15,6 +15,8 @@ import HttpApiJson from './artifacts/HttpApi.json'
 import KeyGroupJson from './artifacts/KeyGroup.json'
 import ProfileJson from './artifacts/Profile.json'
 import SessionJson from './artifacts/Session.json'
+import PolicyJson from './artifacts/Policy.json'
+import KeyEntriesJson from './artifacts/KeyEntries.json'
 
 export type Contract = {abi: Abi; bytecode: Hex}
 export const MintableToken = MintableTokenJson as Contract
@@ -33,3 +35,5 @@ export const HttpApi = HttpApiJson as Contract
 export const KeyGroup = KeyGroupJson as Contract
 export const Profile = ProfileJson as Contract
 export const Session = SessionJson as Contract
+export const Policy = PolicyJson as Contract
+export const KeyEntries = KeyEntriesJson as Contract
