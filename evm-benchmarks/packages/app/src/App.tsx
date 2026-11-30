@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
 import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type KeyGroupView, type KeyView, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
 import { isApi } from './apis/view'
@@ -256,11 +256,21 @@ export function App() {
   const shown = pane && pane.id === chain?.id ? pane : undefined
   // the open app and, in a collection, the open instance (a missing app or item: the level above)
   const detail = shown?.kind === 'detail' ? shown : undefined
-  const openApp = detail && listed?.list ? groupApps(listed.list, market).find((e) => e.app === detail.app) : undefined
+  // market.entries (not the market object, new each render) keys the memo
+  const apps = useMemo(() => listed?.list && groupApps(listed.list, market), [listed?.list, market.url, market.entries])
+  const openApp = detail ? apps?.find((e) => e.app === detail.app) : undefined
   const openContract = !openApp ? undefined : 'single' in openApp ? openApp.single : openApp.collection.find((c) => c.name === detail?.item)
   // open `alias` on chain `id`: a single as its app, else in its collection
   const setOpened = (id: string, alias: string) => setPane({ id, kind: 'detail', ...place(listed?.list ?? [], alias, market) })
-  const onSection = (x: Section) => { setSection(x); setPane(undefined) }
+  // the walkthrough's Onboarding step: root's Onboarding, opened by its alias once root's list is read
+  const [toOnboarding, setToOnboarding] = useState(false)
+  const onSection = (x: Section) => { setSection(x); setPane(undefined); setToOnboarding(false) }
+  useEffect(() => {
+    if (!toOnboarding || chain?.id !== 'root' || !listed?.list) return
+    setToOnboarding(false)
+    const c = listed.list.find((x) => kindOf(x, market)?.id === 'onboarding')
+    if (c) setPane({ id: 'root', kind: 'detail', ...place(listed.list, c.name, market) })
+  }, [toOnboarding, chain?.id, listed?.list])
   // this browser's drafts, read each time Create your own opens
   const [drafts, setDrafts] = useState<Draft[]>([])
   useEffect(() => { if (ws && shown?.kind === 'create') ws.drafts().then(setDrafts, () => setDrafts([])) }, [ws, shown?.kind])
@@ -335,17 +345,13 @@ export function App() {
   const manageKeys = () => openWallet(THIS_BROWSER)
   // a walkthrough step's page: You (with root's keys), root, root's Key groups card, root's Onboarding, This browser's wallet, or the chain list
   const go = (g: Go) => {
-    setPane(undefined)
+    setPane(undefined); setToOnboarding(false)
     if (g === 'you') { setSection('contacts'); setContactSel(undefined); setSelected('root') }
     else if (g === 'root') pick('root')
     // ponytail: scrolls only if the card has rendered by the next frame (root's identity may still be loading)
     else if (g === 'key-groups') { pick('root'); requestAnimationFrame(() => document.querySelector('section[aria-label="Key groups"]')?.scrollIntoView({ block: 'start' })) }
     else if (g === 'wallets') manageKeys()
-    // root's Onboarding: its first instance when root's list is read, else the Onboarding collection
-    else if (g === 'onboarding') {
-      const first = contracts?.id === 'root' ? contracts.list?.find((c) => kindOf(c, market)?.id === 'onboarding')?.name : undefined
-      setSection('contracts'); setSelected('root'); setPane({ id: 'root', kind: 'detail', app: 'onboarding', item: first })
-    }
+    else if (g === 'onboarding') { setSection('contracts'); setSelected('root'); setToOnboarding(true) }
     else { setSection('chains'); setSelected(undefined) }
   }
 

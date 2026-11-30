@@ -57,7 +57,7 @@ const PLUS = 'M12 5v14M5 12h14'
 export function AppsPage(p: {
   chain?: ChainRecord; installed?: ContractView[]; error?: string; market: Market; canInstall?: boolean
   summaries?: Record<string, string>
-  onOpen(alias: string): void; onInstall(kind: Kind): void; onCreate(): void; onMarket(): void
+  onOpen(app: string): void; onInstall(kind: Kind): void; onCreate(): void; onMarket(): void
 }) {
   const [shown, setShown] = useState(savedView)
   if (!p.chain) return <Empty title="No chain selected" text="Choose a chain to see its contracts." />

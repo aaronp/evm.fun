@@ -9,7 +9,9 @@ const view = (name: string, recipe: string): ContractView => ({ name, address: '
 const builtin = (name: string, id: string) => view(name, `builtin:${id};sha256=${SHA}`)
 const kv: MarketEntry = { id: 'kv', name: 'Key-value store', type: 'Storage', version: 'v0.1', roles: [], desc: '', source: 'KeyValueStore.sol' }
 const things: MarketEntry = { ...kv, id: 'things', name: 'Things' }
-const market = { url: URL_, entries: [kv, things] }
+const tokenish: MarketEntry = { ...kv, id: 'token', name: 'Coin' }
+const keysish: MarketEntry = { ...kv, id: 'keys', name: 'Lock' }
+const market = { url: URL_, entries: [kv, things, tokenish, keysish] }
 const fromMarket = (name: string, id: string) => view(name, `market:${URL_}#${id}@v0.1;contract=C;sha256=${SHA}`)
 // Review Focus 1: two key groups, a token, an unknown contract, plus singles
 const chain = [builtin('keys', 'key-entries'), builtin('admins', 'key-group'), builtin('policy', 'policy'), builtin('tok', 'token'), view('bench', ''), builtin('ops', 'key-group')]
@@ -25,8 +27,18 @@ describe('groupApps', () => {
   })
   test('APIs; a market kind: <name>s unless it ends in s, counted in contracts; unresolved market → Other', () => {
     const list = [builtin('a', 'http-api'), fromMarket('s1', 'kv'), fromMarket('s2', 'kv'), fromMarket('t', 'things')]
-    expect(groupApps(list, market).map(card)).toEqual([['http-api', 'APIs', '1 API'], ['kv', 'Key-value stores', '2 contracts'], ['things', 'Things', '1 contract']])
+    expect(groupApps(list, market).map(card)).toEqual([['http-api', 'APIs', '1 API'], ['market:kv', 'Key-value stores', '2 contracts'], ['market:things', 'Things', '1 contract']])
     expect(groupApps(list).map(card)).toEqual([['http-api', 'APIs', '1 API'], ['other', 'Other contracts', '3 contracts']])
+  })
+  test('market ids are namespaced: an entry with id token or keys never merges with a built-in or a single', () => {
+    const list = [builtin('tok', 'token'), fromMarket('c', 'token'), builtin('keys', 'key-entries'), fromMarket('l', 'keys')]
+    expect(groupApps(list, market).map(card)).toEqual([['token', 'Tokens', '1 token'], ['market:token', 'Coins', '1 contract'], ['keys'], ['market:keys', 'Locks', '1 contract']])
+    expect(place(list, 'c', market)).toEqual({ app: 'market:token', item: 'c' })
+  })
+  test('Onboarding (root-only, one per root) opens directly, like a single', () => {
+    const list = [builtin('issuer', 'onboarding'), builtin('tok', 'token')]
+    expect(groupApps(list).map(card)).toEqual([['issuer'], ['token', 'Tokens', '1 token']])
+    expect(place(list, 'issuer')).toEqual({ app: 'issuer' })
   })
   test('the last instance gone: no collection', () => {
     expect(groupApps(chain.filter((c) => c.name !== 'tok')).map((e) => e.app)).not.toContain('token')

@@ -85,7 +85,7 @@ const BUILTINS: Kind[] = [
     desc: 'A fungible token the owner can mint.', note: 'Owner starts as you; hand it over with transferOwnership.',
     params: () => [{ name: 'name_', label: 'Name', value: '', required: true }, { name: 'symbol_', label: 'Symbol', value: '', required: true }],
     install: deploy(MintableToken, 'token', ['name_', 'symbol_']) },
-  { id: 'onboarding', name: 'Onboarding', type: 'Access', source: 'builtin', contract: Onboarding, roles: ['Issuer'], desc: ONBOARDING_DESC, plural: 'Onboarding',
+  { id: 'onboarding', name: 'Onboarding', type: 'Access', source: 'builtin', contract: Onboarding, roles: ['Issuer'], desc: ONBOARDING_DESC,
     can: (chain) => (chain.id === 'root' ? undefined : 'Onboarding can only be installed on Root.'),
     params: (x) => [{ name: 'issuers_', label: 'Issuers', value: named(x.installed, 'me') }, { name: 'salt', label: 'Salt', value: salt() }],
     install: deploy(Onboarding, 'onboarding', ['issuers_', 'salt']) },
