@@ -4,12 +4,13 @@ import type { LocalAccount } from 'viem/accounts'
 export type UnlockRef =
   | { readonly mechanism: 'passkey-prf'; readonly credentialId: string }
   | { readonly mechanism: 'passphrase'; readonly passphraseId: string }
-  | { readonly mechanism: 'unused' }
+  | { readonly mechanism: 'none' }
+export type Mechanism = UnlockRef['mechanism']
 export type Unlocked = { readonly ref: UnlockRef; readonly secret: Uint8Array; readonly salt?: Uint8Array }
 export type UnlockOptions = { readonly salt?: Uint8Array; readonly purpose?: string }
 export type UnlockProvider = {
   readonly ref: UnlockRef
-  readonly mechanism?: UnlockRef['mechanism']
+  readonly mechanism?: Mechanism
   withUnlocked<A>(fn: (g: Unlocked) => Promise<A>): Promise<A>
   withUnlocked<A>(o: UnlockOptions, fn: (g: Unlocked) => Promise<A>): Promise<A>
 }

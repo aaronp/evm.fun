@@ -1,6 +1,9 @@
 import { bytesToHex } from 'viem'
 import { pbkdf2, randomBytes } from './crypto'
-import type { Unlocked, KeyPersistence, UnlockProvider, UnlockRef, UnlockOptions } from './types'
+import type { Unlocked, KeyPersistence, StoredKey, UnlockProvider, UnlockRef, UnlockOptions } from './types'
+
+/** No passphrase-protected key held yet: the next passphrase is chosen, not checked. */
+export const firstPassphrase = (stored: StoredKey[]) => !stored.some((e) => e.ref.mechanism === 'passphrase')
 
 /** ask(purpose) returns the passphrase or null (cancelled → throws Error "cancelled"). Stores its PBKDF2 salt under meta "passphrase-salt". */
 export function passphraseProvider(o: {

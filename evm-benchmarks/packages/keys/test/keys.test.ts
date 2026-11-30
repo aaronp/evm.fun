@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { hexToBytes, recoverMessageAddress, type Hex } from 'viem'
-import { BrowserKeyVault, KeyNotFound, MemoryKeyPersistence, WrongPassphrase, passphraseProvider, type StoredKey } from '../src'
+import { BrowserKeyVault, KeyNotFound, MemoryKeyPersistence, WrongPassphrase, firstPassphrase, noneProvider, passphraseProvider, type StoredKey } from '../src'
 
 function setup(answers: (string | null)[] | string = 'hunter2', persistence = new MemoryKeyPersistence()) {
   const asked: string[] = []
@@ -143,5 +143,82 @@ describe('BrowserKeyVault', () => {
     const first = await p.ensureMeta('wallet-salt', () => new Uint8Array([1]))
     expect(await p.ensureMeta('wallet-salt', () => new Uint8Array([2]))).toEqual(first)
     expect(await p.getMeta('wallet-salt')).toEqual(new Uint8Array([1]))
+  })
+})
+
+describe('mechanisms', () => {
+  function vault(answers: (string | null)[] | string = 'pw') {
+    const persistence = new MemoryKeyPersistence()
+    const asked: string[] = []
+    const ask = async (p: string) => {
+      asked.push(p)
+      return typeof answers === 'string' ? answers : (answers.shift() ?? null)
+    }
+    const store = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask }), providers: [noneProvider({ persistence })] })
+    return { store, persistence, asked }
+  }
+
+  test('none: generate and sign without asking', async () => {
+    const persistence = new MemoryKeyPersistence()
+    const provider = passphraseProvider({ persistence, ask: async () => { throw new Error('asked') } })
+    const store = new BrowserKeyVault({ persistence, provider, providers: [noneProvider({ persistence })] })
+    const a = await store.generate('none')
+    store.lock()
+    const sig = await sign(store, a)
+    expect(await recoverMessageAddress({ message: 'hi', signature: sig })).toBe(a)
+    expect(await store.mechanismOf(a)).toBe('none')
+    expect((await persistence.getMeta('none-secret'))!.length).toBe(32)
+  })
+
+  test('each key opens with its own mechanism', async () => {
+    const { store, asked } = vault()
+    const n = await store.generate('none')
+    const p = await store.generate()
+    expect(await store.mechanismOf(p)).toBe('passphrase')
+    store.lock()
+    asked.length = 0
+    await sign(store, n)
+    expect(asked.length).toBe(0)
+    await sign(store, p)
+    expect(asked.length).toBe(1)
+  })
+
+  test('held-key check is per mechanism', async () => {
+    const { store, persistence } = vault(['first', 'other'])
+    await store.generate('none')
+    await store.generate('passphrase')
+    const before = await persistence.list()
+    expect(await store.generate('passphrase').catch((e) => e)).toBeInstanceOf(WrongPassphrase)
+    expect(await persistence.list()).toEqual(before)
+  })
+
+  test('firstPassphrase: no passphrase key held yet', async () => {
+    const { store, persistence } = vault()
+    expect(firstPassphrase([])).toBe(true)
+    await store.generate('none')
+    expect(firstPassphrase(await persistence.list())).toBe(true)
+    await store.generate('passphrase')
+    expect(firstPassphrase(await persistence.list())).toBe(false)
+  })
+
+  test('unknown mechanism → a readable error naming it', async () => {
+    const { store, persistence } = vault()
+    const a = await store.generate('none')
+    const [e] = await persistence.list()
+    await persistence.store({ ...e!, ref: { mechanism: 'passkey-prf', credentialId: 'x' } })
+    store.lock()
+    await expect(sign(store, a)).rejects.toThrow('passkey-prf')
+    await expect(store.generate('passkey-prf')).rejects.toThrow('passkey-prf')
+  })
+
+  test('importKey(k, "none") of a held key returns it with no prompt', async () => {
+    const { store, asked } = vault()
+    const pk = generatePrivateKey()
+    const a = await store.importKey(pk, 'none')
+    expect(await store.importKey(pk, 'none')).toBe(a)
+    expect(await store.importKey(pk)).toBe(a)
+    expect(asked).toEqual([])
+    expect(await store.mechanismOf(a)).toBe('none')
+    expect(await store.mechanismOf(privateKeyToAccount(generatePrivateKey()).address)).toBeUndefined()
   })
 })

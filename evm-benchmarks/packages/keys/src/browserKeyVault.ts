@@ -1,22 +1,25 @@
 import { bytesToHex, getAddress, hexToBytes, type Address, type Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount, type LocalAccount } from 'viem/accounts'
 import { aesKey, decrypt, encrypt, randomBytes } from './crypto'
-import { KeyNotFound, WrongPassphrase, type Unlocked, type KeyGenerator, type KeyPersistence, type KeyScope, type KeyVault, type StoredKey, type UnlockProvider } from './types'
+import { KeyNotFound, WrongPassphrase, type Unlocked, type KeyGenerator, type KeyPersistence, type KeyScope, type KeyVault, type Mechanism, type StoredKey, type UnlockProvider } from './types'
 
-/** Keys encrypted at rest (AES-256-GCM, key from the provider's grant); decrypted signers kept until lock() or idle. */
+/** Keys encrypted at rest (AES-256-GCM, key from the grant of the key's own mechanism); decrypted signers kept until lock() or idle. */
 export class BrowserKeyVault implements KeyVault, KeyGenerator {
   readonly id = 'browser'
   private readonly persistence: KeyPersistence
-  private readonly provider: UnlockProvider
+  private readonly providers = new Map<Mechanism, UnlockProvider>()
+  private readonly mechanism: Mechanism
   private readonly idleLockMs: number
   private signers = new Map<string, Promise<LocalAccount>>()
   private salt: Promise<Uint8Array> | undefined
   private timer: ReturnType<typeof setTimeout> | undefined
   private epoch = 0 // bumped by lock(); an unlock that started before a lock() doesn't cache its signer
 
-  constructor(o: { persistence: KeyPersistence; provider: UnlockProvider; idleLockMs?: number }) {
+  /** `provider` is the default for generate()/importKey() without a mechanism. */
+  constructor(o: { persistence: KeyPersistence; provider: UnlockProvider; providers?: UnlockProvider[]; idleLockMs?: number }) {
     this.persistence = o.persistence
-    this.provider = o.provider
+    for (const p of [...(o.providers ?? []), o.provider]) this.providers.set(p.mechanism ?? p.ref.mechanism, p)
+    this.mechanism = o.provider.mechanism ?? o.provider.ref.mechanism
     this.idleLockMs = o.idleLockMs ?? 15 * 60_000
   }
 
@@ -29,12 +32,14 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
     return { withSigner: async (fn) => fn(await this.signer(a, purpose)) }
   }
 
-  generate() { return this.add(generatePrivateKey(), 'generate') }
+  async mechanismOf(a: Address): Promise<Mechanism | undefined> { return (await this.find(a))?.ref.mechanism }
 
-  /** Idempotent for a held address (no prompt). */
-  async importKey(privateKey: Hex): Promise<Address> {
+  generate(mechanism = this.mechanism) { return this.add(generatePrivateKey(), 'generate', mechanism) }
+
+  /** Idempotent for a held address (no prompt, whatever its mechanism). */
+  async importKey(privateKey: Hex, mechanism = this.mechanism): Promise<Address> {
     const { address } = privateKeyToAccount(privateKey)
-    return (await this.find(address)) ? address : this.add(privateKey, 'import')
+    return (await this.find(address)) ? address : this.add(privateKey, 'import', mechanism)
   }
 
   /** Forget decrypted signers. */
@@ -54,9 +59,11 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
     return (this.salt ??= this.persistence.ensureMeta('wallet-salt', () => randomBytes(32)).catch((e) => { this.salt = undefined; throw e }))
   }
 
-  private async withKey<A>(purpose: string, fn: (key: CryptoKey, g: Unlocked) => Promise<A>): Promise<A> {
+  private async withKey<A>(purpose: string, mechanism: Mechanism, fn: (key: CryptoKey, g: Unlocked) => Promise<A>): Promise<A> {
+    const provider = this.providers.get(mechanism)
+    if (!provider) throw new Error(`No unlock for "${mechanism}" keys in this browser.`)
     const salt = await this.walletSalt()
-    return this.provider.withUnlocked({ salt, purpose }, async (g) => fn(await aesKey(g.secret, salt), g))
+    return provider.withUnlocked({ salt, purpose }, async (g) => fn(await aesKey(g.secret, salt), g))
   }
 
   private async open(key: CryptoKey, e: StoredKey): Promise<LocalAccount> {
@@ -76,7 +83,7 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
       p = (async () => {
         const e = await this.find(a)
         if (!e) throw new KeyNotFound(a)
-        return this.withKey(purpose, (key) => this.open(key, e))
+        return this.withKey(purpose, e.ref.mechanism, (key) => this.open(key, e))
       })()
       this.signers.set(k, p)
       p.catch(() => { if (this.signers.get(k) === p) this.signers.delete(k) })
@@ -84,12 +91,12 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
     return p.then((s) => (this.touch(), s))
   }
 
-  private async add(privateKey: Hex, purpose: string): Promise<Address> {
+  private async add(privateKey: Hex, purpose: string, mechanism: Mechanism): Promise<Address> {
     const account = privateKeyToAccount(privateKey)
     const epoch = this.epoch
-    const held = await this.persistence.list()
-    await this.withKey(purpose, async (key, g) => {
-      // With keys held, the passphrase must open one of them; the first-ever passphrase is accepted as is.
+    const held = (await this.persistence.list()).filter((e) => e.ref.mechanism === mechanism)
+    await this.withKey(purpose, mechanism, async (key, g) => {
+      // With keys of this mechanism held, the secret must open one of them; the first one is accepted as is.
       if (held[0]) await this.open(key, held[0])
       const plain = hexToBytes(privateKey)
       const { iv, ciphertext } = await encrypt(key, plain).finally(() => plain.fill(0))
