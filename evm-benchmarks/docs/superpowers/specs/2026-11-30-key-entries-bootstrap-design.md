@@ -36,7 +36,7 @@ WALLET       holds KEYs; a key's walletId is recorded in Key Entries
   Policy's default and Key Entries' writers). `me` stops being an Aliases name and becomes the **identity property on
   the Profile** (Profile already stores `me`; plan 40 renames it to the identity it points at and drops the `me`
   alias). Plan 38 adds `admins` and leaves today's `me`-alias code (identity lookup, Add key defaults, roles) alone;
-  on a new chain both start with the same key.
+  where a chain also has `me` (cloud identity set-up), both start with the same key.
 
 ## Goals (plan 38)
 
