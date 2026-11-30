@@ -61,7 +61,7 @@ describe('ensureRootIdentity', () => {
     expect(lc(health.admin)).toBe(lc(me))
     expect(health.onboarding).toBe(onboarding)
     expect(out).toEqual({ admin: me, onboarding })
-    for (const [n, id] of [['me', 'key-group'], ['profile', 'profile'], ['sessions', 'sessions']])
+    for (const [n, id] of [['me', 'key-group'], ['profile', 'profile'], ['sessions', 'sessions'], ['onboarding', 'onboarding']])
       expect(by(n).recipe).toMatch(new RegExp(`^builtin:${id};sha256=[0-9a-f]{64}$`))
     expect(lc(await s.call(ChainAccess.abi, 'sessions'))).toBe(lc(by('sessions').target))
     expect(lc(await s.call(Onboarding.abi, 'issuers', [], onboarding))).toBe(lc(me))

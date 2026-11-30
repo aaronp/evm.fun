@@ -101,6 +101,29 @@ describe('install on a local chain', () => {
   })
 })
 
+describe('uninstall', () => {
+  const names = async (a: Workspace, id: string) => (await a.contracts(id)).map((c) => c.name)
+  test('local: removes only the entry; kept and unknown names are refused', async () => {
+    const a = await open(A.a.address)
+    const { id } = await a.createChain('un-local', '')
+    await a.install(id, token())
+    keys.lock()
+    prompts = 0
+    await expect(a.uninstall(id, 'keys')).rejects.toThrow("keys can't be removed")
+    expect(prompts).toBe(0)
+    await expect(a.uninstall(id, 'nope')).rejects.toThrow('no such contract')
+    await a.uninstall(id, 'token')
+    expect(await names(a, id)).toEqual(BUNDLE)
+  })
+  test('cloud: removes the entry', async () => {
+    const a = await open(A.a.address)
+    const id = (await a.deploy((await a.createChain('un-cloud', '')).id, { code: await w.issue() })).id
+    await a.install(id, token())
+    await a.uninstall(id, 'token')
+    expect(await names(a, id)).toEqual(BUNDLE)
+  })
+})
+
 describe('install on a cloud chain', () => {
   let id: string
   beforeAll(async () => {

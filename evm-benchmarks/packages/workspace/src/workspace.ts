@@ -129,7 +129,7 @@ const named = (cs: ContractView[], name: string, recipe: string) => cs.find((c) 
 /** The chain's Key Entries (Aliases `keys`, recipe `key-entries`), if any. */
 const entriesOf = (cs: ContractView[]) => named(cs, 'keys', 'key-entries')
 /** Aliases removeKeyGroup won't unlist: `me` (identity) and the bootstrap's governing group. */
-const KEPT = ['me', 'admins', 'policy', 'keys']
+const KEPT = ['me', 'admins', 'policy', 'keys', 'profile', 'sessions']
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 /** Built-in contract `k` to install as `name`, its recipe `builtin:<id>`. */
 const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string, args: unknown[]): Promise<Install> =>
@@ -592,10 +592,16 @@ export class Workspace {
 
   /** Unlist key group `name` from chain `id`'s Aliases, as the chain admin (the contract stays); `me` and the bootstrap's are refused. */
   async removeKeyGroup(id: string, name: string): Promise<void> {
+    return this.uninstall(id, name, isKeyGroup, 'no such key group')
+  }
+
+  /** Unlist `name` from chain `id`'s Aliases, as the chain admin (the contract stays). Kept names are refused before any unlock. */
+  async uninstall(id: string, name: string, only: (c: ContractView) => boolean = () => true, missing = 'no such contract'): Promise<void> {
     if (KEPT.includes(name)) throw new Error(`${name} can't be removed`)
     await this.unlock(`Remove ${name}`, id)
-    if (!(await this.contracts(id)).some((c) => c.name === name && isKeyGroup(c))) throw new Error('no such key group')
-    const { aliases } = await cloud(this.client(`Read ${id}`).info(id))
+    if (!(await this.contracts(id)).some((c) => c.name === name && only(c))) throw new Error(missing)
+    const r = await this.record(id)
+    const { aliases } = r?.status === 'local' ? { aliases: r.aliases! } : await cloud(this.client(`Read ${id}`).info(id))
     await this.calls(id, `Remove ${name}`, [{ to: aliases, abi: Aliases.abi as Abi, fn: 'remove', args: [name] }])
   }
 

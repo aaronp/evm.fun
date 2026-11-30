@@ -55,7 +55,7 @@ export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccou
     await register('profile', profile, 'profile', Profile, [me], 5),
     await register('sessions', sessions, 'sessions', Session, sessionArgs, 6),
     await fn(root.access as Address, ChainAccess.abi, 'setSessions', [sessions], 7),
-    await fn(aliases, Aliases.abi, 'register', ['onboarding', onboarding, '', '', zeroAddress], 8),
+    await register('onboarding', onboarding, 'onboarding', Onboarding, [me, salt()], 8),
     await fn(root.access as Address, ChainAccess.abi, 'setAdmin', [me], 9),
   ]))
   // mined() throws on a reverted tx; this also catches an admin or alias that ended up elsewhere
