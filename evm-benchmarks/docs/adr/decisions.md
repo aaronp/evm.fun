@@ -1945,7 +1945,7 @@ If metadata lives in one `KeyEntries` contract guarded by the policy, and a key 
 
 ## Solution: Key Entries guarded by the policy
 - `KeyEntries` (`Guarded`): `register(key, publicKey, algorithm, name, walletId)`, `update`, `remove`; views `entry`, `entries`, `has`. `KeyGroup` keeps `Key { key, addedAt }` and `constructor(key, salt)`. `Policy` and `Guarded` follow plan 35's design; `setRule(..., 0)` clears a rule, and a key set that reverts or has no code counts as "no".
-- Bootstrap by deploy order: `admins` KeyGroup (my key), `policy` (bootstrap: me), `keys` (guarded by the policy), rule `chain WRITE -> admins` (ends the bootstrap), my key's entry. A key with no entry shows as unregistered. `setChain` is resumable; `createChain` runs it, so creating is all or nothing. Existing cloud chains show Set up this chain.
+- Bootstrap by deploy order: `admins` KeyGroup (my key), `policy` (bootstrap: me), `keys` (guarded by the policy), rule `chain WRITE -> admins` (ends the bootstrap), my key's entry. A key with no entry shows as unregistered. `setupChain` is resumable; `createChain` runs it, so creating is all or nothing. Existing cloud chains show Set up this chain.
 - `admins` governs (the Policy's default and Key Entries' writers). `me` stops being an Aliases name and becomes Profile's identity in plan 40; plan 38 leaves the `me`-alias code alone.
 - Local chains can act: calls are applied to the stored dump, signed by the chain's admin.
 - Sign with follows the policy for contracts the policy guards (Key Entries now); other contracts behave as before.
