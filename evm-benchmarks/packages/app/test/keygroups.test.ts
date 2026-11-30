@@ -86,9 +86,10 @@ describe('Key group app', () => {
     expect(h).not.toContain('role="dialog"')
     expect(h).toMatch(/color:#475467[^>]*>k2</); expect(h).toMatch(/font-weight:600[^>]*>k1</)
   })
-  test('＋: disabled Sign in to add while signed out; absent with no signer', async () => {
+  test('＋: disabled Sign in to add while signed out; not a member: disabled with why; still reading: absent', async () => {
     expect(await members({ signers: [], signedOut: true })).toContain('title="Sign in to add"')
-    expect(await members({ signers: [] })).not.toContain('aria-label="Add key"')
+    expect(await members({ signers: [], group: group('admins', [K1]) })).toMatch(/aria-label="Add key" title="Only members of admins can change it." disabled/)
+    expect(await members({ signers: undefined })).not.toContain('aria-label="Add key"')
   })
   test('sel opens the drawer: full address and copy, public key, groups as links, Remove from group; Edit name only when allowed', async () => {
     const h = await members({ sel: K1.key.toLowerCase(), canEditName: true })

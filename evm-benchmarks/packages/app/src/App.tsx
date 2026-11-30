@@ -241,16 +241,22 @@ export function App() {
   }, [ws, contractsId, reread.contracts])
   const listed = chain && contracts?.id === chain.id ? contracts : undefined
   const contractCount = chain && listed?.list?.length
-  // whether I may install on the selected chain, read with its contracts (a cloud chain's is an access read)
-  const [can, setCan] = useState<{ id: string; ws: Workspace; ok?: boolean }>()
+  // whether I may install on the selected chain (its ChainAccess says I'm an admin; a cloud chain's is a signed read) and,
+  // if not, the chain's reason (adminRefusal); `admin`: its ChainAccess says I'm an admin (You: Admin); re-read after sign-in and after a change on the chain (a key added to admins)
+  const [can, setCan] = useState<{ id: string; ws: Workspace; ok?: boolean; admin?: boolean; why?: string }>()
+  const adminId = chain?.id
   useEffect(() => {
-    if (!ws || !contractsId) return
+    if (!ws || !adminId) return
     let live = true
-    ws.canInstall(contractsId).then((ok) => { if (live) setCan({ id: contractsId, ws, ok }) },
-      (e) => { if (live) setCan({ id: contractsId, ws, ok: cancelled(e) ? undefined : false }) })
+    ws.canInstall(adminId).then(async (ok) => {
+      const v = ok ? undefined : await ws.adminOf(adminId).catch(() => undefined)
+      if (live) setCan({ id: adminId, ws, ok, admin: v ? v.ok : ok, why: v && !v.ok ? ws.adminRefusal(v) : undefined })
+    }, (e) => { if (live) setCan({ id: adminId, ws, ok: cancelled(e) ? undefined : false }) })
     return () => { live = false }
-  }, [ws, contractsId, reread.signin])
-  const canInstall = can && can.id === chain?.id && can.ws === ws ? can.ok : undefined
+  }, [ws, adminId, reread.signin, reread.contracts])
+  const mineNow = can && can.id === chain?.id && can.ws === ws ? can : undefined
+  const canInstall = mineNow?.ok
+  const denied = mineNow?.why
   // the current marketplace index: Available lists it, and installed market contracts take their kind from it
   const market = useMarket(section === 'contracts')
   const [marketOpen, setMarketOpen] = useState(false)
@@ -458,14 +464,14 @@ export function App() {
         query={contactQuery} onQuery={setContactQuery}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)} signedIn={s.signedIn} onSignIn={() => void s.signIn()}
         ribbon={walking && <Ribbon walkthroughs={[rootMovesToAWallet, keyGroupsAcrossWallets]} ws={ws} wallets={s.wallets} me={s.me} onGo={go} onExit={() => setWalking(false)} />}
-        heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setPane(undefined); setToOnboarding(false) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
+        heading={<ChainPicker chains={chains} selected={chain} admin={mineNow?.admin} role={shared?.view?.me} onPick={(id) => { setSelected(id); setPane(undefined); setToOnboarding(false) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
         aside={section === 'contacts'
           ? <ContactsList sections={contactRows(people?.contacts ?? [], people?.groups ?? [], s.held, contactQuery)} selected={sel}
               onPick={setContactSel} onNewContact={() => setAdding('contact')} onNewGroup={() => setAdding('group')} />
           : section === 'wallets'
           ? <WalletList wallets={s.wallets.list()} selected={walletSel} onPick={setWalletSel} />
           : section === 'chains'
-          ? <ChainList chains={chains} me={s.me} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
+          ? <ChainList chains={chains} selected={chain?.id} onPick={pick} onNew={openNew} onOpen={openShared} />
           : undefined}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
@@ -490,7 +496,7 @@ export function App() {
               onSave={(g) => reload(() => ws!.saveGroup(g))} onDelete={() => reload(() => ws!.removeGroup(pickedGroup.id)).then(() => removed(pickedGroup.name))} onOpenChain={pick} />
           : <Empty title="Nothing selected" text="Pick a contact or group from the list." />)}
         {section === 'chains' && (chain
-          ? <ChainDetail key={chain.id} chain={chain} me={s.me} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)}
+          ? <ChainDetail key={chain.id} chain={chain} me={s.me} admin={mineNow?.admin} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)}
               role={shared?.view?.me} readable={shared?.readable} error={shared?.error ?? followError} onForget={() => forget(chain.id)}
               access={shared?.view} onAccess={changeAccessOf(chain.id)}
               contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)}
@@ -523,10 +529,10 @@ export function App() {
           ? <EditorPage key={shown.draft.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} draft={shown.draft}
               onSave={(d) => ws!.saveDraft(d)} onInstall={installOn(chain!)} onBack={() => setPane({ id: chain!.id, kind: 'create' })} />
           : openApp && 'collection' in openApp && !openContract
-          ? <CollectionView key={`${chain!.id}/${openApp.app}`} entry={openApp} summaries={summaries} canInstall={canInstall} signedOut={!s.signedIn} onBack={() => setPane(undefined)}
+          ? <CollectionView key={`${chain!.id}/${openApp.app}`} entry={openApp} summaries={summaries} canInstall={canInstall} denied={denied} signedOut={!s.signedIn} onBack={() => setPane(undefined)}
               onOpen={(item) => setPane({ id: chain!.id, kind: 'detail', app: openApp.app, item })} onNew={() => openApp.kind && setInstalling({ id: chain!.id, kind: openApp.kind })} />
           : !openContract
-          ? <AppsPage chain={chain} installed={listed?.list} error={listed?.error} market={market} canInstall={canInstall} summaries={summaries}
+          ? <AppsPage chain={chain} installed={listed?.list} error={listed?.error} market={market} canInstall={canInstall} denied={denied} summaries={summaries}
               onOpen={(app) => setPane({ id: chain!.id, kind: 'detail', app })} onInstall={(kind) => setInstalling({ id: chain!.id, kind })}
               onCreate={() => setPane({ id: chain!.id, kind: 'create' })} onMarket={() => setMarketOpen(true)} />
           : <AppView key={`${chain!.id}/${openContract.name}`} ws={ws!} chain={chain!} c={openContract} kind={kindOf(openContract, market)} installed={listed?.list ?? []}

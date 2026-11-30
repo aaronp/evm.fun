@@ -95,6 +95,12 @@ describe('the Contracts screen', () => {
     expect(h).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>)[\s\S])*\+ Install/)
   })
 
+  test('not a chain admin: the contract\'s reason as the note and on each disabled + Install', () => {
+    const h = page({ canInstall: false, denied: 'Only members of admins can add here.' })
+    expect(h).toContain('>Only members of admins can add here.</p>')
+    expect(h).toMatch(/<button[^>]*disabled[^>]*title="Only members of admins can add here."|<button[^>]*title="Only members of admins can add here."[^>]*disabled/)
+  })
+
   test('no chain selected', () => {
     expect(page({ chain: undefined })).toContain('Choose a chain to see its contracts.')
   })
@@ -183,8 +189,10 @@ describe('a collection', () => {
     expect(h).not.toContain('aria-haspopup="menu"')
   })
 
-  test('no Deploy permission or no kind (Other contracts): no New', () => {
-    expect(coll({ canInstall: false })).not.toContain('New key group')
+  test('not a chain admin: the ＋ shows, disabled with the contract\'s reason; no kind (Other contracts): no New', () => {
+    const h = coll({ canInstall: false, denied: 'Only members of admins can add here.' })
+    expect(h).toMatch(/<button[^>]*aria-label="New key group"[^>]*title="Only members of admins can add here."[^>]*disabled/)
+    expect(coll({ canInstall: undefined })).not.toContain('New key group')
     const other = coll({ entry: groupApps([view('bench', '', 3)])[0] as Collection })
     expect(other).toContain('Other contracts')
     expect(other).not.toContain('>New ')

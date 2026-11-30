@@ -83,6 +83,9 @@ export const readError = (e: unknown, chain: string) => (e instanceof SignInNeed
 const remember = (a: Address) => { try { localStorage.setItem(ME_KEY, a) } catch {} }
 const remembered = () => { try { return localStorage.getItem(ME_KEY) } catch { return null } }
 
+/** "You" after this browser generates or imports key `a`: unchanged (only the profile menu switches it); `a` when there's none yet (first run). */
+export const youAfterAdd = (me: Address | undefined, a: Address) => me ?? a
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const [prompt, setPrompt] = useState<AppState['prompt']>()
   const [held, setHeld] = useState<Address[]>([])
@@ -171,8 +174,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const take = () => { const a = answer.current; answer.current = undefined; return a }
   const warn = (e: unknown) => { if (!cancelled(e)) setNotice({ text: text(e), kind: 'warn' }) }
   const use = (a: Address) => { remember(a); setMe(a) }
-  // a new key in this browser becomes "You"
-  const added = (a: Address) => core.store.list().then((list) => { setHeld(list); use(a) }, warn)
+  // a new key in this browser is listed; it becomes "You" only on first run (no "You" yet)
+  const added = (a: Address) => core.store.list().then((list) => { setHeld(list); const you = youAfterAdd(meNow.current, a); if (you !== meNow.current) use(you) }, warn)
   // the wallets, built once (so a connected popup wallet survives a switch of `me`); this browser reads `me` at each grant
   // (the Workspace, reopened per `me`, caches grants per wallet)
   const { wallets, prime, connects } = useMemo(() => appWallets({

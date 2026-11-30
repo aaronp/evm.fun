@@ -10,9 +10,10 @@ const newLabel = (name: string) => `New ${/^.[A-Z]/.test(name) ? name : name[0]!
 
 /**
  * `Contracts / <title>`, then its instances: Name, Address and the kind's summary (`summaries`, by alias); a row opens
- * that instance. A round ＋ `New <kind name>` (Deploy permission and a known kind only; disabled `Sign in to add` while signed out) opens the Install dialog. No gear here.
+ * that instance. A round ＋ `New <kind name>` (a known kind, once `canInstall` is read or while signed out) opens the Install
+ * dialog; without Deploy permission it shows disabled with why (`denied`, the chain's reason; else `Sign in to add` while signed out). No gear here.
  */
-export function CollectionView(p: { entry: Collection; summaries?: Record<string, string>; canInstall?: boolean; signedOut?: boolean; onBack(): void; onOpen(alias: string): void; onNew(): void }) {
+export function CollectionView(p: { entry: Collection; summaries?: Record<string, string>; canInstall?: boolean; denied?: string; signedOut?: boolean; onBack(): void; onOpen(alias: string): void; onNew(): void }) {
   const { entry: e } = p
   const type = e.kind?.type ?? 'Custom'
   const columns = [
@@ -32,7 +33,8 @@ export function CollectionView(p: { entry: Collection; summaries?: Record<string
         <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>{e.title}</h2>
       </div>
       <Table columns={columns} rows={e.collection} empty="None installed"
-        add={e.kind && (p.canInstall === true || p.signedOut) ? { label: newLabel(e.kind.name), onClick: p.onNew, disabled: p.canInstall === true ? undefined : 'Sign in to add' } : undefined} />
+        add={e.kind && (p.canInstall !== undefined || p.signedOut) ? { label: newLabel(e.kind.name), onClick: p.onNew,
+          disabled: p.canInstall === true ? undefined : p.denied ?? (p.signedOut ? 'Sign in to add' : 'You don’t have Deploy permission.') } : undefined} />
     </div>
   )
 }

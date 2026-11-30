@@ -78,7 +78,8 @@ describe('KeyEntriesCard', () => {
   test('ready: the table with Register key; old: why instead', () => {
     const h = html({ setup: 'ready', canSetup: true, entries: [entry({})], signers: [{ id: 'this-browser', label: 'This browser' }] })
     expect(h).toMatch(/<button[^>]*aria-label="Register key"/)
-    // no wallet may write Key entries: no ＋
+    // no wallet may write Key entries: the ＋ disabled with why; still reading: none
+    expect(html({ setup: 'ready', entries: [entry({})], signers: [] })).toContain('aria-label="Register key" title="Only admins can change key entries." disabled')
     expect(html({ setup: 'ready', entries: [entry({})] })).not.toContain('aria-label="Register key"')
     expect(h).toContain('In key groups')
     expect(html({ setup: 'ready', entries: [], signedOut: true })).toContain('title="Sign in to add"')

@@ -3,7 +3,7 @@ import type { Address } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { WalletError, type GrantRequest } from '@mychain/signer'
 import { conformance } from '@mychain/signer/conformance'
-import { cancelled, text } from '../src/state'
+import { cancelled, text, youAfterAdd } from '../src/state'
 import type { KeyGroupView, KeyView } from '@evmb/workspace'
 import { appWallets, browserWallet } from '../src/wallets/wallets'
 import { keyRows, walletError } from '../src/wallets/view'
@@ -64,6 +64,12 @@ describe('this browser', () => {
     expect(added).toEqual([made, imported])
     expect(await w.keys()).toEqual([{ address: a.address, label: 'Passkey' }])
   })
+})
+
+test('a generated or imported key never becomes "You"; only the first run\'s (there is no "You" yet) does', () => {
+  const you = '0x00000000000000000000000000000000000000a1' as Address, made = '0x00000000000000000000000000000000000000b2' as Address
+  expect(youAfterAdd(you, made)).toBe(you)
+  expect(youAfterAdd(undefined, made)).toBe(made)
 })
 
 describe('appWallets', () => {

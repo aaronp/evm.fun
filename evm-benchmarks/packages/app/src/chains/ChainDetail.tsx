@@ -1,13 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
 import type { AccessView, ChainRecord, Contact, Group, IdentityView, Ref, Role, SessionView } from '@evmb/workspace'
-import { C, FONT, R, S, short } from '../theme'
+import { C, FONT, R, S } from '../theme'
 import { AccessSection } from './AccessSection'
 import { IdentityCard, Stopped } from '../identity/IdentityCard'
 import { SessionsCard } from '../identity/SessionsCard'
 import { approvedSites } from '../identity/view'
 import type { WalletOption } from '../wallets/SignWith'
-import { MY_ACCESS, STATUS, ago, badge, byOther, glyph, initials, roleLabel } from './view'
+import { MY_ACCESS, STATUS, ago, badge, glyph, initials, roleLabel } from './view'
 
 const card = { display: 'flex', flexDirection: 'column', gap: 16, padding: 24, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const
 const h3 = (t: string) => <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{t}</h3>
@@ -33,7 +33,7 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  * Once identity is set up, `keyGroups` (the Wallets and Key groups cards) last.
  */
 export function ChainDetail(p: {
-  chain: ChainRecord; me?: string; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
+  chain: ChainRecord; me?: string; admin?: boolean; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
   role?: Role; readable?: boolean; error?: string; onForget?(): void
   access?: AccessView; onAccess?(address: string, role?: 'read' | 'write'): Promise<void>
   contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>
@@ -44,8 +44,6 @@ export function ChainDetail(p: {
   const c = p.chain
   const deployed = c.status === 'deployed'
   const shared = c.status === 'shared'
-  // its deploy was sent by another key (its grant is that key's): only that key can retry it
-  const other = byOther(c, p.me)
   const [name, setName] = useState(c.name)
   const [desc, setDesc] = useState(c.desc)
   const [error, setError] = useState('')
@@ -67,8 +65,8 @@ export function ChainDetail(p: {
           </div>
           <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13, color: C.muted }}>
             <span style={{ fontFamily: FONT.mono }}>{c.id}</span>
-            {shared ? p.role && <span>You: {roleLabel(p.role)}</span>
-              : <span>{other ? `Deployed by another key (${short(c.by!)})` : `You: ${MY_ACCESS}`}</span>}
+            {/* the chain's ChainAccess says I'm an admin (`admin`), else my role once its access is read */}
+            {(p.admin || p.role) && <span>You: {p.admin ? MY_ACCESS : roleLabel(p.role!)}</span>}
           </div>
         </div>
       </section>
@@ -103,9 +101,9 @@ export function ChainDetail(p: {
         })}
         {c.status === 'unfinished' && state({
           title: 'Unfinished',
-          text: other ? `Deployed by another key (${short(c.by!)}); switch to that key to retry. The chain wasn't created: ${c.error ?? ''}` : `Your code was accepted but the chain wasn't created: ${c.error ?? ''}`,
+          text: `Your code was accepted but the chain wasn't created: ${c.error ?? ''}`,
           tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' },
-          action: other ? undefined : <button type="button" onClick={p.onRetry} disabled={p.busy} style={S.primary(!p.busy)}>Retry</button>,
+          action: <button type="button" onClick={p.onRetry} disabled={p.busy} style={S.primary(!p.busy)}>Retry</button>,
         })}
         {deployed && state({
           title: 'Deployed and syncing', text: `Deployed ${c.deployedAt === undefined ? '' : ago(Date.now(), c.deployedAt)}`,
@@ -114,8 +112,7 @@ export function ChainDetail(p: {
         {/* the deploy's copy of the local chain's names failed: retry copies only the missing ones */}
         {deployed && c.error?.startsWith('names not copied') && state({
           title: c.error, tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' },
-          text: other ? `Deployed by another key (${short(c.by!)}); switch to that key to retry.` : undefined,
-          action: other ? undefined : <button type="button" onClick={p.onRetry} disabled={p.busy} style={S.primary(!p.busy)}>Retry copying names</button>,
+          action: <button type="button" onClick={p.onRetry} disabled={p.busy} style={S.primary(!p.busy)}>Retry copying names</button>,
         })}
       </section>}
 

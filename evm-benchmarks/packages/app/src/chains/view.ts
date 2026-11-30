@@ -63,10 +63,8 @@ export const STATUS: Record<ChainRecord['status'], { label: string; bg: string; 
   unfinished: { label: 'Unfinished', bg: '#FFFAEB', fg: '#B54708', dot: C.warn },
   shared: { label: 'Shared with you', bg: '#EEF4FF', fg: '#3538CD', dot: C.dotShared },
 }
-/** My access to my own chains (I created them all here). */
+/** My access to a chain whose ChainAccess says I'm an admin. */
 export const MY_ACCESS = 'Admin'
-/** Whether `c` was deployed by a key other than `me` (its grant, and its Admin, are that key's). */
-export const byOther = (c: ChainRecord, me?: string) => !!c.by && !!me && c.by.toLowerCase() !== me.toLowerCase()
 /** `admin` → `Admin`. */
 export const roleLabel = (r: Role) => r[0]!.toUpperCase() + r.slice(1)
 

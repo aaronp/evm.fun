@@ -15,7 +15,8 @@ import { entryRows, keyEntryError } from './view'
 
 /**
  * Chain `chain`'s Key entries (`entries`: undefined while read): Key, Name, Algorithm, Wallet, Added, In key groups, with a ＋
- * `Register key` (disabled `Sign in to add` while `signedOut`); a row opens its KeyDrawer (`sel`, the address, lowercase;
+ * `Register key` (disabled: `Sign in to add` while `signedOut`, or `Only admins can change key entries.` when `signers` is read
+ * and none may write); a row opens its KeyDrawer (`sel`, the address, lowercase;
  * `onSel` opens and closes it; its groups open by alias with `onOpenGroup`) with Edit and Remove, signed through the wallet
  * chosen in Sign with (`signers`); removing the open entry closes it. `setup`: the chain's bootstrap (`chainSetup`);
  * `missing` offers Set up this chain when `canSetup`, `old` shows why there's nothing to show. Each change rejects with the error.
@@ -55,7 +56,8 @@ export function KeyEntriesCard(p: {
             </div>}
             {!p.entries ? muted('Reading…') : (
               <Table rows={entryRows(p.entries, label)} empty="No key entries yet."
-                add={!ready ? undefined : signers.length ? { label: 'Register key', onClick: () => setRegistering(true) } : p.signedOut ? { label: 'Register key', onClick: () => {}, disabled: 'Sign in to add' } : undefined}
+                add={!ready ? undefined : signers.length ? { label: 'Register key', onClick: () => setRegistering(true) }
+                  : p.signedOut || p.signers ? { label: 'Register key', onClick: () => {}, disabled: p.signedOut ? 'Sign in to add' : 'Only admins can change key entries.' } : undefined}
                 onSelect={(r) => select(r.key.toLowerCase())} selected={(r) => r.key === picked?.key} columns={[
                 { title: 'Key', cell: (r) => <span title={r.key} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.key)}</span> },
                 { title: 'Name', cell: (r) => <span style={{ fontWeight: 600 }}>{r.name}</span> },

@@ -78,15 +78,13 @@ describe('shared chains', () => {
     expect(detail({})).not.toContain('Shared with you. It lives in the cloud.')
   })
 
-  test('a deployed chain by another key: no Admin in the list or picker (its role once read); its read error shows', () => {
+  test('a deployed chain whose ChainAccess doesn\'t list me as admin: no Admin in the list or picker (its role once read); its read error shows', () => {
     const me = '0x00000000000000000000000000000000000000a1', other = mine({ status: 'deployed', by: '0x00000000000000000000000000000000000000b2' })
-    expect(html(<ChainList chains={[other]} me={me} onPick={noop} onNew={noop} onOpen={noop} />)).not.toContain('Admin')
-    expect(html(<ChainPicker chains={[other]} selected={other} me={me} onPick={noop} onNew={noop} onClear={noop} />)).not.toContain('Admin')
-    expect(html(<ChainPicker chains={[other]} selected={other} me={me} role="reader" onPick={noop} onNew={noop} onClear={noop} />)).toContain('You: Reader')
-    // mine (any case) still says Admin
-    const own = { ...other, by: me.toUpperCase().replace('0X', '0x') }
-    expect(html(<ChainList chains={[own]} me={me} onPick={noop} onNew={noop} onOpen={noop} />)).toContain('Deployed · Admin')
-    expect(html(<ChainPicker chains={[own]} selected={own} me={me} onPick={noop} onNew={noop} onClear={noop} />)).toContain('You: Admin')
+    expect(html(<ChainList chains={[other]} onPick={noop} onNew={noop} onOpen={noop} />)).not.toContain('Admin')
+    expect(html(<ChainPicker chains={[other]} selected={other} admin={false} onPick={noop} onNew={noop} onClear={noop} />)).not.toContain('Admin')
+    expect(html(<ChainPicker chains={[other]} selected={other} admin={false} role="reader" onPick={noop} onNew={noop} onClear={noop} />)).toContain('You: Reader')
+    // the contracts say admin (whoever deployed it): Admin
+    expect(html(<ChainPicker chains={[other]} selected={other} admin onPick={noop} onNew={noop} onClear={noop} />)).toContain('You: Admin')
     const err = html(<ChainDetail chain={other} me={me} error="Your key can’t read that chain. Ask its owner to add you." onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
     expect(err).toContain('role="alert"')
     expect(err).toContain('Your key can’t read that chain.')

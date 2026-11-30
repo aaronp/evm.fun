@@ -29,9 +29,11 @@ describe('chains', () => {
     expect(h).toContain('New chain')
     expect(h).toContain('Your chains')
     expect(h).toContain('Household ledger')
-    expect(h).toContain('Local · Admin')
+    expect(h).toContain('>Local<')
     expect(h).toContain('Team escrow')
-    expect(h).toContain('Deployed · Admin')
+    expect(h).toContain('>Deployed<')
+    // my role is the chain's contracts' answer (the picker and detail), never guessed in the list
+    expect(h).not.toContain('Admin')
     expect(h).toContain('aria-current="true"')
     expect(html(<ChainList chains={[]} onPick={noop} onNew={noop} />)).toContain('No chains yet')
   })
@@ -108,19 +110,20 @@ describe('chains', () => {
     const l = html(<ChainDetail chain={chain()} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
     expect(l).toContain('Local only')
     expect(l).toContain('Deploy chain…')
-    const d = html(<ChainDetail chain={chain({ status: 'deployed', deployedAt: Date.now() })} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
+    const d = html(<ChainDetail chain={chain({ status: 'deployed', deployedAt: Date.now() })} admin onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
     expect(d).toContain('Deployed and syncing')
     expect(d).toContain('Deployed just now')
     expect(d).toContain('You: Admin')
   })
 
-  test('unfinished by another key: says so and hides Retry; by me (or no by) shows it', () => {
+  test('unfinished: Retry whoever sent the deploy (the workspace refuses a non-admin with the chain\'s reason); You: Admin only from the contracts', () => {
     const sue = '0x5B38Da6a701c568545dCfcB03FcB875f56beddC4', bob = '0xAb8483F64d9C6d1EcF9b849Ae677dD3315835cb2'
-    const u = (by?: string) => html(<ChainDetail chain={chain({ status: 'unfinished', error: 'network', by: by as never })} me={bob} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
-    const h = u(sue)
-    expect(h).toContain("Deployed by another key (0x5B38…ddC4); switch to that key to retry. The chain wasn't created: network")
-    expect(h).not.toContain('>Retry<')
-    expect(h).not.toContain('You: Admin')
-    for (const m of [u(bob), u()]) { expect(m).toContain('>Retry<'); expect(m).toContain('You: Admin') }
+    const u = (admin?: boolean) => html(<ChainDetail chain={chain({ status: 'unfinished', error: 'network', by: sue as never })} me={bob} admin={admin} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
+    for (const h of [u(), u(false), u(true)]) {
+      expect(h).toContain('>Retry<')
+      expect(h).not.toContain('another key')
+    }
+    expect(u(false)).not.toContain('You: Admin')
+    expect(u(true)).toContain('You: Admin')
   })
 })

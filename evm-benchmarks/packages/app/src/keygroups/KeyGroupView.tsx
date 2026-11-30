@@ -91,7 +91,8 @@ function AddKeyModal(p: { group: string; wallets: WalletOption[]; onKeys(wallet:
 
 /**
  * Key group `group`'s members on chain `chain`: a table (Name, Key, Wallet, Added; an unregistered name muted) with a ＋
- * `Add key` (when one of `signers` may sign; disabled `Sign in to add` while `signedOut`), changes signed through the wallet
+ * `Add key` (when one of `signers`, the wallets holding a member key, may sign; else disabled: `Sign in to add` while `signedOut`,
+ * or `Only members of <group> can change it.` once `signers` is read), changes signed through the wallet
  * chosen in Sign with. A row opens its MemberDetail (`sel`, the address, lowercase; `onSel` opens and closes it), keyed by
  * the key so its dialogs never outlive it. Each change rejects with the message to show.
  */
@@ -108,7 +109,8 @@ export function KeyGroupMembers(p: {
   const signWith = chosen(signers, by)
   const g = p.group, keys = g.keys
   const open = p.sel ? keys.find((k) => same(k.key, p.sel)) : undefined
-  const add = signers.length ? { label: 'Add key', onClick: () => setAdding(true) } : p.signedOut ? { label: 'Add key', onClick: () => {}, disabled: 'Sign in to add' } : undefined
+  const add = signers.length ? { label: 'Add key', onClick: () => setAdding(true) }
+    : p.signedOut || p.signers ? { label: 'Add key', onClick: () => {}, disabled: p.signedOut ? 'Sign in to add' : `Only members of ${g.name} can change it.` } : undefined
   return (
     <section aria-label={`Key group ${g.name}`} style={{ ...card, padding: 20, gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
