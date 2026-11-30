@@ -37,6 +37,10 @@ describe('studioDraft', () => {
     expect(d?.source).toContain('contract Guarded')
     expect(d?.from).toBe(c.recipe)
     expect(await studioDraft(kv, [], undefined, sources)).toBeUndefined()
+    // the gear's item follows it: enabled for the built-in, disabled when there is no source
+    const gear = (d: unknown) => html(<GearMenu open admin name="keys" studio={!!d} onToggle={noop} onChoose={noop} />)
+    expect(gear(d)).not.toMatch(/disabled=""[^>]*>Open in Studio/)
+    expect(gear(await studioDraft(c, [], undefined, {}))).toMatch(/disabled=""[^>]*>Open in Studio/)
   })
 })
 

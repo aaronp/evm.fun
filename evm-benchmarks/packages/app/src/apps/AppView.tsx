@@ -41,7 +41,7 @@ export async function writeRule(ws: Workspace, id: string, c: ContractView, poli
 export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof fetch, sources = builtinSources): Promise<NewDraft | undefined> {
   const r = parseRecipe(c.recipe)
   const file = r?.kind === 'builtin' ? kindOf(c)?.file : undefined
-  const source = file ? flatten(file, sources) : r?.kind === 'draft' ? drafts.find((d) => d.id === r.id)?.source
+  const source = file ? (() => { try { return flatten(file, sources) } catch { return undefined } })() : r?.kind === 'draft' ? drafts.find((d) => d.id === r.id)?.source
     : r?.kind === 'market' ? await loadIndex(r.index, f).then((es) => { const e = es.find((x) => x.id === r.id); return e && loadSource(r.index, e, f) }).catch(() => undefined)
     : undefined
   return source === undefined ? undefined : { name: c.name, source, from: c.recipe }

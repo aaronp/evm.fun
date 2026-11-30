@@ -1,6 +1,7 @@
 // One Solidity file from `entry` and its relative imports (a draft holds a single file).
 const REL_IMPORT = /^[ \t]*import\b[^"';]*?(?:\bfrom\s+)?["']\.\/([^"']+)["'][^;]*;[ \t]*\r?\n?/gm
 const SPDX = /^\/\/ SPDX-License-Identifier.*\r?\n?/m
+// ponytail: keeps only the first pragma; files with different pragmas would need a combined range
 const PRAGMA = /^pragma solidity.*\r?\n?/m
 
 /** `entry` and the `./X.sol` files it imports, depth-first, each once, dependencies first; imports dropped, first SPDX and pragma kept. Throws `Source not found: <file>`. */
