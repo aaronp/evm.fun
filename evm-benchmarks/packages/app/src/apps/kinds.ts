@@ -6,6 +6,7 @@ import { defaultMapping, formatRecipe, mappingText, parseMapping, parseRecipe, s
 import { plural } from '../chains/view'
 import { typeOf, type ContractType } from '../contracts/view'
 import { KeyEntriesView } from '../keyentries/KeyEntriesCard'
+import { KeyGroupView } from '../keygroups/KeyGroupView'
 import type { MarketEntry } from '../studio/market'
 import type { Resolved } from '../studio/resolve'
 
@@ -66,7 +67,7 @@ const BUILTINS: Kind[] = [
     desc: 'A named set of keys that can act together, for example the people who may change a contract.',
     params: (x) => [{ name: 'first', label: 'First key', value: x.me ?? '' }, { name: 'keyName', label: 'Its name', value: '' }, { name: 'wallet', label: 'Its wallet', value: '' }],
     install: async (ws, chain, i) => { await ws.createKeyGroup(chain.id, i.name, { raw: i.values.first ?? '', name: i.values.keyName ?? '', wallet: i.values.wallet ?? '' }) },
-    summary: count(KeyGroup, 'members', 'member', 'members') },
+    summary: count(KeyGroup, 'members', 'member', 'members'), View: KeyGroupView },
   { id: 'policy', name: 'Policy', type: 'Access', source: 'builtin', contract: Policy, single: true, alias: 'policy',
     desc: 'The chain’s rules: which key group may change which contract.',
     install: (ws, chain) => ws.setupChain(chain.id), summary: count(Policy, 'rules', 'rule', 'rules') },

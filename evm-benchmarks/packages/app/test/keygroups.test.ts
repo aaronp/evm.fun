@@ -1,3 +1,4 @@
+import { createElement } from 'react'
 import { describe, expect, test } from 'bun:test'
 import type { KeyGroupView, KeyView } from '@evmb/workspace'
 import { keyGroupError, walletMix, walletRows } from '../src/keygroups/view'
@@ -61,5 +62,17 @@ describe('rereadIdent', () => {
     expect(rereadIdent(x, 'd', W)).toEqual({ id: 'd', ws: W })
     expect(rereadIdent(x, 'c', {})).toEqual({ id: 'c', ws: {} })
     expect(rereadIdent(undefined, 'c', W)).toEqual({ id: 'c', ws: W })
+  })
+})
+
+describe('Key group app', () => {
+  test('the kind has a View; a group shows its members, unregistered muted, Add key, no Remove group', async () => {
+    const { kinds } = await import('../src/apps/kinds')
+    expect(kinds().find((k) => k.id === 'key-group')?.View).toBeDefined()
+    const { renderToString } = await import('react-dom/server')
+    const { ChainKeysCard } = await import('../src/identity/IdentityCard')
+    const g = group('ops', [key(1, 'this-browser'), { ...key(2, ''), registered: false }])
+    const h = renderToString(createElement(ChainKeysCard, { chain: 'root', group: g, wallets: LABELS, onKeys: async () => [], onAdd: async () => {}, onRemove: async () => {} })).replaceAll('<!-- -->', '')
+    expect(h).toContain('Key group ops'); expect(h).toContain('k1'); expect(h).toContain('k2'); expect(h).toContain('Add key'); expect(h).not.toContain('Remove group')
   })
 })
