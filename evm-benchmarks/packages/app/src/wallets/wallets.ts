@@ -11,18 +11,19 @@ export const THIS_BROWSER = 'this-browser'
 /**
  * The app's key store as a wallet: each grant takes the first key of the request it holds (`me()`, read at the grant,
  * first), signing in wallet mode without asking (the key store asks for the passphrase). `confirm` is never asked under
- * that policy. `local`: its Generate and Import (Import's screen is `local.importUi`); each new key is told to `onAdded`.
+ * that policy. `local`: its Generate and Import screens (null: closed) and key labels; each new key is told to `onAdded`.
  */
 export function browserWallet(keys: KeyVault, confirm: LocalPolicy['confirm'] = async () => false, me: () => Address | undefined = () => undefined,
   local: LocalKeys = {}, onAdded?: (a: Address) => void): Wallet {
-  const tell = (a: Address) => { onAdded?.(a); return a }
-  const { generate, importKey, importUi } = local
+  const tell = (a: Address | null) => { if (a) onAdded?.(a); return a }
+  const { generate, import: importKey, label } = local
   const w = localWallet(keys, {
     decide: async (_r, held) => ({ key: held.find((k) => same(k, me())) ?? held[0]!, mode: 'wallet', policy: 'auto' }),
     confirm,
   }, undefined, {
     generate: generate && (async () => tell(await generate())),
-    import: importKey && importUi && (async () => { const k = await importUi(); return k && tell(await importKey(k)) }),
+    import: importKey && (async () => tell(await importKey())),
+    label,
   })
   // built once: a grant remembered for another key mustn't outlast a switch of `me`, so a request listing `me` asks for it alone
   return { ...w, grant: (r) => { const m = r.keys.filter((k) => same(k, me())); return w.grant(m.length ? { ...r, keys: m } : r) } }

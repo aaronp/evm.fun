@@ -7,9 +7,15 @@ import { alert, card, h3, muted } from '../identity/IdentityCard'
 import { Table } from '../keygroups/Table'
 import { cancelled, text } from '../state'
 import { C, FONT, R, S, short } from '../theme'
-import { keyRows, walletError } from './view'
+import { keyRows, walletError, type KeyRow } from './view'
 
 type Listed = { id: string; label: string }
+
+/** A key row's Key cell: the short address, then the wallet's label for it (This browser: its protection), muted. */
+export const keyCell = (r: KeyRow) => <span style={{ display: 'inline-flex', gap: 8, alignItems: 'baseline' }}>
+  <span title={r.address} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.address)}</span>
+  {r.label && <span style={{ fontSize: 13, color: C.muted }}>{r.label}</span>}
+</span>
 
 /** The second tier for Wallets: the wallets the app registers, `selected` marked. */
 export function WalletList(p: { wallets: Listed[]; selected: string; onPick(id: string): void }) {
@@ -60,7 +66,7 @@ export function WalletPage(p: {
   }
   const ready = !p.connects || keys !== undefined
   const rows = keyRows(keys ?? [], p.groups)
-  const key = { title: 'Key', cell: (r: (typeof rows)[number]) => <span title={r.address} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.address)}</span> }
+  const key = { title: 'Key', cell: keyCell }
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: '28px 24px 64px', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <section style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>

@@ -9,7 +9,8 @@ import { appWallets, browserWallet, manualWallet } from '../src/wallets/wallets'
 import { keyRows, walletError } from '../src/wallets/view'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { WalletPage } from '../src/wallets/WalletsPage'
+import { WalletPage, keyCell } from '../src/wallets/WalletsPage'
+import { PROTECTIONS, protectionLabel } from '../src/keys/protection'
 
 /** A key store holding `accounts`, signing without a passphrase. */
 const store = (...accounts: ReturnType<typeof privateKeyToAccount>[]) => ({
@@ -46,18 +47,21 @@ describe('this browser', () => {
     expect((await w.grant(request([a.address, b.address]))).key.address).toBe(b.address)
   })
 
-  test('generate and import go through the vault and tell onAdded; a closed import screen is denied, nothing added', async () => {
+  test('generate and import run its screens and tell onAdded; a closed screen is denied, nothing added; keys carry the label', async () => {
+    const a = privateKeyToAccount(generatePrivateKey())
     const made = privateKeyToAccount(generatePrivateKey()).address, imported = privateKeyToAccount(generatePrivateKey()).address
     const added: Address[] = []
-    let screen: `0x${string}` | null = `0x${'ab'.repeat(32)}`
-    const w = browserWallet(store(), undefined, () => undefined,
-      { generate: async () => made, importKey: async () => imported, importUi: async () => screen }, (a) => added.push(a))
+    let open = true
+    const w = browserWallet(store(a), undefined, () => undefined,
+      { generate: async () => (open ? made : null), import: async () => (open ? imported : null), label: async () => 'Passkey' }, (a) => added.push(a))
     expect(w.generator?.algorithms).toEqual(['secp256k1'])
     expect((await w.generator!.generate({ algorithm: 'secp256k1' })).address).toBe(made)
     expect((await w.store!.import()).address).toBe(imported)
-    screen = null
+    open = false
+    expect((await w.generator!.generate({ algorithm: 'secp256k1' }).catch((e) => e)).code).toBe('denied')
     expect((await w.store!.import().catch((e) => e)).code).toBe('denied')
     expect(added).toEqual([made, imported])
+    expect(await w.keys()).toEqual([{ address: a.address, label: 'Passkey' }])
   })
 })
 
@@ -76,7 +80,7 @@ describe('appWallets', () => {
   })
 
   test('what each wallet offers: this browser and the simple wallet generate secp256k1 and import; copy and paste neither', () => {
-    const { wallets } = appWallets({ ...deps, local: { generate: async () => a.address, importKey: async () => a.address, importUi: async () => null } })
+    const { wallets } = appWallets({ ...deps, local: { generate: async () => a.address, import: async () => null } })
     const offers = (id: string) => { const f = wallets.get(id); return f.ok ? [f.wallet.generator?.algorithms, !!f.wallet.store] : [] }
     expect(offers('this-browser')).toEqual([['secp256k1'], true])
     expect(offers('simple-wallet')).toEqual([['secp256k1'], true])
@@ -184,6 +188,19 @@ describe('the Wallets section', () => {
     expect(keyRows([{ address: C }], groups)).toEqual([{ address: C, algorithm: '—', name: '—', groups: '—' }])
     expect(keyRows([{ address: A }], undefined)).toEqual([{ address: A, algorithm: '', name: '', groups: '' }])
     expect(keyRows([], groups)).toEqual([])
+  })
+
+  test('a key’s label (its protection) rides along and shows after the address, muted', () => {
+    expect(keyRows([{ address: A, label: 'Passkey' }], undefined)).toEqual([{ address: A, label: 'Passkey', algorithm: '', name: '', groups: '' }])
+    expect(keyRows([{ address: C, label: 'No protection' }], groups)[0]!.label).toBe('No protection')
+    const h = renderToStaticMarkup(keyCell({ address: A, label: 'Passphrase', algorithm: '', name: '', groups: '' }))
+    expect(h).toMatch(/0x0000…00aa<\/span>.*color:#[0-9A-Fa-f]+[^>]*>Passphrase</)
+    expect(renderToStaticMarkup(keyCell({ address: A, algorithm: '', name: '', groups: '' }))).not.toContain('Passphrase')
+  })
+
+  test('protection: the radio’s choices, and each mechanism’s label', () => {
+    expect(PROTECTIONS).toEqual([{ id: 'passkey-prf', label: 'Passkey' }, { id: 'passphrase', label: 'Passphrase' }, { id: 'none', label: 'Nothing' }])
+    expect(['passkey-prf', 'passphrase', 'none', undefined].map((m) => protectionLabel(m as never))).toEqual(['Passkey', 'Passphrase', 'No protection', undefined])
   })
 
   test('a generate or import refusal as copy', () => {

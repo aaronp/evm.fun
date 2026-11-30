@@ -3,6 +3,7 @@ import { renderToString } from 'react-dom/server'
 import { Shell } from '../src/App'
 import { ProfileMenu, type ProfileProps } from '../src/shell/ProfileMenu'
 import { ImportKeyDialog, NOT_A_KEY, checkPrivateKey } from '../src/keys/ImportKeyDialog'
+import { NewKeyDialog } from '../src/keys/NewKeyDialog'
 import { FIRST_RUN, MISMATCH, UnlockDialog, confirmError } from '../src/keys/UnlockDialog'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -45,11 +46,21 @@ describe('shell', () => {
     expect(h).toContain("That isn't a private key")
   })
 
+  test('new key and import: Protect with Passkey · Passphrase · Nothing, Passphrase first chosen, Passkey off without WebAuthn', () => {
+    for (const h of [html(<NewKeyDialog onCreate={async () => {}} onClose={noop} />), html(<ImportKeyDialog onImport={async () => {}} onClose={noop} />)]) {
+      expect(h).toContain('Protect with')
+      expect(h).toMatch(/<input type="radio" disabled=""[^>]*name="protect-with"\/>Passkey/)
+      expect(h).toMatch(/<input type="radio"[^>]*name="protect-with" checked=""\/>Passphrase/)
+      expect(h).toMatch(/<input type="radio" style="[^"]*" name="protect-with"\/>Nothing/)
+      expect(h).not.toContain('encrypted with your passphrase')
+    }
+  })
+
   test('unlock dialog: the purpose as intro, first-run copy, wrong passphrase inline', () => {
     const base = { busy: false, onSubmit: noop, onCancel: noop }
     expect(html(<UnlockDialog {...base} purpose="Deploy Household" firstRun={false} error="" />)).toContain('Deploy Household')
     expect(html(<UnlockDialog {...base} purpose="generate" firstRun error="" />)).toContain(FIRST_RUN)
-    expect(FIRST_RUN).toBe("It encrypts your keys in this browser; it can't be recovered.")
+    expect(FIRST_RUN).toBe("It encrypts the keys you protect with a passphrase; it can't be recovered.")
     expect(html(<UnlockDialog {...base} purpose="Read root" firstRun={false} error="Wrong passphrase" />)).toContain('Wrong passphrase')
   })
 

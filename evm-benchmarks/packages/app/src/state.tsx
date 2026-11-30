@@ -3,10 +3,11 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Address, Hex } from 'viem'
 import { wasmUrl } from 'revm-wasm/wasm-url' // Vite emits and rewrites this asset URL
-import { BrowserKeyVault, IndexedDbKeyPersistence, WrongPassphrase, passphraseProvider, type KeyVault } from '@evmb/keys'
+import { BrowserKeyVault, IndexedDbKeyPersistence, WrongPassphrase, firstPassphrase, noneProvider, passkeyProvider, passphraseProvider, type KeyVault, type Mechanism } from '@evmb/keys'
 import { IndexedDbWorkspaceStorage, Workspace } from '@evmb/workspace'
 import { WalletError, type Wallets } from '@mychain/signer'
 import type { UnlockPrompt } from './keys/UnlockDialog'
+import { protectionLabel } from './keys/protection'
 import type { WalletAsk } from './wallets/WalletPrompt'
 import { THIS_BROWSER, appWallets, type ManualUi } from './wallets/wallets'
 
@@ -33,8 +34,10 @@ export type AppState = {
   prime(id?: string): void
   /** whether wallet `id` opens in a popup: its keys are read after a Connect (primed in the click) */
   connects(id: string): boolean
-  /** This browser's Import screen, open: answer with the pasted key, or null when closed */
-  importAsk?: { answer(k: Hex | null): void }
+  /** This browser's New key screen, open: answer with the chosen protection (rejects: the screen stays open), or null when closed */
+  generateAsk?: { answer(m: Mechanism | null): Promise<void> }
+  /** This browser's Import screen, open: answer with the pasted key and its protection (rejects: stays open), or null when closed */
+  importAsk?: { answer(a: { key: Hex; m: Mechanism } | null): Promise<void> }
   /** what the copy-and-paste wallet is waiting on */
   walletAsk?: WalletAsk
   notice?: Notice
@@ -77,6 +80,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<Notice>()
   const answer = useRef<(p: string | null) => void>(undefined)
   const [walletAsk, setWalletAsk] = useState<WalletAsk>()
+  const [generateAsk, setGenerateAsk] = useState<AppState['generateAsk']>()
   const [importAsk, setImportAsk] = useState<AppState['importAsk']>()
   const meNow = useRef(me)
   meNow.current = me
@@ -87,14 +91,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const provider = passphraseProvider({
       persistence,
       ask: async (purpose) => {
-        const firstRun = (await persistence.list()).length === 0
+        const firstRun = firstPassphrase(await persistence.list()) // no passphrase-protected key held yet
         return new Promise<string | null>((res) => {
           answer.current = res
           setPrompt({ purpose, firstRun, error: wrong ? 'Wrong passphrase' : '', busy: false, seq: ++seq })
         })
       },
     })
-    const store = new BrowserKeyVault({ persistence, provider })
+    const store = new BrowserKeyVault({ persistence, provider, providers: [noneProvider({ persistence }), passkeyProvider({ persistence, rp: { name: 'Chain workspace' } })] })
     // Runs fn, re-asking on a wrong passphrase (the dialog stays open, busy, until fn settles).
     // ponytail: one dialog; a second concurrent prompt replaces the first (whose ask then never settles)
     async function unlocked<A>(fn: () => Promise<A>): Promise<A> {
@@ -128,7 +132,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       choose: (r) => ask((answer) => ({ id: ++asks, kind: 'choose', r, answer })),
       paste: (key, payload, purpose) => ask((answer) => ({ id: ++asks, kind: 'paste', key, payload, purpose, answer })),
     }
-    return { store, keys, unlocked, manual, storage: new IndexedDbWorkspaceStorage() }
+    // This browser's own New key / Import screen (App renders it): open until closed (null) or `make` succeeds; a
+    // failure (a cancelled passphrase or passkey sheet among them) goes back to the screen, which stays open
+    type Ask<A> = { answer(a: A | null): Promise<void> }
+    const screen = <A,>(show: (ask?: Ask<A>) => void, make: (a: A) => Promise<Address>) => () =>
+      new Promise<Address | null>((res) => show({
+        answer: async (a) => {
+          const made = a === null ? null : await unlocked(() => make(a))
+          show(undefined)
+          res(made)
+        },
+      }))
+    const local = {
+      generate: screen<Mechanism>(setGenerateAsk, (m) => store.generate(m)),
+      import: screen<{ key: Hex; m: Mechanism }>(setImportAsk, (a) => store.importKey(a.key, a.m)),
+      label: (a: Address) => store.mechanismOf(a).then(protectionLabel),
+    }
+    return { store, keys, unlocked, manual, local, storage: new IndexedDbWorkspaceStorage() }
   }, [])
   const take = () => { const a = answer.current; answer.current = undefined; return a }
   const warn = (e: unknown) => { if (!cancelled(e)) setNotice({ text: text(e), kind: 'warn' }) }
@@ -139,22 +159,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // (the Workspace, reopened per `me`, caches grants per wallet)
   const { wallets, prime, connects } = useMemo(() => appWallets({
     keys: core.keys, me: () => meNow.current, manual: core.manual, simpleUrl: SIMPLE_WALLET_URL, onAdded: (a) => void added(a),
-    local: {
-      generate: () => core.unlocked(() => core.store.generate()),
-      importKey: (k) => core.unlocked(() => core.store.importKey(k)),
-      // this browser's own Import screen (App renders it)
-      importUi: () => new Promise<Hex | null>((res) => setImportAsk({ answer: (k) => { setImportAsk(undefined); res(k) } })),
-    },
+    local: core.local,
   }), [])
 
-  // First run (no keys yet): generate one; else the last chosen key, or the first held.
+  // First run (no keys yet): generate one, protected with nothing (no prompt); else the last chosen key, or the first held.
   useEffect(() => {
     core.store.list().then(async (list) => {
       setHeld(list)
       const saved = remembered()?.toLowerCase()
       const pick = list.find((a) => a.toLowerCase() === saved) ?? list[0]
       if (pick) return setMe(pick)
-      await added(await core.unlocked(() => core.store.generate()))
+      await added(await core.store.generate('none'))
     }).catch(warn)
   }, [])
 
@@ -179,7 +194,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppState = {
     workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
-    wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, walletAsk, importAsk,
+    wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, walletAsk, generateAsk, importAsk,
     choose: use,
     lock: () => core.store.lock(),
     submitPassphrase: (p) => { setPrompt((x) => x && { ...x, busy: true, error: '' }); take()?.(p) },
