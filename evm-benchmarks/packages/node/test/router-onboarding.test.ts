@@ -4,7 +4,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { Onboarding } from '@evmb/contracts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
 import { NodeClient, NodeError, claimTx, codeHash, inviteTx, mined, setupTxs, GRANT_CREATE_CHAIN } from '../src/client'
-import { CHAIN_ID_RE, ensureOnboarding, issueTx, redeemTx, revokeTx } from '../src/onboarding'
+import { CHAIN_ID_RE, ensureRootIdentity, issueTx, redeemTx, revokeTx } from '../src/onboarding'
 import { NodeFault } from '../src/node'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
@@ -60,14 +60,14 @@ globalThis.fetch = ((u: RequestInfo | URL, init: RequestInit = {}) =>
 beforeEach(() => { ip = crypto.randomUUID() })
 
 describe('onboarding on root', () => {
-  test('health shows root.onboarding after ensureOnboarding; ensureOnboarding twice deploys once', async () => {
+  test('health shows root.onboarding after ensureRootIdentity; ensureRootIdentity twice deploys once', async () => {
     expect((await as(admin).health()).root!.onboarding).toBeNull()
     expect(await err(create(sue))).toEqual({ status: 503, error: 'onboarding not set up on root' })
-    const first = await ensureOnboarding(as(admin), admin)
+    const first = await ensureRootIdentity(as(admin), admin)
     onb = first.onboarding
     expect((await as(admin).health()).root!.onboarding).toBe(onb)
     const nonce = await as(admin).nonce('root')
-    expect(await ensureOnboarding(as(admin), admin)).toEqual(first)
+    expect(await ensureRootIdentity(as(admin), admin)).toEqual(first)
     expect(await as(admin).nonce('root')).toBe(nonce)
     expect(CHAIN_ID_RE.test(crypto.randomUUID())).toBe(true)
     expect(CHAIN_ID_RE.test(crypto.randomUUID().toUpperCase())).toBe(false)

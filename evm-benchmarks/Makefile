@@ -1,10 +1,13 @@
-.PHONY: dev app build test bench report soak-node throughput-node dev-services dev-services-status dev-services-stop clear-local e2e-node deploy
+.PHONY: dev app wallet build test bench report soak-node throughput-node dev-services dev-services-status dev-services-stop clear-local e2e-node deploy
 
 dev:     ## playground dev server (http://localhost:5173)
 	bun run web:dev
 
 app: ## new app on http://localhost:5174 (or the next free port) against the local worker
 	bun run --cwd packages/app dev
+
+wallet: ## simple wallet on http://localhost:5181 (the app's "Simple wallet"; run alongside make app)
+	bun examples/simple-wallet/serve.ts
 
 build:   ## static playground site -> packages/web/dist
 	bun run web:build
@@ -47,10 +50,14 @@ e2e-node: ## end-to-end against the local worker; starts it if needed, stops it 
 	if [ -n "$$started" ]; then $(DEV_SERVICES) stop; fi; exit $$rc
 
 # >>> @pritzlaff/project — managed by `project add/remove/update`; edits inside are overwritten
-.PHONY: snapshot dashboard adr risks gantt agile
+.PHONY: snapshot dashboard goals c4 celldeck adr decision-map risks gantt agile
 snapshot: ; npx project snapshot
 dashboard: ; npx project build
+goals: ; npx hoshin-kanri docs/goals/x-matrix.md
+c4: ; npx c4 docs/architecture/c4.md
+celldeck: ; npx celldeck docs/overview/deck.json
 adr: ; npx adr docs/adr/decisions.md
+decision-map: ; npx decision-map docs/map/map.md
 risks: ; npx risk-register docs/risks/risks.md
 gantt: ; npx gantt docs/schedule/schedule.md
 agile: ; npx agile docs/board/board.md

@@ -2,6 +2,73 @@
   "manifestVersion": 1,
   "tools": [
     {
+      "id": "goals",
+      "aliases": [],
+      "name": "Goals",
+      "tool": "Hoshin Kanri",
+      "package": "@pritzlaff/hoshin-kanri",
+      "bin": "hoshin-kanri",
+      "file": "docs/goals/x-matrix.md",
+      "srcEnv": "HK_SRC",
+      "homepage": "https://github.com/aaronp/Hoshin-Kanri",
+      "spec": "https://aaronp.github.io/Hoshin-Kanri/spec.md",
+      "viewer": "https://aaronp.github.io/Hoshin-Kanri/",
+      "dashboard": {
+        "tint": "#FFDCC6",
+        "question": "Do you know the main goal?",
+        "noLead": "Agree the breakthrough objective and how you will measure it."
+      },
+      "starter": "# Goals\n\n## Breakthrough objectives: 3–5 year\nslug: vision\n\n## Annual objectives: This year\nslug: goals\n\n## Top-level priorities: Improvement\nslug: priorities\n\n## Targets to improve: Metrics\nslug: kpis\n",
+      "order": 0
+    },
+    {
+      "id": "architecture",
+      "aliases": [
+        "c4"
+      ],
+      "name": "Architecture",
+      "tool": "C4 diagrams",
+      "package": "@pritzlaff/c4",
+      "bin": "c4",
+      "file": "docs/architecture/c4.md",
+      "srcEnv": "C4_SRC",
+      "homepage": "https://github.com/aaronp/c4",
+      "spec": "https://aaronp.github.io/c4/spec.md",
+      "viewer": "https://aaronp.github.io/c4/",
+      "dashboard": {
+        "tint": "#D6E1FF",
+        "question": "Do you know how it’s built?",
+        "noLead": "Sketch the context, containers and components as C4 diagrams."
+      },
+      "starter": "# Model: Project\n",
+      "order": 1
+    },
+    {
+      "id": "overview",
+      "aliases": [
+        "celldeck"
+      ],
+      "name": "Overview",
+      "tool": "Cell Deck",
+      "package": "@pritzlaff/celldeck",
+      "bin": "celldeck",
+      "file": "docs/overview/deck.json",
+      "srcEnv": null,
+      "homepage": "https://github.com/aaronp/celldeck",
+      "spec": "https://aaronp.github.io/celldeck/deck.schema.json",
+      "viewer": "https://aaronp.github.io/celldeck/",
+      "dashboard": {
+        "tint": "#F3DCF5",
+        "question": "Can you explain/visualise it?",
+        "noLead": "Draw the moving parts as bubbles and save the views you would walk someone through."
+      },
+      "card": {
+        "script": "cards/celldeck.mjs"
+      },
+      "starter": "{\n  \"version\": 1,\n  \"scene\": { \"bubbles\": [], \"elements\": [], \"links\": [] },\n  \"camera\": { \"x\": 0, \"y\": 0, \"zoom\": 1 },\n  \"views\": []\n}\n",
+      "order": 2
+    },
+    {
       "id": "decisions",
       "aliases": [
         "adr"
@@ -21,6 +88,29 @@
         "noLead": "Record each decision with its options and the trade-off you chose."
       },
       "order": 3
+    },
+    {
+      "id": "map",
+      "aliases": [
+        "decision-map"
+      ],
+      "name": "Map",
+      "tool": "Decision map",
+      "package": "@pritzlaff/decision-map",
+      "bin": "decision-map",
+      "file": "docs/map/map.md",
+      "srcEnv": null,
+      "homepage": "https://github.com/aaronp/decision-map",
+      "spec": "https://aaronp.github.io/decision-map/README.md",
+      "viewer": "https://aaronp.github.io/decision-map/",
+      "dashboard": {
+        "tint": "#D8F0DC",
+        "question": "Do you know what everyone thinks matters?",
+        "noLead": "Map the question, the arguments for and against, and how much each one weighs."
+      },
+      "card": false,
+      "starter": "# root\n",
+      "order": 4
     },
     {
       "id": "risks",

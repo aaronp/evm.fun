@@ -58,13 +58,13 @@ Every request except `/health` is signed (`cf-chain v1` EIP-191 message over met
 | `GET /chains/<id>` | readers | chain id, head, admin, `access`, `aliases` |
 | `POST /chains/<id>/submit` | writers | `{ txs }`: one block of the txs the node accepts, in order; answers per tx (see below) |
 | `GET /chains/<id>/nonce` | anyone signed | `{ nonce, access }`: the signer's nonce and the chain's `ChainAccess` address (not secret: a joining device needs it for its claim) |
-| `GET /chains/root/codes` | root admin | issued codes (hash, expiry, uses left, who redeemed) |
+| `GET /chains/root/codes` | root admin (ChainAccess `isAdmin`: a key of `me`; on an old ChainAccess, `admin()`) | issued codes (hash, expiry, uses left, who redeemed) |
 
 CORS allows `https://mychain.dev`, `https://aaronp.github.io` and `http://localhost:*`. Failed redeems and joins: 10 per IP per chain per 10 minutes, then `429`. Bodies are capped before auth: `POST /chains` at 8 MiB (`MAX_CREATE_BYTES` in `src/client.ts`; evm.fun refuses a larger chain before using a code), `POST /chains/:id/submit` at 512 KiB (`MAX_SUBMIT_BYTES`), every other route at 64 KiB; over the cap is `413`. A root invite is a deploy code only if it grants `GRANT_CREATE_CHAIN`; a reader/writer invite is refused (`403 not a deploy code`). If the chain creation fails after the redeem, the code stays used and `codes` lists that use as `failed: <error>`.
 
 ## Local services
 
-`make dev-services` starts the worker with `wrangler dev` on `http://127.0.0.1:8799` (state in `.run/node-state`, pid and log in `.run/`), generates `.env.local` with a `ROOT_ADMIN_KEY` if missing and creates the root chain. `make dev-services-status` and `make dev-services-stop` report and stop it. `make e2e-node` runs `scripts/e2e.ts` against it (issue a code, deploy, and every refusal); it starts the worker if needed and stops it only if it started it. Only the root admin's address reaches the worker (`--var ROOT_ADMIN:<address>`).
+`make dev-services` starts the worker with `wrangler dev` on `http://127.0.0.1:8799` (state in `.run/node-state`, pid and log in `.run/`), generates `.env.local` with a `ROOT_ADMIN_KEY` if there is no root yet and creates the root chain with its identity (`me`, Profile, Session, Onboarding; `me` is the admin). A rerun only reads `/health`, so it is safe after the root key is removed from `me`. `make dev-services-status` and `make dev-services-stop` report and stop it. `make e2e-node` runs `scripts/e2e.ts` against it (issue a code, deploy, and every refusal); it starts the worker if needed and stops it only if it started it. Only the root admin's address reaches the worker (`--var ROOT_ADMIN:<address>`), and it only authorises creating root; listing codes follows root's `isAdmin`.
 
 ## Deploying (live)
 
@@ -147,8 +147,41 @@ Known limits:
 
 Design: [onboarding codes](../../docs/superpowers/specs/2026-11-25-onboarding-codes-design.md); decision: ADR-0026. Codes, redemptions and issuers live in contracts on the root chain (`IAllows`, `AllowList`, `Onboarding` in `@evmb/contracts`), not in worker SQL.
 
-- **Bootstrap.** `scripts/bootstrap.ts` (run by `make dev-services` and `make deploy`; idempotent, so it upgrades an existing root) deploys `AllowList([admin key])` and `Onboarding(allowList)` and registers the alias `onboarding` on root's `Aliases`. `GET /health` gains `root.onboarding`, the Onboarding address, so a redeemer who can't read root knows where to send `redeem`.
+- **Bootstrap.** `scripts/bootstrap.ts` (run by `make dev-services` and `make deploy`) decides from `GET /health` alone, so a root key rotated out of `me` can rerun it: no root → create it, then its identity; root without `onboarding` → its identity; otherwise nothing. The identity (`ensureRootIdentity`, plan 30) is one block from the root key: `KeyGroup` `me` (the root key, `root admin`), `Profile(me)`, `Session(profile)`, `Onboarding(me)`, aliases `me`, `profile`, `sessions` (builtin recipes, as the app's Set up identity) and `onboarding`, `ChainAccess.setSessions`, then `setAdmin(me)`. `GET /health` has `root.onboarding`, the Onboarding address, so a redeemer who can't read root knows where to send `redeem`. Older roots keep their `AllowList` issuers.
 - **Redeem form of `POST /chains`.** Body `{ chainId, dump, setup, redeem? }`, `chainId` a lowercase UUID. `redeem` is a raw tx from the request signer to `root.onboarding` calling `redeem(code, chainId)` with the same `chainId`, no value or access list; it is prechecked like a claim (under the failed-redeem rate limit), mined on root as its own block, then the worker asks `isDeployAllowed(signer, chainId)` and creates the chain with the signer as admin. The `claim` form and the root create are unchanged. A failed create keeps the grant: resend the same body without `redeem`. A chain that exists is `409` `chain already exists`.
 - **Refusal reasons** (exact): `no such code`, `code expired`, `code used up`, `code revoked`, `bad code` (4-16 chars of `A-Z 0-9` after the app drops spaces and `-` and upper-cases), `bad chain id`, `chain id taken`, `issuers only`, `not allowed to create this chain` (`403`: nobody but the granted signer may create that `chainId`).
-- **Second admin.** Issuing and revoking are root txs, so an issuer needs two entries: the `AllowList` (`add`, sent by an existing issuer) and root `ChainAccess` writer. Only the first is enough to pass the contract, and only the second lets the tx reach root. The last entity can't be removed from the AllowList.
+- **Second admin.** Add its key to root's `me` (`KeyGroup.add`, by a key of `me`): that makes it ChainAccess admin and an issuer. On an older root (an `AllowList` as issuers) it needs the `AllowList` entry and a root `ChainAccess` writer.
 - **Run it.** `make e2e-node` also runs `packages/workspace/scripts/e2e-onboarding.ts`: issue, redeem, create, the main refusals, and the retry without `redeem`. Root must stay read-closed (risk R62).
+
+# HTTP APIs over contracts (plan 28, t-151)
+
+`GET /chains/<chain>/api/<api>/<path…>?<query>` serves a contract's view and pure functions as JSON. `<api>` is the name of a built-in `HttpApi` contract in the chain's Aliases (recipe `builtin:http-api;sha256=<hex of creation bytecode>`, type `API`). The request is signed like every route, but there is **no chain `canRead` check**: the API's own callers list decides, so a caller who can't read the chain still gets answers. The read is an `eth_call` on the head state with `from` = the signer, never a state change.
+
+`IHttpApi` (`packages/contracts/src/IHttpApi.sol`) is the interface the worker needs: `target() returns (address)`, `routes() returns (string)`, `canCall(address) returns (bool)`. `HttpApi` implements it with `admin` (the deployer), editors (may `setRoutes`) and callers; `canCall` is admin, editor or caller. A custom contract with these three functions works too and decides its own `canCall`. `HttpApi` creation and `setRoutes` use a 10M gas limit.
+
+| Status | Body |
+|---|---|
+| `200` | `{"result": …}` |
+| `401` | `bad, missing, expired or replayed signature` (before the handler, as for every signed route) |
+| `403` | `{"error": "not a caller of <api>"}` |
+| `404` | `no such chain`, `no such API`, `<api> isn't an API` (the name is an ordinary contract) or `no such route` |
+| `400` | `bad <param>: <reason>` (missing or unparsable argument) |
+| `422` | `{"error": "<revert reason>"}` |
+| `500` | `bad routes` (the stored mapping doesn't validate), or `can't read <api>: <reason>` |
+
+Mapping (the `routes()` text, at most 8 KiB, validated by `parseMapping` in `src/api.ts`, the same code the app uses): `{ "version": 1, "functions": [ABI view/pure entries], "routes": [{ "path", "fn" }] }`. At most 64 routes, unique paths, segments `[A-Za-z0-9_-]+` or `:param`, every `fn` in `functions`, every `:param` an input of it. Path segments are `%XX`-decoded before matching. Arguments: a `:param` by input name, the others from the query by name (an unnamed input, such as a public mapping getter's key, is `argument 1`, `argument 2` …), parsed by ABI type as the app's `AbiForm` does (integers exact, `bool` `true`/`false`, arrays and tuples as JSON).
+
+JSON out: bigints as decimal strings, bytes as `0x` hex, structs as objects keyed by output names (an array when unnamed); one output is that value, several are an object by names (an array when unnamed).
+
+Alias probing: the `404` and `403` messages differ, so a signed caller can learn which API names exist on a chain (risk R81).
+
+# Sessions: the per-contract gate (plan 29, t-151)
+
+ADR-0027 amends "the chain ACL checks the submitting key only". When the chain's `ChainAccess` has `canCall` and `sessions()` is set, a signer that isn't a writer is checked per tx (`src/acl.ts`, `src/service.ts`):
+
+- **Submit.** A creation is refused per tx (`invalid`): `<signer> can't deploy contracts on this chain`. Any other tx is mined only if `canCall(signer, to, true, now)`; otherwise `invalid`: `<signer> can't write to <to> on this chain`. A tx with an authorization list (7702) from a non-writer is refused (`invalid`): `<signer> can't send authorizations on this chain`. Granted txs in the same submit are still mined. A resent tx the key already holds is gated too.
+- **`POST /chains/<id>/call`** `{ to, data }` runs `eth_call` as the signer when `canCall(signer, to, false, now)` (members too). `200 { result }`; `403 <signer> can't read <to> on this chain`; `400 to must be an address`, `400 data must be hex`; a revert is `422 { "error": "<reason>" }`.
+- `GET state`, `blocks`, `subscribe`, `nodes` and the chain info stay members-only: a session key gets 403.
+- `now` is the worker's clock (`now()` in `router.ts`), so a session that expired with no block since is refused. A ChainAccess with no `canCall`, or `sessions()` zero, behaves as before.
+- `NodeClient.call(chain, to, data)` signs the call. `src/sessions.ts` is pure: the message types (`evmb:session-request`, `evmb:session`, `evmb:session-refused`, version 1), `parseSessionRequest`, `abiHash(abi)` (keccak256 of the sorted function signatures joined by `\n`), `siteHash(origin, key)`, `MAX_SESSION_S`.
+- CORS (`ORIGINS` in `router.ts`) still allows only mychain.dev, aaronp.github.io and localhost, so a real external site can't call the worker yet (risk R87).

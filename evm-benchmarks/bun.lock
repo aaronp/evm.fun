@@ -12,7 +12,11 @@
       "devDependencies": {
         "@pritzlaff/adr": "^1.2.0",
         "@pritzlaff/agile": "^1.2.1",
+        "@pritzlaff/c4": "^0.1.0",
+        "@pritzlaff/celldeck": "^0.1.2",
+        "@pritzlaff/decision-map": "^0.1.1",
         "@pritzlaff/gantt": "^1.0.2",
+        "@pritzlaff/hoshin-kanri": "^1.0.5",
         "@pritzlaff/project": "^0.1.1",
         "@pritzlaff/risk-register": "^0.2.0",
         "@types/bun": "^1.4.4",
@@ -39,8 +43,19 @@
     "packages/app": {
       "name": "@evmb/app",
       "dependencies": {
+        "@codemirror/language": "^6.11.0",
+        "@codemirror/state": "^6.5.2",
+        "@codemirror/view": "^6.38.0",
+        "@evmb/contracts": "workspace:*",
         "@evmb/keys": "workspace:*",
+        "@evmb/solc": "workspace:*",
         "@evmb/workspace": "workspace:*",
+        "@lezer/highlight": "^1.2.1",
+        "@mychain/signer": "workspace:*",
+        "@mychain/wallet-local": "workspace:*",
+        "@mychain/wallet-window": "workspace:*",
+        "@replit/codemirror-lang-solidity": "^6.0.2",
+        "codemirror": "^6.0.2",
         "react": "^19",
         "react-dom": "^19",
         "revm-wasm": "0.3.1",
@@ -142,6 +157,21 @@
         "webevm": "0.9.1",
       },
     },
+    "packages/signer": {
+      "name": "@mychain/signer",
+      "version": "0.1.0",
+      "peerDependencies": {
+        "viem": "^2.58.1",
+      },
+    },
+    "packages/solc": {
+      "name": "@evmb/solc",
+      "devDependencies": {
+        "@evmb/contracts": "workspace:*",
+        "@openzeppelin/contracts": "5.6.1",
+        "solc": "0.8.38",
+      },
+    },
     "packages/swap": {
       "name": "@evmb/swap",
       "dependencies": {
@@ -152,6 +182,23 @@
         "@evmb/approach-02-seq-memory": "workspace:*",
         "@evmb/contracts": "workspace:*",
         "webevm": "0.9.1",
+      },
+    },
+    "packages/wallet-local": {
+      "name": "@mychain/wallet-local",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mychain/signer": "workspace:*",
+      },
+      "peerDependencies": {
+        "viem": "^2.58.1",
+      },
+    },
+    "packages/wallet-window": {
+      "name": "@mychain/wallet-window",
+      "version": "0.1.0",
+      "dependencies": {
+        "@mychain/signer": "workspace:*",
       },
     },
     "packages/web": {
@@ -169,6 +216,7 @@
         "@evmb/node": "workspace:*",
         "@evmb/orderbook": "workspace:*",
         "@evmb/pool": "workspace:*",
+        "@evmb/solc": "workspace:*",
         "@evmb/swap": "workspace:*",
         "@lezer/highlight": "^1.2.1",
         "@openzeppelin/contracts": "5.6.1",
@@ -198,9 +246,13 @@
         "@evmb/contracts": "workspace:*",
         "@evmb/keys": "workspace:*",
         "@evmb/node": "workspace:*",
+        "@mychain/signer": "workspace:*",
         "revm-wasm": "0.3.1",
         "viem": "^2.58.1",
         "webevm": "0.9.1",
+      },
+      "devDependencies": {
+        "@mychain/wallet-local": "workspace:*",
       },
     },
   },
@@ -377,6 +429,8 @@
 
     "@evmb/pool": ["@evmb/pool@workspace:packages/pool"],
 
+    "@evmb/solc": ["@evmb/solc@workspace:packages/solc"],
+
     "@evmb/swap": ["@evmb/swap@workspace:packages/swap"],
 
     "@evmb/web": ["@evmb/web@workspace:packages/web"],
@@ -453,6 +507,12 @@
 
     "@marijn/find-cluster-break": ["@marijn/find-cluster-break@1.0.4", "", {}, "sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ=="],
 
+    "@mychain/signer": ["@mychain/signer@workspace:packages/signer"],
+
+    "@mychain/wallet-local": ["@mychain/wallet-local@workspace:packages/wallet-local"],
+
+    "@mychain/wallet-window": ["@mychain/wallet-window@workspace:packages/wallet-window"],
+
     "@noble/ciphers": ["@noble/ciphers@1.3.0", "", {}, "sha512-2I0gnIVPtfnMw9ee9h1dJG7tp81+8Ob3OJb3Mv37rx5L40/b0i7djjCVvGOVqc9AEIQyvyu1i6ypKdFw8R8gQw=="],
 
     "@noble/curves": ["@noble/curves@1.9.1", "", { "dependencies": { "@noble/hashes": "1.8.0" } }, "sha512-k11yZxZg+t+gWvBbIswW0yoJlu8cHOC7dhunwOzoWH/mXGBiYyR4YY6hAEK/3EUs4UpB8la1RfdRpeGsFHkWsA=="],
@@ -471,7 +531,15 @@
 
     "@pritzlaff/agile": ["@pritzlaff/agile@1.2.1", "", { "bin": { "agile": "bin/agile.mjs" } }, "sha512-XEtX+fjhcP3sa1Aq0eyy9OG/yc7AOspuyq7wPpX+TdP56bWWKG7S1W6qWdDqZGlpbBqhPSOZp05+drztk9Qx9Q=="],
 
+    "@pritzlaff/c4": ["@pritzlaff/c4@0.1.0", "", { "bin": { "c4": "bin/c4.mjs" } }, "sha512-rmc1AZSZbZKos7FY+qyEyBqR7k0vw2cg3zTsu9Jsd3ctGa4SU/yu6WmGMbfCoDXmOurI/PIyUFq2TRsvJ2BFSg=="],
+
+    "@pritzlaff/celldeck": ["@pritzlaff/celldeck@0.1.2", "", { "bin": { "celldeck": "bin/celldeck.mjs" } }, "sha512-bkjZfK1m06jAsPtB3a+C8W4R8mYSZjGZxqADfqiLw6C3sYOnTiv49sIIqANimY644DKRNxDInftBQOvBcdn0LA=="],
+
+    "@pritzlaff/decision-map": ["@pritzlaff/decision-map@0.1.1", "", { "bin": { "decision-map": "bin/decision-map.mjs" } }, "sha512-kPDFYuvfpiyklPuugU/j8v2Y+P9D3U9GZC199b3n8oAJrqyUj0aY0KPQMft/LJq3Re9xYPIwL6TrSvRDBRw2jg=="],
+
     "@pritzlaff/gantt": ["@pritzlaff/gantt@1.0.2", "", { "bin": { "gantt": "bin/gantt.mjs" } }, "sha512-JUGGkq659IUdsMxzIqJYhzOrZuR3Dke9te6ZGJWt87id3PhAs/s9Ob9UtPrF5nAactiURMM57DnFJycMVfifhw=="],
+
+    "@pritzlaff/hoshin-kanri": ["@pritzlaff/hoshin-kanri@1.0.5", "", { "bin": { "hoshin-kanri": "bin/hoshin-kanri.mjs" } }, "sha512-PAA5FWbtUjoN6xqtX998YJOro6FJMRw/NhdBz4YUNdm5YfK96+DBmzDJRVpYcHZiQYkcECtYYyHB1SN7/LGl3g=="],
 
     "@pritzlaff/project": ["@pritzlaff/project@0.1.1", "", { "bin": { "project": "bin/project.mjs" } }, "sha512-UZVyOpS2Jt2WakEMp1ZaY1ed3hh4gKCd217Hjlnm1v8SDVE8ARmli/7v712tbebRzQlunDNFo9VTKFSDp74yvQ=="],
 

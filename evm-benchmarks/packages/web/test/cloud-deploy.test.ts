@@ -307,3 +307,11 @@ test('Cloud sits under Setup after Chains; it renders the node and checks it; co
   expect(html).toContain('Chains you follow')
   expect([expiresIn(100, 200), expiresIn(500, 200), expiresIn(200 + 7200, 200), expiresIn(200 + 2 * 86400, 200)]).toEqual(['expired', '5 min', '2 h', '2 days'])
 })
+
+test('isRootAdmin: plain admin or a member with role admin (me-group root)', async () => {
+  const { isRootAdmin } = await import('../src/cloud/node')
+  const k = '0xAbC0000000000000000000000000000000000001', g = '0x00000000000000000000000000000000000000a1'
+  expect(isRootAdmin({ admin: k, members: [] }, k.toLowerCase())).toBe(true)
+  expect(isRootAdmin({ admin: g, members: [{ address: k, role: 'admin' }] }, k.toLowerCase())).toBe(true)
+  expect(isRootAdmin({ admin: g, members: [{ address: k, role: 'writer' }] }, k)).toBe(false)
+})

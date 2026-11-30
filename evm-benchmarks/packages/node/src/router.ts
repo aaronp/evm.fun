@@ -1,13 +1,14 @@
 // HTTP routing for the chain worker, independent of Durable Objects.
 // `handle` does CORS and finds the chain; each chain is a `ChainHost` (one Durable Object in the worker, or an
 // in-process object in tests) that authenticates, keeps its own single-use request nonces, and runs its ChainService.
-import type { Address, Hex } from 'viem'
+import { isAddress, isHex, type Address, type Hex } from 'viem'
 import type { SerializedState } from 'webevm'
 import { recoverSigner, SKEW_S } from './auth'
 import type { Sql } from './sql'
 import { ChainService, ServiceError, checkSetup } from './service'
 import type { NodeConfig } from './node'
 import { CHAIN_ID_RE } from './onboarding'
+import { serveApi } from './api'
 import { MAX_CREATE_BYTES, MAX_SUBMIT_BYTES, type BlockSummary, type CreateChainRequest } from './client'
 
 /** A request as a chain sees it (plain data, so it crosses a Durable Object RPC boundary). */
@@ -68,7 +69,7 @@ export async function handle(req: Request, deps: RouterDeps): Promise<Response> 
   try {
     if (req.method === 'GET' && url.pathname === '/health') return json({ status: 200, body: { ok: true, root: await deps.chain('root').rootInfo() } })
     // POST /chains goes to the root chain: it checks the code, then creates the new chain
-    const id = url.pathname === '/chains' ? 'root' : url.pathname.match(/^\/chains\/([\w-]{1,64})(\/[\w-]*)?$/)?.[1]
+    const id = url.pathname === '/chains' ? 'root' : url.pathname.match(/^\/chains\/([\w-]{1,64})(\/[\w-]*|\/api\/.+)?$/)?.[1]
     if (!id) return json({ status: 404, body: { error: 'not found' } })
     if (req.method === 'GET' && url.pathname === `/chains/${id}/subscribe`) {
       if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') return json({ status: 426, body: { error: 'expected a websocket upgrade' } })
@@ -177,7 +178,8 @@ export class ChainHost implements ChainHandleLike {
     const route = `${r.method} ${rest.join('/')}`
     const isRoot = id === 'root'
     await this.#ready(id)
-    const known = url.pathname === '/chains' ? isRoot && r.method === 'POST' : ['GET ', 'POST submit', 'GET nonce', 'GET state', 'GET blocks', 'GET subscribe', 'GET nodes', 'POST join', ...(isRoot ? ['GET codes'] : [])].includes(route)
+    const isApi = r.method === 'GET' && rest[0] === 'api' && rest.length >= 3
+    const known = url.pathname === '/chains' ? isRoot && r.method === 'POST' : isApi || ['GET ', 'POST submit', 'POST call', 'GET nonce', 'GET state', 'GET blocks', 'GET subscribe', 'GET nodes', 'POST join', ...(isRoot ? ['GET codes'] : [])].includes(route)
     if (!known) return { status: 404, body: { error: 'not found' } }
     if (url.pathname !== '/chains' && !this.service) return { status: 404, body: { error: 'no such chain' } }
     const signer = await this.#auth(r)
@@ -185,6 +187,7 @@ export class ChainHost implements ChainHandleLike {
     const s = this.service!
 
     if (url.pathname === '/chains') return this.#createChain(signer, r)
+    if (isApi) return this.#api(s, signer as Address, rest, url.searchParams)
     switch (route) {
       case 'GET ':
         if (!(await s.canRead(signer))) throw new ServiceError(403, `${signer} is not a reader of this chain`)
@@ -194,6 +197,12 @@ export class ChainHost implements ChainHandleLike {
         if (!Array.isArray(txs) || !txs.length) throw new ServiceError(400, 'txs must be a non-empty array')
         if (txs.length > MAX_SUBMIT_TXS) throw new ServiceError(400, `at most ${MAX_SUBMIT_TXS} txs per submit`)
         return { status: 200, body: await s.submit(signer, txs, now()) }
+      }
+      case 'POST call': { // a read of one contract: by a session key granted it, or (sessions off) a chain reader
+        const { to, data } = parse<{ to: Address; data: Hex }>(r.body)
+        if (typeof to !== 'string' || !isAddress(to, { strict: false })) throw new ServiceError(400, 'to must be an address')
+        if (typeof data !== 'string' || !isHex(data, { strict: true })) throw new ServiceError(400, 'data must be hex')
+        return { status: 200, body: { result: await s.callAs(signer, to, data, now()) } }
       }
       case 'GET state':
         await this.#reader(s, signer)
@@ -222,9 +231,14 @@ export class ChainHost implements ChainHandleLike {
         // access isn't secret: a joining device needs it to build its claim before it can read the chain
         return { status: 200, body: { nonce: await s.nonceOf(signer), access: s.access } }
       default: // GET codes
-        if (signer !== this.cfg.rootAdmin.toLowerCase()) throw new ServiceError(403, 'only the root admin can list codes')
+        if (!(await s.acl.isAdmin(signer as Address))) throw new ServiceError(403, 'only the root admin can list codes')
         return { status: 200, body: await s.codes() }
     }
+  }
+
+  /** GET api/<api>/<path…>: no chain read check; the API's own callers list decides, and the read runs as the signer. */
+  #api(s: ChainService, signer: Address, [, api, ...path]: string[], query: URLSearchParams): Promise<Reply> {
+    return serveApi({ call: (to, data, from) => s.readAs(from, to, data), alias: (n) => s.alias(n) }, signer, api!, path.join('/'), query)
   }
 
   async #reader(s: ChainService, signer: string) {

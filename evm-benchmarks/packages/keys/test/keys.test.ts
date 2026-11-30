@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { hexToBytes, recoverMessageAddress, type Hex } from 'viem'
-import { BrowserKeyStore, KeyNotFound, MemoryKeyPersistence, WrongPassphrase, passphraseProvider, type StoredKey } from '../src'
+import { BrowserKeyVault, KeyNotFound, MemoryKeyPersistence, WrongPassphrase, firstPassphrase, noneProvider, passphraseProvider, type StoredKey } from '../src'
 
 function setup(answers: (string | null)[] | string = 'hunter2', persistence = new MemoryKeyPersistence()) {
   const asked: string[] = []
@@ -9,17 +9,17 @@ function setup(answers: (string | null)[] | string = 'hunter2', persistence = ne
     asked.push(purpose)
     return typeof answers === 'string' ? answers : (answers.shift() ?? null)
   }
-  const store = new BrowserKeyStore({ persistence, provider: passphraseProvider({ persistence, ask }) })
+  const store = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask }) })
   return { store, persistence, asked }
 }
 
-const sign = (store: BrowserKeyStore, a: Hex, purpose = 'test') =>
+const sign = (store: BrowserKeyVault, a: Hex, purpose = 'test') =>
   store.resolve(a, purpose).then((s) => s.withSigner((signer) => signer.signMessage({ message: 'hi' })))
 
 const includes = (hay: Uint8Array, needle: Uint8Array) =>
   Buffer.from(hay).indexOf(Buffer.from(needle)) !== -1
 
-describe('BrowserKeyStore', () => {
+describe('BrowserKeyVault', () => {
   test('generate → list/hasKey; resolve signs a message recoverable to the address', async () => {
     const { store } = setup()
     const a = await store.generate()
@@ -100,12 +100,45 @@ describe('BrowserKeyStore', () => {
     const persistence = new MemoryKeyPersistence()
     const asked: string[] = []
     const provider = passphraseProvider({ persistence, ask: async (p) => (asked.push(p), 'pw') })
-    const store = new BrowserKeyStore({ persistence, provider, idleLockMs: 20 })
+    const store = new BrowserKeyVault({ persistence, provider, idleLockMs: 20 })
     const a = await store.generate()
     await Bun.sleep(60)
     await sign(store, a)
     expect(asked.length).toBe(2)
     store.lock()
+  })
+
+  test('isOpen: false locked, true after use, false after lock; none always open; unknown false; never asks', async () => {
+    const { store, asked } = setup()
+    const a = await store.generate()
+    store.lock()
+    asked.length = 0
+    expect(await store.isOpen(a)).toBe(false)
+    await sign(store, a)
+    expect(await store.isOpen(a)).toBe(true)
+    expect(await store.isOpen(a.toLowerCase() as Hex)).toBe(true)
+    store.lock()
+    expect(await store.isOpen(a)).toBe(false)
+    expect(await store.isOpen(privateKeyToAccount(generatePrivateKey()).address)).toBe(false)
+    const persistence = new MemoryKeyPersistence()
+    const n = new BrowserKeyVault({ persistence, provider: noneProvider({ persistence }) })
+    const b = await n.generate()
+    n.lock()
+    expect(await n.isOpen(b)).toBe(true)
+    expect(asked.length).toBe(1)
+  })
+
+  test('onLock fires on lock() and on the idle timer', async () => {
+    const persistence = new MemoryKeyPersistence()
+    let n = 0
+    const provider = passphraseProvider({ persistence, ask: async () => 'pw' })
+    const store = new BrowserKeyVault({ persistence, provider, idleLockMs: 10, onLock: () => n++ })
+    await store.generate()
+    store.lock()
+    expect(n).toBe(1)
+    await store.generate()
+    await Bun.sleep(50)
+    expect(n).toBe(2)
   })
 
   test('unknown address → KeyNotFound', async () => {
@@ -138,10 +171,141 @@ describe('BrowserKeyStore', () => {
     store.lock()
   })
 
+  test('remove forgets the key without prompting or locking others', async () => {
+    const { store, asked } = setup()
+    const a = await store.generate()
+    const b = await store.generate()
+    const askedBefore = asked.length
+    await store.remove(a.toLowerCase() as Hex)
+    expect(await store.list()).toEqual([b])
+    expect(await store.hasKey(a)).toBe(false)
+    expect(await store.isOpen(a)).toBe(false)
+    expect(await store.isOpen(b)).toBe(true)
+    await expect(sign(store, a)).rejects.toBeInstanceOf(KeyNotFound)
+    await store.remove(a) // absent: no-op
+    expect(asked.length).toBe(askedBefore)
+  })
+
+  test('remove in one vault: another vault over the same storage fails with KeyNotFound, no onLock', async () => {
+    let locks = 0
+    const persistence = new MemoryKeyPersistence()
+    const mk = () => new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }), onLock: () => { locks++ } })
+    const one = mk(), two = mk()
+    const a = await one.generate()
+    await sign(two, a) // cached in two
+    await one.remove(a)
+    await expect(sign(two, a)).rejects.toBeInstanceOf(KeyNotFound)
+    expect(await two.isOpen(a)).toBe(false)
+    expect(locks).toBe(0)
+  })
+
+  test('a scope held before a removal (another tab) cannot sign with the deleted key', async () => {
+    const persistence = new MemoryKeyPersistence()
+    const mk = () => new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+    const one = mk(), two = mk()
+    const a = await one.generate()
+    const scope = await two.resolve(a, 'test')
+    await one.remove(a)
+    await expect(scope.withSigner(async (s) => s.address)).rejects.toBeInstanceOf(KeyNotFound)
+  })
+
   test('ensureMeta never replaces an existing value', async () => {
     const p = new MemoryKeyPersistence()
     const first = await p.ensureMeta('wallet-salt', () => new Uint8Array([1]))
     expect(await p.ensureMeta('wallet-salt', () => new Uint8Array([2]))).toEqual(first)
     expect(await p.getMeta('wallet-salt')).toEqual(new Uint8Array([1]))
+  })
+})
+
+describe('mechanisms', () => {
+  function vault(answers: (string | null)[] | string = 'pw') {
+    const persistence = new MemoryKeyPersistence()
+    const asked: string[] = []
+    const ask = async (p: string) => {
+      asked.push(p)
+      return typeof answers === 'string' ? answers : (answers.shift() ?? null)
+    }
+    const store = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask }), providers: [noneProvider({ persistence })] })
+    return { store, persistence, asked }
+  }
+
+  test('none: generate and sign without asking', async () => {
+    const persistence = new MemoryKeyPersistence()
+    const provider = passphraseProvider({ persistence, ask: async () => { throw new Error('asked') } })
+    const store = new BrowserKeyVault({ persistence, provider, providers: [noneProvider({ persistence })] })
+    const a = await store.generate('none')
+    store.lock()
+    const sig = await sign(store, a)
+    expect(await recoverMessageAddress({ message: 'hi', signature: sig })).toBe(a)
+    expect(await store.mechanismOf(a)).toBe('none')
+    expect((await persistence.getMeta('none-secret'))!.length).toBe(32)
+  })
+
+  test('each key opens with its own mechanism', async () => {
+    const { store, asked } = vault()
+    const n = await store.generate('none')
+    const p = await store.generate()
+    expect(await store.mechanismOf(p)).toBe('passphrase')
+    store.lock()
+    asked.length = 0
+    await sign(store, n)
+    expect(asked.length).toBe(0)
+    await sign(store, p)
+    expect(asked.length).toBe(1)
+  })
+
+  test('held-key check is per mechanism', async () => {
+    const { store, persistence } = vault(['first', 'other'])
+    await store.generate('none')
+    await store.generate('passphrase')
+    const before = await persistence.list()
+    expect(await store.generate('passphrase').catch((e) => e)).toBeInstanceOf(WrongPassphrase)
+    expect(await persistence.list()).toEqual(before)
+  })
+
+  test('firstPassphrase: no passphrase key held yet', async () => {
+    const { store, persistence } = vault()
+    expect(firstPassphrase([])).toBe(true)
+    await store.generate('none')
+    expect(firstPassphrase(await persistence.list())).toBe(true)
+    await store.generate('passphrase')
+    expect(firstPassphrase(await persistence.list())).toBe(false)
+  })
+
+  test('unknown mechanism → a readable error naming it', async () => {
+    const { store, persistence } = vault()
+    const a = await store.generate('none')
+    const [e] = await persistence.list()
+    await persistence.store({ ...e!, ref: { mechanism: 'passkey-prf', credentialId: 'x' } })
+    store.lock()
+    await expect(sign(store, a)).rejects.toThrow('passkey-prf')
+    await expect(store.generate('passkey-prf')).rejects.toThrow('passkey-prf')
+  })
+
+  test('none key whose secret changed → readable error, not WrongPassphrase, opened once', async () => {
+    const persistence = new MemoryKeyPersistence()
+    const none = noneProvider({ persistence })
+    let opened = 0
+    const provider = { ...none, withUnlocked: (o: any, fn: any) => (opened++, none.withUnlocked(o, fn)) }
+    const store = new BrowserKeyVault({ persistence, provider })
+    const a = await store.generate()
+    store.lock()
+    ;(persistence as any).meta.set('none-secret', new Uint8Array(32))
+    opened = 0
+    const err = await sign(store, a).catch((e) => e)
+    expect(err).not.toBeInstanceOf(WrongPassphrase)
+    expect(err.message).toBe("This key couldn't be opened with its stored secret.")
+    expect(opened).toBe(1)
+  })
+
+  test('importKey(k, "none") of a held key returns it with no prompt', async () => {
+    const { store, asked } = vault()
+    const pk = generatePrivateKey()
+    const a = await store.importKey(pk, 'none')
+    expect(await store.importKey(pk, 'none')).toBe(a)
+    expect(await store.importKey(pk)).toBe(a)
+    expect(asked).toEqual([])
+    expect(await store.mechanismOf(a)).toBe('none')
+    expect(await store.mechanismOf(privateKeyToAccount(generatePrivateKey()).address)).toBeUndefined()
   })
 })

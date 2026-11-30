@@ -8,22 +8,33 @@ export type CodeView = {
   status: 'active' | 'used' | 'expired' | 'revoked'; grants: { by: Address; chainId: string; at: number }[]
 }
 
-/** eth_call `functionName` on root's local copy as `from`; a revert throws its reason. */
-async function call<A>(f: Follower, from: Address, to: Address, abi: Abi, functionName: string, args: unknown[] = []): Promise<A> {
+/** A node to read: a Follower, or a local chain's node wrapped as one. */
+export type Reader = Pick<Follower, 'read'>
+
+/** eth_call `functionName` on a chain's local copy as `from`; a revert throws its reason. */
+export async function call<A>(f: Reader, from: Address, to: Address, abi: Abi, functionName: string, args: unknown[] = []): Promise<A> {
   const data = encodeFunctionData({ abi, functionName, args } as never)
   const out = await f.read((n) => n.request({ method: 'eth_call', params: [{ from, to, data }, 'latest'] })) as Hex
   return decodeFunctionResult({ abi, functionName, data: out } as never) as A
 }
 
-/** Run `data` against root's copy as `from` first, so a revert's reason is thrown before anything is sent. */
-export async function simulate(f: Follower, from: Address, to: Address, data: Hex): Promise<void> {
+/**
+ * Run `data` against a chain's copy as `from` (no `to`: a creation), so a revert's reason is thrown before anything is sent:
+ * Error(string)'s reason, or one of `abi`'s errors as `Name(arg, …)`.
+ */
+export async function simulate(f: Reader, from: Address, to: Address | undefined, data: Hex, abi?: Abi): Promise<void> {
   try {
     await f.read((n) => n.request({ method: 'eth_call', params: [{ from, to, data }, 'latest'] }))
   } catch (e) {
-    // the node's RpcError carries the revert data; Error(string) → its reason
+    // the node's RpcError carries the revert data
     const revert = (e as { data?: unknown }).data
     let reason: unknown
-    try { if (typeof revert === 'string' && revert.length > 2) reason = decodeErrorResult({ data: revert as Hex }).args?.[0] } catch {}
+    try {
+      if (typeof revert === 'string' && revert.length > 2) {
+        const r = decodeErrorResult({ abi, data: revert as Hex })
+        reason = r.errorName === 'Error' ? r.args?.[0] : abi?.some((x) => x.type === 'error' && x.name === r.errorName) ? `${r.errorName}(${(r.args ?? []).join(', ')})` : undefined
+      }
+    } catch {}
     throw typeof reason === 'string' ? new Error(reason, { cause: e }) : e
   }
 }

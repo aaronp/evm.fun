@@ -1,11 +1,12 @@
 // One chain's logic, independent of Durable Objects: create from a dump + set-up block, submit, redeem codes, info.
-import { decodeFunctionData, decodeFunctionResult, encodeFunctionData, getAddress, isHex, keccak256, parseEventLogs, parseTransaction, recoverTransactionAddress, type Abi, type Address, type Hex } from 'viem'
+import { decodeErrorResult, decodeFunctionData, decodeFunctionResult, encodeFunctionData, getAbiItem, getAddress, isHex, keccak256, parseEventLogs, parseTransaction, recoverTransactionAddress, toFunctionSelector, toHex, type Abi, type Address, type Hex } from 'viem'
 import type { SerializedState } from 'webevm'
-import { Aliases, ChainAccess, Onboarding } from '@evmb/contracts'
+import { Aliases, ChainAccess, KeyGroup, Onboarding } from '@evmb/contracts'
 import type { Sql } from './sql'
 import { chainAcl, type ACL } from './acl'
 import { ChainStore, type SerializedBlock } from './store'
 import { ChainNode, NodeFault, type NodeConfig } from './node'
+import { ApiError } from './api'
 import { codeHash, GRANT_CREATE_CHAIN, GRANT_DEPLOY, GRANT_READER, GRANT_WRITER, type BlockRecord, type BlockSummary, type CodeRecord, type Member, type NodesView, type RemoteChainInfo, type SubmitResult, type TxResult } from './client'
 
 export class ServiceError extends Error {
@@ -17,6 +18,8 @@ const BAD_CODE = 'bad, used or expired code'
 const CURSOR_REFRESH_S = 60
 /** Most blocks one `blocks()` call returns. */
 const MAX_BLOCKS = 100
+/** The receipt fields a submit reads back (webevm's SerializedReceipt, as stored). */
+type StoredReceipt = { transactionHash: string; status: 0 | 1 }
 /** A `blocks()` page stops before the block that would pass this many stored bytes (always one block), well under the 32 MiB RPC limit. */
 const MAX_PAGE_BYTES = 8 * 1024 * 1024
 const summary = (h: SerializedBlock): BlockSummary => ({ number: h.number, hash: h.hash, stateRoot: h.stateRoot })
@@ -51,6 +54,9 @@ export async function checkSetup(signer: string, setup: unknown): Promise<void> 
   }
 }
 
+const ACT = toFunctionSelector(getAbiItem({ abi: KeyGroup.abi, name: 'act' }))
+/** The target of a plain zero-value call (has `to`, no authorizationList) to `act(...)`; admitted only if that target is a SignedActions (see #submit). */
+const actTarget = (raw: Hex): Address | undefined => { try { const t = parseTransaction(raw); return t.to && !('authorizationList' in t) && !t.value && t.data?.startsWith(ACT) ? t.to : undefined } catch { return undefined } }
 /** A contract creation (no `to`); anything unparseable is left to the node to refuse. */
 const isCreation = (raw: Hex) => { try { return !parseTransaction(raw).to } catch { return false } }
 
@@ -124,11 +130,19 @@ export class ChainService {
   #onboarding: Address | null = null
   /** Root: the Onboarding registered as alias "onboarding" (null if none yet; cached once found). */
   async onboarding(): Promise<Address | null> {
-    if (!this.#onboarding) {
-      const { target } = await this.call(Aliases.abi, 'get', ['onboarding'], this.aliases)
-      if (BigInt(target) !== 0n) this.#onboarding = target
-    }
+    this.#onboarding ??= (await this.alias('onboarding')) ?? null
     return this.#onboarding
+  }
+
+  /** The contract registered in Aliases as `name`, if any. */
+  async alias(name: string): Promise<Address | undefined> {
+    const { target } = await this.call(Aliases.abi, 'get', [name], this.aliases)
+    return BigInt(target) !== 0n ? target : undefined
+  }
+
+  /** eth_call `data` to `to` as `from` on the head state; a revert throws ApiError(422, its reason). */
+  readAs(from: Address, to: Address, data: Hex): Promise<Hex> {
+    return this.node.read((n) => callAs(n, from, to, data))
   }
 
   async #needOnboarding(): Promise<Address> {
@@ -161,7 +175,8 @@ export class ChainService {
 
   /**
    * Mine `txs` (one block, or two when a tx is funded by an earlier one; see ChainNode.apply) and answer each in order: a tx already on chain answers its block (a resend is
-   * idempotent), the rest are mined or refused by the node. The signer must be a writer; tx senders are not checked.
+   * idempotent), the rest are mined or refused by the node. The signer must be a writer, or a session key whose session grants each
+   * tx's target (refused per tx otherwise); any submitter's zero-value `act` call to a SignedActions is admitted (the contract checks the signature); tx senders are not checked.
    */
   submit(signer: string, txs: Hex[], timestamp: number): Promise<SubmitResult> {
     return this.#write(() => this.#submit(signer, txs, timestamp))
@@ -178,28 +193,94 @@ export class ChainService {
     if (!txs.every((t) => isHex(t))) throw new ServiceError(400, 'bad tx: txs must be hex strings')
     // only the submitting key is checked; what a tx's own sender may do is up to the contracts
     const a = signer.toLowerCase()
-    if (!(await this.canWrite(a))) throw new ServiceError(403, `${a} is not a writer on this chain`)
+    const writer = await this.canWrite(a)
+    // a non-writer's signed action is admitted when its target answers eip712Domain() as "mychain" (a SignedActions: it checks the signature);
+    // not a contract's fallback(). One eth_call per target per request; a revert or bad decode is not admitted.
+    const acts = new Set<Hex>()
+    if (!writer) {
+      const domains = new Map<string, Promise<boolean>>()
+      for (const t of txs) {
+        const to = actTarget(t)
+        if (!to) continue
+        const k = to.toLowerCase()
+        if (!domains.has(k)) domains.set(k, this.call(KeyGroup.abi, 'eip712Domain', [], to).then((d) => d[1] === 'mychain', () => false))
+        if (await domains.get(k)) acts.add(keccak256(t))
+      }
+    }
+    // not a writer: a session key, if sessions are on, may send txs to the targets its session grants (worker clock `timestamp`)
+    if (!writer && !(await this.acl.sessions()) && !acts.size) throw new ServiceError(403, `${a} is not a writer on this chain`)
     const hashes = txs.map((t) => keccak256(t))
     let fresh = txs.filter((_, i) => this.store.blockOf(hashes[i]!) === undefined)
-    // a creation needs deploy: refused alone, the rest of the batch goes on. The role is read once per request.
+    // a refused tx is refused alone, the rest of the batch goes on
     const refusals = new Map<Hex, string>()
+    if (!writer) {
+      // every other tx, fresh or already mined: a resend must not tell a non-writer its block or its revert reason
+      const grants = new Map<string, Promise<boolean | null>>() // one canCall per target per request
+      for (const t of txs) {
+        // a signed action is admitted (its result is reported: it was admitted); the contract checks the signature
+        if (acts.has(keccak256(t))) continue
+        let tx: ReturnType<typeof parseTransaction>
+        try { tx = parseTransaction(t) } catch (e) { refusals.set(keccak256(t), `bad tx: ${msg(e)}`); continue }
+        // 7702 authorizations set code and nonces on other accounts: outside any grant (as claim and redeem refuse them)
+        if ('authorizationList' in tx) { refusals.set(keccak256(t), `${a} can't send authorizations on this chain`); continue }
+        const to = tx.to ?? undefined
+        // a creation is refused before any Session is asked: a session never deploys
+        if (!to) { refusals.set(keccak256(t), `${a} can't deploy contracts on this chain`); continue }
+        const k = to.toLowerCase()
+        if (!grants.has(k)) grants.set(k, this.acl.canCall(a as Address, to, true, timestamp))
+        if ((await grants.get(k)) !== true) refusals.set(keccak256(t), `${a} can't write to ${k} on this chain`)
+      }
+      fresh = fresh.filter((t) => !refusals.has(keccak256(t)))
+    }
+    // a creation needs deploy. The role is read once per request.
     if (fresh.some(isCreation) && !(await this.acl.canDeploy(a as Address))) {
       for (const t of fresh) if (isCreation(t)) refusals.set(keccak256(t), `${a} can't deploy contracts on this chain`)
       fresh = fresh.filter((t) => !isCreation(t))
     }
     const { results } = fresh.length ? await this.node.apply(timestamp, fresh).catch((e) => { throw new ServiceError(e instanceof NodeFault ? 503 : 400, `block rejected: ${msg(e)}`) }) : { results: [] }
     const errors = new Map([...refusals, ...results.flatMap((r) => (r.ok ? [] : [[r.hash, r.error] as const]))])
+    const blocks = new Map<number, StoredReceipt[]>()
+    const status = (hash: Hex, n: number) => {
+      if (!blocks.has(n)) blocks.set(n, this.store.blocks(n, n)[0]!.receipts as StoredReceipt[])
+      return blocks.get(n)!.find((r) => r.transactionHash === hash)?.status
+    }
     return {
       head: summary(this.node.head()),
       // looked up after the block, so a tx sent twice in one request answers mined for both copies
-      results: hashes.map((hash): TxResult => {
-        const block = this.store.blockOf(hash)
-        if (block !== undefined) return { hash, result: 'mined', block }
+      results: await Promise.all(hashes.map(async (hash, i): Promise<TxResult> => {
+        // refusals first: a non-writer's refused resend of a mined tx stays refused (a writer's refusals are never mined txs)
+        const block = refusals.has(hash) ? undefined : this.store.blockOf(hash)
+        if (block !== undefined) return status(hash, block) === 0 ? { hash, result: 'mined', block, reverted: await this.#whyReverted(txs[i]!) } : { hash, result: 'mined', block }
         // classed on the leading clause, as webevm and #admit word it; a decode error may mention "nonce" too
         const reason = errors.get(hash) ?? 'not in the mined block'
         return { hash, result: 'refused', code: /^nonce too (low|high)/.test(reason) ? 'nonce' : 'invalid', reason }
-      }),
+      })),
     }
+  }
+
+  /** POST call: eth_call `data` to `to` as `signer`, if its session grants reading `to` at the worker's clock `at` (sessions off: if it reads the chain). */
+  async callAs(signer: string, to: Address, data: Hex, at: number): Promise<Hex> {
+    const a = signer.toLowerCase() as Address
+    const ok = (await this.acl.canCall(a, to, false, at)) ?? (await this.canRead(a))
+    if (!ok) throw new ServiceError(403, `${a} can't read ${to.toLowerCase()} on this chain`)
+    return this.readAs(a, to, data).catch((e) => { throw e instanceof ApiError ? new ServiceError(e.status, e.message) : e })
+  }
+
+  /**
+   * A reverted tx's reason: re-run as an eth_call at the head, Error(string) decoded; else `tx reverted`.
+   * ponytail: the head is the state after the tx's block (the node keeps no history), so a revert that depended on that block's
+   * earlier txs may re-run differently and report `tx reverted`; turn on webevm's stateHistory to re-run at the block before.
+   */
+  async #whyReverted(raw: Hex): Promise<string> {
+    try {
+      const tx = parseTransaction(raw)
+      const from = await recoverTransactionAddress({ serializedTransaction: raw as never })
+      await this.node.read((n) => n.request({ method: 'eth_call', params: [{ from, to: tx.to, data: tx.data, value: toHex(tx.value ?? 0n), gas: toHex(tx.gas ?? 0n) }, 'latest'] }))
+    } catch (e) {
+      const r = revertReason((e as { data?: unknown } | null | undefined)?.data)
+      if (r !== undefined) return r
+    }
+    return 'tx reverted'
   }
 
   /**
@@ -351,21 +432,22 @@ export class ChainService {
   /** The access list (admin, writers, readers; each once, with its highest role) joined with the devices' cursors. */
   async nodes(): Promise<NodesView> {
     const head = summary(this.store.head()) // before the awaits, so a block landing meanwhile never overstates `behind`
-    const [admin, { write, read, deploy, deployRole, readOpen }] = await Promise.all([this.call(ChainAccess.abi, 'admin') as Promise<Address>, this.acl.list()])
-    const writers = write.filter((a) => a !== admin), readers = read.filter((a) => !write.includes(a))
+    const [admin, { write, read, deploy, deployRole, readOpen, admins }] = await Promise.all([this.call(ChainAccess.abi, 'admin') as Promise<Address>, this.acl.list()])
+    // a KeyGroup admin: its keys are the admin members, the group's own address isn't a member
+    const writers = write.filter((a) => a !== admin && !admins.includes(a)), readers = read.filter((a) => !write.includes(a))
     const dep = new Set(deploy.map((d) => d.toLowerCase()))
     const cursors = new Map(this.sql.exec('SELECT * FROM cursors').map((r) => [r.address as string, r]))
     const members: Member[] = []
     const seen = new Set<string>()
-    for (const [role, list] of [['admin', [admin]], ['writer', writers], ['reader', readers]] as const)
+    for (const [role, list] of [['admin', admins], ['writer', writers], ['reader', readers]] as const)
       for (const address of list) {
         const key = address.toLowerCase()
         if (seen.has(key)) continue
         seen.add(key)
         const c = cursors.get(key)
         members.push(c
-          ? { address, role, deploy: dep.has(key), ...(c.name == null ? {} : { name: c.name as string }), block: Number(c.block), behind: Math.max(0, head.number - Number(c.block)), seenAt: Number(c.seenAt) }
-          : { address, role, deploy: dep.has(key) })
+          ? { address, role, deploy: role === 'admin' || dep.has(key), ...(c.name == null ? {} : { name: c.name as string }), block: Number(c.block), behind: Math.max(0, head.number - Number(c.block)), seenAt: Number(c.seenAt) }
+          : { address, role, deploy: role === 'admin' || dep.has(key) })
       }
     return { head, admin, readOpen, deployRole, members }
   }
@@ -377,6 +459,24 @@ export class ChainService {
   dispose(): Promise<void> {
     return this.node.dispose()
   }
+}
+
+/** eth_call `data` to `to` as `from` on node `n`'s head; a revert throws ApiError(422, its reason). */
+export function callAs(n: { request(a: { method: string; params: unknown[] }): Promise<unknown> }, from: Address, to: Address, data: Hex): Promise<Hex> {
+  return n.request({ method: 'eth_call', params: [{ from, to, data }, 'latest'] }).then((r) => r as Hex, (e) => {
+    // webevm's RpcError: code 3 is a revert, its data the revert bytes
+    if ((e as { code?: unknown })?.code !== 3) throw e
+    throw new ApiError(422, revertReason((e as { data?: unknown }).data) ?? (e as Error).message)
+  })
+}
+
+/** Error(string)'s reason, or a Panic as `Panic(<code>)`; undefined for anything else (a custom error needs its ABI). */
+function revertReason(data: unknown): string | undefined {
+  try {
+    if (typeof data !== 'string' || data.length <= 2) return undefined
+    const r = decodeErrorResult({ data: data as Hex })
+    return r.errorName === 'Error' ? (r.args[0] as string) : `${r.errorName}(${r.args.join(', ')})`
+  } catch { return undefined }
 }
 
 async function ethCall(n: { request(a: { method: string; params: unknown[] }): Promise<unknown> }, to: Address, abi: Abi, fn: string, args: unknown[] = []) {

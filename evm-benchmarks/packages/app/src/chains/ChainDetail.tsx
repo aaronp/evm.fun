@@ -1,33 +1,52 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import type { ChainRecord } from '@evmb/workspace'
-import { C, FONT, R, S, short } from '../theme'
-import { MY_ACCESS, STATUS, ago, badge, glyph, initials } from './view'
+import { useState, type ReactNode } from 'react'
+import type { Address } from 'viem'
+import type { AccessView, ChainRecord, Contact, Group, IdentityView, Ref, Role, SessionView } from '@evmb/workspace'
+import { C, FONT, R, S } from '../theme'
+import { AccessSection } from './AccessSection'
+import { IdentityCard, Stopped } from '../identity/IdentityCard'
+import { SessionsCard } from '../identity/SessionsCard'
+import { approvedSites } from '../identity/view'
+import type { WalletOption } from '../wallets/SignWith'
+import { MY_ACCESS, STATUS, ago, badge, glyph, initials, roleLabel } from './view'
 
 const card = { display: 'flex', flexDirection: 'column', gap: 16, padding: 24, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const
 const h3 = (t: string) => <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{t}</h3>
-const state = (o: { title: string; text: string; tone: { bg: string; border: string; title?: string }; action?: ReactNode }) => (
+const state = (o: { title: string; text?: string; tone: { bg: string; border: string; title?: string }; action?: ReactNode }) => (
   <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: 16, borderRadius: R.lg, background: o.tone.bg, border: `1px solid ${o.tone.border}` }}>
     <div style={{ display: 'flex', flexDirection: 'column', gap: 3, flex: '1 1 260px' }}>
       <span style={{ fontSize: 15, fontWeight: 600, color: o.tone.title }}>{o.title}</span>
-      <span style={{ fontSize: 13, lineHeight: 1.5, color: o.tone.title ? C.text : C.muted }}>{o.text}</span>
+      {o.text && <span style={{ fontSize: 13, lineHeight: 1.5, color: o.tone.title ? C.text : C.muted }}>{o.text}</span>}
     </div>
     {o.action}
   </div>
 )
 
 /**
- * The prototype's chain detail, General and Deployment only. A deployed chain is followed (kept in sync) while this
- * is open. `onSave` rejects with the message to show (e.g. a taken name).
+ * The prototype's chain detail, General and Deployment only. `onSave` rejects with the message to show (e.g. a taken name).
+ * A shared or deployed chain: `readable`/`role` as read for it (undefined while unknown), or the `error` that read
+ * (or following it) gave; a shared one's `onForget` removes it from this browser.
+ * A cloud chain (not root) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
+ * removes an address, rejecting with the message to show; `onGrant` gives a contact or group (from `contacts`/`groups`) a role.
+ * After it, Identity (a local chain's says it needs the cloud; a cloud chain's once its access is read) and, once set
+ * up, Sessions: `identity` as read (`v` undefined while unknown, null when not set up, `'unsupported'` on a chain that predates sessions); `onSetupIdentity`/`onRevokeSession` reject with the message to show.
+ * Revoke is signed through the wallet chosen in Sessions' Sign with, from `identity.signers.sessions`.
+ * Once identity is set up, `keyGroups` (the Wallets and Key groups cards) last.
+ * Not an admin (`admin === false`): Deploy chain… and the Retrys show disabled with `refusal` as the reason.
  */
 export function ChainDetail(p: {
-  chain: ChainRecord; me?: string; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
-  follow?(id: string): () => void
+  chain: ChainRecord; me?: string; admin?: boolean; refusal?: string; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
+  role?: Role; readable?: boolean; error?: string; onForget?(): void
+  access?: AccessView; onAccess?(address: string, role?: 'read' | 'write'): Promise<void>
+  contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>
+  identity?: { v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; signers?: { sessions?: WalletOption[] }; error?: string }
+  onSetupIdentity?(): Promise<void>; onRevokeSession?(key: Address, signWith?: string): Promise<void>
+  keyGroups?: ReactNode
 }) {
   const c = p.chain
   const deployed = c.status === 'deployed'
-  // its deploy was sent by another key (its grant is that key's): only that key can retry it
-  const other = !!c.by && !!p.me && c.by.toLowerCase() !== p.me.toLowerCase()
-  useEffect(() => (deployed ? p.follow?.(c.id) : undefined), [c.id, deployed])
+  const shared = c.status === 'shared'
+  const no = p.admin === false
+  const why = no ? p.refusal : undefined
   const [name, setName] = useState(c.name)
   const [desc, setDesc] = useState(c.desc)
   const [error, setError] = useState('')
@@ -49,7 +68,8 @@ export function ChainDetail(p: {
           </div>
           <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13, color: C.muted }}>
             <span style={{ fontFamily: FONT.mono }}>{c.id}</span>
-            <span>{other ? `Deployed by another key (${short(c.by!)})` : `You: ${MY_ACCESS}`}</span>
+            {/* the chain's ChainAccess says I'm an admin (`admin`), else my role once its access is read */}
+            {(p.admin || p.role) && <span>You: {p.admin ? MY_ACCESS : roleLabel(p.role!)}</span>}
           </div>
         </div>
       </section>
@@ -63,27 +83,49 @@ export function ChainDetail(p: {
           <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} style={S.input} />
         </label>
         {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}>{error}</p>}
-        <div><button type="button" onClick={save} disabled={unchanged || saving} style={S.primary(!unchanged && !saving)}>Save changes</button></div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <button type="button" onClick={save} disabled={unchanged || saving} style={S.primary(!unchanged && !saving)}>Save changes</button>
+          {shared && <button type="button" onClick={p.onForget} className="hov" style={S.secondary(true)}>Remove from this browser</button>}
+        </div>
       </section>
 
-      <section style={card}>
+      {(shared || deployed) && p.error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}><Stopped t={p.error} /></p>}
+      {/* nothing until the read says it's readable: a pending or cancelled read isn't access */}
+      {shared && !p.error && (p.readable === false
+        ? state({ title: 'Your key can’t read this chain any more.', tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' } })
+        : p.readable && <p style={{ margin: 0, padding: 16, borderRadius: R.lg, background: '#F5F8FF', border: '1px solid #C7D7FE', fontSize: 14, color: C.text }}>Shared with you. It lives in the cloud.</p>)}
+
+      {!shared && <section style={card}>
         {h3('Deployment')}
         {c.status === 'local' && state({
           title: 'Local only', text: 'This chain lives in this browser. Deploy it to the cloud to give people and devices access.',
           tone: { bg: '#F9FAFB', border: '#EAECF0' },
-          action: <button type="button" onClick={p.onDeploy} style={S.primary(true)}>Deploy chain…</button>,
+          action: <button type="button" onClick={p.onDeploy} disabled={no} title={why} style={S.primary(!no)}>Deploy chain…</button>,
         })}
         {c.status === 'unfinished' && state({
           title: 'Unfinished',
-          text: other ? `Deployed by another key (${short(c.by!)}); switch to that key to retry. The chain wasn't created: ${c.error ?? ''}` : `Your code was accepted but the chain wasn't created: ${c.error ?? ''}`,
+          text: `Your code was accepted but the chain wasn't created: ${c.error ?? ''}`,
           tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' },
-          action: other ? undefined : <button type="button" onClick={p.onRetry} disabled={p.busy} style={S.primary(!p.busy)}>Retry</button>,
+          action: <button type="button" onClick={p.onRetry} disabled={p.busy || no} title={why} style={S.primary(!p.busy && !no)}>Retry</button>,
         })}
         {deployed && state({
           title: 'Deployed and syncing', text: `Deployed ${c.deployedAt === undefined ? '' : ago(Date.now(), c.deployedAt)}`,
           tone: { bg: '#F6FEF9', border: '#ABEFC6', title: '#054F31' },
         })}
-      </section>
+        {/* the deploy's copy of the local chain's names failed: retry copies only the missing ones */}
+        {deployed && c.error?.startsWith('names not copied') && state({
+          title: c.error, tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' },
+          action: <button type="button" onClick={p.onRetry} disabled={p.busy || no} title={why} style={S.primary(!p.busy && !no)}>Retry copying names</button>,
+        })}
+      </section>}
+
+      {(deployed || shared) && c.id !== 'root' && p.access?.me === 'admin' && p.onAccess
+        && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} />}
+      {c.id !== 'root' && p.onSetupIdentity && (c.status === 'local' || ((deployed || shared) && p.access))
+        && <IdentityCard local={c.status === 'local'} identity={p.identity?.v} error={p.identity?.error} admin={p.access?.me === 'admin'} onSetup={p.onSetupIdentity} />}
+      {typeof p.identity?.v === 'object' && p.identity.v?.on && p.onRevokeSession
+        && <SessionsCard sessions={p.identity.sessions} sites={approvedSites()} now={Date.now()} signers={p.identity.signers?.sessions} onRevoke={p.onRevokeSession} />}
+      {typeof p.identity?.v === 'object' && p.identity.v && p.keyGroups}
     </div>
   )
 }

@@ -1166,7 +1166,9 @@ A typed code (`let-sue-in`) or a generated 6-digit one can be guessed within its
 - driver: Claude
 - approver: Aaron
 
-`@evmb/app` keeps private keys in IndexedDB, encrypted with AES-256-GCM under a key derived from the user's passphrase (PBKDF2-SHA256, 600,000 iterations). A decrypted signer lives in memory while unlocked, so script on the app's origin could use it. A forgotten passphrase loses the keys for good (no recovery); a chain owned by a lost key can no longer be administered. (ADR-0026)
+`@evmb/app` keeps private keys in IndexedDB, each encrypted with AES-256-GCM under a key derived (PBKDF2-SHA256, 600,000 iterations) from the secret of its own protection: a passphrase, a passkey's PRF output or, for no protection, a random secret stored beside it. A decrypted signer lives in memory while unlocked, so script on the app's origin could use it. A forgotten passphrase loses the keys for good (no recovery); a chain owned by a lost key can no longer be administered. (ADR-0026)
+
+Plan 37 (ADR-0034): each key is now protected with a passkey, a passphrase or nothing, chosen per key. A key protected with nothing (the first-run key) is stored encrypted under a random secret kept beside it, so anything that can read this origin's storage (XSS, a browser extension, local disk) can open it; use a passphrase or passkey for keys that matter. The first-run passphrase limits below apply only to passphrase-protected keys. Opening the app doesn't prompt only while "You" is a no-protection key: with a passkey or passphrase "You", loading and signing after Lock prompt (the passkey sheet or the passphrase dialog; in Safari a passkey unlock not started by a click may fail and read as cancelled). A browser upgraded from before plan 37, whose first key is passphrase-protected, still prompts on load until its protection can be changed (t-192). A deleted passkey also reads as cancelled; its keys can't be opened and the browser's site data has to be cleared (t-192).
 
 Known limits (plan 24):
 - Two passphrase prompts at once hang the first. The startup "Read root" prompt (isIssuer) can overlap a deploy or follow prompt and stall root reads.
@@ -1177,7 +1179,609 @@ Known limits (plan 24):
 ### Controls
 | Control | Type | Effectiveness |
 |---|---|---|
-| Encrypted at rest (WebCrypto only); a wrong passphrase throws `Wrong passphrase` and leaves storage untouched | Preventive | Strong |
+| Encrypted at rest (WebCrypto only), per key under its own protection; a wrong passphrase throws `Wrong passphrase` and leaves storage untouched; a passkey or no-protection key that can't be opened is a readable error, not re-asked | Preventive | Strong |
 | The grant and plaintext key exist only inside a callback; Lock drops the in-memory signer | Preventive | Partial |
 | Auto-lock after 15 minutes idle drops the in-memory signer | Preventive | Partial |
 | Keep a copy of the key elsewhere: there is no recovery by design | Corrective | None yet |
+
+## R64 · The shared-chains list is per browser
+- impact: 2
+- likelihood: 4
+- target: 2x2
+- appetite: 4
+- category: Usability
+- driver: Claude
+- approver: Aaron
+
+A chain shared with you is a record in this browser's storage, added by its id (`Open a chain…` or a `?chain=` link). Another browser or device, or cleared site data, starts with an empty "Shared with you" list, and nothing is added automatically; the grant itself lives on the chain, so re-adding the id restores it. The list is also per key: switching keys hides the other key's chains. Access is not synced across devices.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The grant is on the chain; re-add the id or open the link on any browser | Corrective | Strong |
+| A chain whose access was revoked shows "Your key can’t read this chain any more." with Remove from this browser | Detective | Strong |
+
+## R65 · A reader sees the whole chain, until removed
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 6
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Read access is all or nothing: a reader sees every block, tx and the full state of the chain, including data written before they were added. A reader can also keep a copy they have already synced, so removing them stops future reads but can't recall what they saw. A grant stays until the admin removes it.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The grant dialog says "Read means they can see everything on this chain." | Preventive | Partial |
+| Only the admin grants; Who has access lists every member, and Remove drops every role of an address | Detective | Strong |
+| Keep sensitive data on a separate chain with a smaller list | Preventive | Partial |
+
+## R66 · contracts() boots a follower per call
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Performance
+- driver: Claude
+- approver: Aaron
+
+`contracts()` boots a short-lived follower per call (ponytail; cache later). Each call downloads the chain's state, so opening Contracts on a large chain is slow and costs worker reads (see R57).
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Root's contracts come from its already-open local copy | Preventive | Partial |
+| Cache one follower per chain when it gets busy | Corrective | None yet |
+
+## R67 · The first compile downloads a 10 MB compiler
+- impact: 2
+- likelihood: 4
+- target: 2x2
+- appetite: 4
+- category: Performance
+- driver: Claude
+- approver: Aaron
+
+Compiling a marketplace entry or a draft loads soljson (~10 MB) into a worker on first use, so the first Compile or marketplace page in a browser is slow on a cold cache. Built-ins don't compile. A contract page keeps its compile result by source sha256 in memory for that page load only (a failed compile isn't kept, and the page shows its error); nothing is cached across reloads, and the editor's Compile isn't cached.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Built-ins skip the compiler; a contract page reuses its compile result within one page load | Preventive | Partial |
+| The browser caches soljson after the first load | Corrective | Partial |
+
+## R68 · A marketplace source is untrusted code
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+A marketplace URL is whoever controls it. Its `.sol` is compiled in the browser and deployed to the user's own chain; no app code from it runs, only EVM code on that chain (EVM only), but a contract can still be malicious (take funds, lock data, call other contracts). The index and source are fetched before deploy and the source is editable first (`Edit source`).
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Only the marketplace URL the user pastes is fetched; the default is empty | Preventive | Partial |
+| Edit source shows the Solidity before deploy | Detective | Partial |
+| Practice, not enforced: try a contract on a local chain first, then deploy the chain to the cloud | Preventive | None yet |
+
+## R69 · Recipes point at mutable URLs
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Reliability
+- driver: Claude
+- approver: Aaron
+
+A `market:` recipe records the index URL, not a copy of the source. If the file moves, changes or the host goes away, the contract's page can't recompile it. A file that changed fails the sha256 check and the page says "The source has changed since this contract was deployed, so its functions can’t be shown."; a file that moved or is gone says "This contract’s source isn’t available in this browser.". Either way no functions show, and the old ABI can't be recovered. The contract itself keeps working on the chain.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| sha256 in the recipe: a changed file is detected, never a wrong ABI shown | Detective | Strong |
+| Host the marketplace at pinned URLs (a commit's raw path) | Preventive | Partial |
+| Store the ABI on chain beside the alias | Corrective | None yet |
+
+## R70 · A draft-deployed contract is viewable only with its draft
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Usability
+- driver: Claude
+- approver: Aaron
+
+A contract installed from a draft records `draft:<id>` and the source's sha256, but the source lives only in the browser that holds the draft. Elsewhere its page says "This contract’s source isn’t available in this browser." until the same file is published to the current marketplace (found by its sha256). Deleting the draft or clearing site data has the same effect.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The page says so instead of showing a wrong ABI | Detective | Strong |
+| Publish the draft's file to the marketplace; the page then resolves it by sha256 | Corrective | Partial |
+
+## R71 · A local chain leaves an unused ChainAccess and Aliases after cloud deploy
+- impact: 2
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Reliability
+- driver: Claude
+- approver: Aaron
+
+A local chain makes its own ChainAccess and Aliases on its first install. Cloud deploy sends that state plus a fresh pair, and the fresh pair becomes the chain's real one; the local pair stays in state, unused. A contract that stored the local ChainAccess address itself (rather than `access = 0`, "the chain's") keeps checking the unused list. Built-ins and the example don't.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Built-ins and the example use access = 0 | Preventive | Strong |
+| Names are copied into the real Aliases at deploy; failures show `names not copied: <reason>` with Retry copying names | Corrective | Strong |
+
+## R72 · A cloud deploy sends state, not blocks, so past events are missing
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Reliability
+- driver: Claude
+- approver: Aaron
+
+Cloud deploy sends a state dump, not the local blocks. Events emitted while the chain was local aren't in the deployed chain's `events`, and an indexer reading them won't see them. Indexer tests must emit their events after deploy.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Emit events after deploy when testing an indexer | Preventive | Partial |
+| The contract's state is intact; read it with its getters | Corrective | Strong |
+
+## R73 · The app serves soljson from the web build's output
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+The app's `publicDir` is `../web/public`, generated by the web build (`packages/web/build.ts`), so `packages/web` must be built (or its statics generated) before the app can serve soljson and the OpenZeppelin sources. Without them Compile fails and marketplace pages can't recompile.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The app README says to build packages/web first | Preventive | Partial |
+| Move the statics to @evmb/solc when a third consumer appears | Corrective | None yet |
+
+## R74 · A changed key URL does not revoke access already granted
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+A contact from a URL is resolved to addresses when you grant. Granting reads the keys fetched at that moment; if the URL later drops or replaces a key (a lost device), the chain still lists the old address. Nothing removes it automatically, and Who has access still lists it (by the contact's name while a contact owns the address, else a short address).
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Who has access lists each address; Remove revokes it | Corrective | Partial |
+| Refresh before granting to use current keys | Preventive | Partial |
+
+## R75 · Contacts are kept only in this browser
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+Contacts and groups live in the browser's IndexedDB, per browser, not in chain state and not synced or backed up. Clearing site data or switching browser loses them; names in Who has access then fall back to short addresses. Contacts from a URL can be fetched again, but listed keys and groups cannot.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Copy my keys shares your own keys with others | Preventive | Weak |
+| Key URL contacts are re-fetched on demand | Corrective | Partial |
+| Back up or sync contacts when asked for | Corrective | None yet |
+
+## R76 · A group grant can partly fail
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Reliability
+- driver: Claude
+- approver: Aaron
+
+Granting a group sends one tx per address. If one send fails (a revert, a dropped connection) the rest still go, so some keys have access and others do not. The notice shows the counts and the first failure reason only, and there is no retry button.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The notice reads `Gave n keys ... n failed: reason` | Detective | Partial |
+| Grant again: keys that already have it are skipped | Corrective | Strong |
+
+## R77 · An API exposes what its editors map to its callers
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+An API's callers read the target through whatever routes its editors map, as themselves, without chain read access. An editor can widen what is exposed (any view function of the target) beyond what chain readers were meant to see, and the admin chooses callers by address.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Only the admin changes callers; editors only change routes | Preventive | Partial |
+| Who can edit and Who can call list every role by name | Detective | Partial |
+| Routes show the exact URLs and functions exposed | Detective | Partial |
+
+## R78 · A custom IHttpApi decides its own canCall
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Any contract with `target`, `routes` and `canCall` answers the API route. Its `canCall` may allow everyone or be wrong, and the worker trusts it; Add API and Deploy › HTTP API create only the built-in HttpApi; a drafted contract can implement IHttpApi too, and the app doesn't list it as an API.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Add API and Deploy › HTTP API create only the built-in HttpApi; a drafted IHttpApi isn't listed as an API | Preventive | Partial |
+| The worker still runs the read as the signer, view only | Preventive | Strong |
+
+## R79 · Heavy views run on every request
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Performance
+- driver: Claude
+- approver: Aaron
+
+Each API request runs its view on the head state with no cache, so an expensive view (long loops, large arrays) costs the chain node's CPU every time, and a caller can repeat it. Each read is bounded by webevm's 30M-gas read budget and runs on the chain's node queue, so it delays writes while it runs; only the signed-request rules limit how often.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Reads are eth_call only, never mined | Preventive | Partial |
+| Signed requests with single-use nonces | Preventive | Weak |
+| Cache or rate-limit per API when asked for | Corrective | None yet |
+
+## R80 · Editors need chain Write to save routes
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+setRoutes is a transaction, so an editor without Write access on the chain can't save routes even though HttpApi lists them as an editor. The app refuses nothing up front; the send fails with the chain's refusal.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Grant the editor Write in Who has access | Corrective | Strong |
+| Routes are validated before signing | Preventive | Partial |
+
+## R81 · API names can be probed
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+The API route answers `no such API`, `<name> isn't an API` and `not a caller of <name>` differently, so any signed caller (even one with no chain access) can learn which API names exist on a chain by trying names.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| A signed request is needed (a key) | Preventive | Weak |
+| Names are not secrets; use hard-to-guess names when it matters | Preventive | Weak |
+
+## R82 · The session gate decodes txs, so a bug there opens the chain
+- impact: 5
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+A non-member's submit is checked tx by tx (target and creation) in the worker. A bug in that decode, or a tx shape it doesn't see, lets a session key write where it wasn't granted. A resend of a tx the key already holds and EIP-7702 txs were such gaps and are now gated.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Tests: ungranted target, creation, read-only grant, expired, revoked, chain-write off, mixed submit, member unaffected | Preventive | Strong |
+| Reads stay members-only; a session never widens them | Preventive | Partial |
+
+## R83 · Session expiry is the worker's clock, not chain time
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+`canCall` is asked with the worker's `now()`, so the chain's own history can't show when a session stopped working, and a worker with a wrong clock lets one live too long or die early.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Expiry checked against the request time, not the head block | Preventive | Partial |
+| Revoke ends a session at once | Corrective | Strong |
+
+## R84 · siteHash is guessable
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+`siteHash = keccak256(abi.encode(origin, key))` hides the site only from casual reading: origins are guessable, so anyone who can read the Session contract can test a candidate site.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The Sessions card matches origins the browser has approved | Detective | Partial |
+| Per-site keys, so a hash binds one key | Preventive | Weak |
+
+## R85 · Popups are blocked unless opened from a click
+- impact: 2
+- likelihood: 4
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+A site that opens the approval page outside a click gets no window, so the user sees nothing. welive.here opens it from the Connect click.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Open the approval page from a click | Preventive | Strong |
+
+## R86 · A session key that is also a member is just a member
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Membership wins: a key that is a chain writer can write anywhere, whatever its session says, and a revoke doesn't remove it.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The approval page warns when the key is already a member | Detective | Partial |
+| Remove the key's chain role in Who has access | Corrective | Strong |
+
+## R87 · The worker's CORS list excludes real external sites
+- impact: 3
+- likelihood: 4
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+`ORIGINS` in `router.ts` allows only mychain.dev, aaronp.github.io and localhost, so a real site such as welive.here can't call the worker yet; only the local test page on localhost works.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Extend ORIGINS before a real site connects (it is a list the operator sets, not per-chain) | Corrective | Strong |
+
+## R88 · An unload during an in-flight approve can report refused for a live session
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Operability
+- driver: Claude
+- approver: Aaron
+
+If the approval popup unloads (`beforeunload`) while `approve` is in flight, the site gets `Closed without approving.` although the session is live. The site reconnects and finds it.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Reconnecting sends a fresh request for the same key; re-approve with the same site is allowed | Corrective | Partial |
+
+## R89 · Removing a key from me leaves its sessions valid
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Remove takes the key's chain roles but not the sessions it approved: they stay valid until expiry or Revoke on the Sessions card. The same holds for sessions on root (review finding S3). The fix, `allows` checking that `approvedBy` is still in `me`, comes with the security step.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Revoke on the Sessions card | Corrective | Strong |
+| Choose short durations when approving | Preventive | Partial |
+
+## R90 · A stolen me key can remove the others
+- impact: 4
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Any key in `me` can remove the rest (review finding D4). Recovery and thresholds come in the next step.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Keep keys on devices you control | Preventive | Partial |
+
+## R91 · Removing the last key you hold locks you out of a chain
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+`me` may still have keys, on devices you no longer have. The app warns before you remove this device's own key.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The warning; recovery in the next step | Preventive | Partial |
+
+<!-- R92 is unused. It was "Sessions outlive the key that approved them", added in 1778a1e and removed in 782e60d (plan 30 final review); the number was not reused. -->
+
+## R93 · An admin that is not a KeyGroup locks the admin functions
+- impact: 3
+- likelihood: 1
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+`isAdmin` calls the admin address on every request. If `admin` is set to a contract that isn't a KeyGroup, or one that reverts, its members are refused. Only `setAdmin` to a KeyGroup is supported.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Only `setAdmin` to a KeyGroup is supported; any admin (any `me` key) can call it | Preventive | Partial |
+
+## R94 · Anyone can spam `act`
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. The worker admits a non-writer's `act` tx only for a zero-value call to a contract that answers `eip712Domain()` as "mychain", but anyone can send those. A bad signature or used nonce reverts, but still costs a tx slot and a block entry.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Only a zero-value `act` call to a contract answering `eip712Domain()` as "mychain" is admitted; other txs from a non-writer are refused | Preventive | Partial |
+| Reverts are cheap: the checks run before any state change | Preventive | Partial |
+
+## R95 · Blind signing
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. The signer signs `data` as bytes; a wallet or `cast` shows hex, not "remove this key". Someone who sends you the JSON to sign could ask for a different action than described. The dialog shows the JSON, but not a decoded call. `purpose` is not bound to the signed bytes, so a hostile app could show one purpose and ask for a different call. A signature whose submit reverted stays valid until its deadline, because the nonce is consumed only on success.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| The dialog shows the full JSON; the app builds it itself and simulates the inner call first | Preventive | Partial |
+| A 1 hour deadline limits how long a signed action stays valid | Preventive | Partial |
+| Signature is bound to one contract and chain (domain salt, chainId) | Preventive | Effective |
+
+## R96 · A grant's scope is too coarse
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. A grant is for one chain, contract and set of functions, and a remembered grant (wallet-local, per origin, chain, contract and key) signs further requests in that scope without asking. Within it, an app can ask for any action: after one consent to "add key", a hostile page of the same origin could sign "add key" for a different key without a prompt in `auto` mode. The scope does not cover action arguments, only the function selector.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| `inScope` binds chain, contract, salt and selector in the hashed `Action`; a wider grant than asked is refused | Preventive | Effective |
+| `confirm` policy asks before each signature | Preventive | Effective |
+| Grants are remembered per origin and revoke forgets them | Corrective | Partial |
+| A 1 hour deadline on every signed action | Preventive | Partial |
+
+## R97 · Popup blockers and storage partitioning break a window wallet
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Technology
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. A wallet at a URL opens in a popup, which a blocker may stop if it isn't opened in a click. A browser that partitions storage may give the wallet's popup a different key store than the user's own tab of it, so it shows no keys. A popup reload or navigation ends the link and pending calls reject `unavailable`.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| `popupLink.prime()` opens the popup synchronously in the click | Preventive | Partial |
+| `unavailable` is shown as copy; the user can choose another wallet or Copy and paste | Corrective | Effective |
+| Messages are accepted only from the opened window and its origin | Preventive | Effective |
+
+## R98 · A session grant outlives its local revoke
+- impact: 3
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. A session-mode grant signs a `Session.approve` for the app's key, which then reads and writes the granted contract until the approval's expiry (30 days by default). Revoking the grant in the wallet forgets it locally, but nothing signs `Session.revoke` on chain yet, so the approved session key keeps working until it expires. Plan 33 must add the on-chain revoke before anything relies on session grants.
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| `inScope` signs only an approve with `chainWrite` false, every grant on the scope's contract, and an expiry at most 31 days away | Preventive | Partial |
+| Identity actions refuse session-mode grants; they need the wallet's own signature | Preventive | Effective |
+| A chain's sessions list (`revokeSession`) revokes an approval on chain by hand | Corrective | Partial |
+
+## R99 · Wallet ids are app-local names
+- impact: 2
+- likelihood: 3
+- target: 2x2
+- appetite: 4
+- category: Usability
+- driver: Claude
+- approver: Aaron
+
+Rating proposed — for Aaron. A key's wallet id is stored in KeyGroup's `signingUrl` and means only what the app that wrote it registered. Another app reading the same KeyGroup may not have registered `simple-wallet`; it gets "not found" and the user must pick another wallet or Copy and paste. A shared naming convention is on the backlog (t-178).
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| A missing id is refused with `No wallet "<id>" is set up in this app.` and nothing is sent | Preventive | Effective |
+| An empty id falls back to `this-browser`; Copy and paste works for any key | Corrective | Partial |

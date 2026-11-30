@@ -11,6 +11,12 @@ import ChainAccessJson from './artifacts/ChainAccess.json'
 import AliasesJson from './artifacts/Aliases.json'
 import AllowListJson from './artifacts/AllowList.json'
 import OnboardingJson from './artifacts/Onboarding.json'
+import HttpApiJson from './artifacts/HttpApi.json'
+import KeyGroupJson from './artifacts/KeyGroup.json'
+import ProfileJson from './artifacts/Profile.json'
+import SessionJson from './artifacts/Session.json'
+import PolicyJson from './artifacts/Policy.json'
+import KeyEntriesJson from './artifacts/KeyEntries.json'
 
 export type Contract = {abi: Abi; bytecode: Hex}
 export const MintableToken = MintableTokenJson as Contract
@@ -25,3 +31,9 @@ export const ChainAccess = ChainAccessJson as Contract
 export const Aliases = AliasesJson as Contract
 export const AllowList = AllowListJson as Contract
 export const Onboarding = OnboardingJson as Contract
+export const HttpApi = HttpApiJson as Contract
+export const KeyGroup = KeyGroupJson as Contract
+export const Profile = ProfileJson as Contract
+export const Session = SessionJson as Contract
+export const Policy = PolicyJson as Contract
+export const KeyEntries = KeyEntriesJson as Contract

@@ -24,14 +24,18 @@ export const MAX_SUBMIT_BYTES = 512 * 1024
 const tx = { type: 'eip1559', maxFeePerGas: 0n, maxPriorityFeePerGas: 0n } as const
 
 export interface BlockSummary { number: number; hash: string; stateRoot: string }
-/** One submitted tx's outcome. `refused` txs are not on chain: `nonce` = wrong nonce for its sender now, `invalid` = anything else. */
-export type TxResult = { hash: Hex; result: 'mined'; block: number } | { hash: Hex; result: 'refused'; code: 'nonce' | 'invalid'; reason: string }
+/**
+ * One submitted tx's outcome. `refused` txs are not on chain: `nonce` = wrong nonce for its sender now, `invalid` = anything else.
+ * A mined tx whose receipt status is 0 has `reverted`: its revert reason, or `tx reverted` when none is known.
+ */
+export type TxResult = { hash: Hex; result: 'mined'; block: number; reverted?: string } | { hash: Hex; result: 'refused'; code: 'nonce' | 'invalid'; reason: string }
 /** Submit reply: the head after the request, and one result per tx in request order. */
 export interface SubmitResult { head: BlockSummary; results: TxResult[] }
-/** `r` if every tx was mined; else throws naming the first refused tx and its reason. For callers that need all of a submit on chain. */
+/** `r` if every tx was mined and succeeded; else throws for the first that wasn't: a refused tx with its reason, a reverted one with its revert reason. For callers that need all of a submit to take effect. */
 export function mined(r: SubmitResult): SubmitResult {
-  const no = r.results.find((x) => x.result === 'refused')
+  const no = r.results.find((x) => x.result === 'refused' || x.reverted)
   if (no?.result === 'refused') throw new Error(`tx ${no.hash} refused (${no.code}): ${no.reason}`)
+  if (no?.reverted) throw new Error(no.reverted)
   return r
 }
 /** Three forms: neither `claim` nor `chainId` (root admin creates root); `claim` (evm.fun's ChainAccess code); `chainId` (+ `redeem`, an Onboarding `redeem(code, chainId)` tx, unless already granted). */
@@ -72,7 +76,7 @@ export const claimTx = (account: LocalAccount, nonce: number, code: string, acce
 export const inviteTx = (account: LocalAccount, nonce: number, access: Address, code: string, ttlS: number, uses: number, grants = GRANT_CREATE_CHAIN) =>
   call(account, nonce, access, encodeFunctionData({ abi: ChainAccess.abi, functionName: 'invite', args: [codeHash(code), BigInt(ttlS), uses, grants] }))
 
-export const accessTx = (account: LocalAccount, nonce: number, access: Address, fn: 'removeReader' | 'removeWriter' | 'addDeployer' | 'removeDeployer' | 'setReadOpen' | 'revokeInvite', arg: Address | boolean | Hex) =>
+export const accessTx = (account: LocalAccount, nonce: number, access: Address, fn: 'addReader' | 'addWriter' | 'removeReader' | 'removeWriter' | 'addDeployer' | 'removeDeployer' | 'setReadOpen' | 'revokeInvite', arg: Address | boolean | Hex) =>
   call(account, nonce, access, encodeFunctionData({ abi: ChainAccess.abi, functionName: fn, args: [arg] } as never))
 
 export class NodeError extends Error {
@@ -84,6 +88,13 @@ export class NodeClient {
   constructor(readonly baseUrl: string, readonly account?: LocalAccount, private opts: { name?: string; timeoutMs?: number } = {}) {}
 
   private async req<T>(method: string, path: string, body?: unknown, sign = true): Promise<T> {
+    const r = await this.request(method, path, body, sign)
+    if (!r.res.ok) throw new NodeError(r.res.status, (r.body as { error?: string }).error ?? r.res.statusText)
+    return r.body as T
+  }
+
+  /** One request, its JSON body ({} when none), whatever the status. */
+  private async request(method: string, path: string, body?: unknown, sign = true): Promise<{ res: Response; body: unknown }> {
     const url = new URL(path, this.baseUrl)
     const text = body === undefined ? '' : JSON.stringify(body)
     const headers: Record<string, string> = text ? { 'content-type': 'application/json' } : {}
@@ -101,8 +112,7 @@ export class NodeClient {
       res = await fetch(url, { method, headers, body: text || undefined, signal: ctl.signal })
       out = await res.json().catch(() => { if (ctl.signal.aborted) throw ctl.signal.reason; return {} })
     } finally { clearTimeout(timer) }
-    if (!res.ok) throw new NodeError(res.status, (out as { error?: string }).error ?? res.statusText)
-    return out as T
+    return { res, body: out }
   }
 
   /** A `ws(s):` URL for GET /chains/:id/subscribe, signed in its query (a socket can't carry headers). */
@@ -125,6 +135,14 @@ export class NodeClient {
   nodes(chainId: string) { return this.req<NodesView>('GET', `/chains/${chainId}/nodes`) }
   join(chainId: string, claim: Hex) { return this.req<{ head: BlockSummary; role: 'reader' | 'writer' }>('POST', `/chains/${chainId}/join`, { claim }) }
   submit(chainId: string, txs: Hex[]) { return this.req<SubmitResult>('POST', `/chains/${chainId}/submit`, { txs }) }
+  /** POST /chains/:id/call: eth_call `data` to `to` as the signer; throws NodeError with the worker's error text. */
+  async call(chainId: string, to: Address, data: Hex): Promise<Hex> { return (await this.req<{ result: Hex }>('POST', `/chains/${chainId}/call`, { to, data })).result }
   createChain(r: CreateChainRequest) { return this.req<CreateChainResult>('POST', '/chains', r) }
+  /** GET /chains/:id/api/<api>/<path>?<query> (signed): the worker's answer as is, whatever its status. */
+  async getApi(chainId: string, api: string, path: string, query = '') {
+    const q = query.replace(/^\?/, '')
+    const { res, body } = await this.request('GET', `/chains/${chainId}/api/${api}/${path}${q ? `?${q}` : ''}`)
+    return { status: res.status, body }
+  }
   codes() { return this.req<CodeRecord[]>('GET', '/chains/root/codes') }
 }

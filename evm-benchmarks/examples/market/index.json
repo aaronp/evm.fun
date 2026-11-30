@@ -1,0 +1,25 @@
+{
+  "contracts": [
+    {
+      "id": "kv",
+      "name": "Key–value store",
+      "type": "Storage",
+      "version": "v0.1",
+      "roles": ["Writer"],
+      "desc": "Shared string keys and values, with its own writer list.",
+      "source": "KeyValueStore.sol",
+      "contract": "KeyValueStore",
+      "routes": "KeyValueStore.routes.json"
+    },
+    {
+      "id": "open-kv",
+      "name": "Open key–value store",
+      "type": "Storage",
+      "version": "v0.1",
+      "desc": "String keys and values; who may write is left to the chain.",
+      "source": "OpenKeyValueStore.sol",
+      "contract": "OpenKeyValueStore",
+      "routes": "OpenKeyValueStore.routes.json"
+    }
+  ]
+}

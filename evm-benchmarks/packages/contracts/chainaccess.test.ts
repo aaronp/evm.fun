@@ -1,8 +1,8 @@
 import {expect, test} from 'bun:test'
 import {createNode} from 'webevm'
-import {createPublicClient, createWalletClient, custom, keccak256, parseEventLogs, toHex, type Address} from 'viem'
+import {createPublicClient, createWalletClient, custom, getAddress, keccak256, parseEventLogs, toHex, type Address} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {Aliases, ChainAccess} from './index.ts'
+import {Aliases, ChainAccess, KeyGroup, Profile, Session} from './index.ts'
 
 const admin = privateKeyToAccount(`0x${'11'.repeat(32)}`)
 const joiner = privateKeyToAccount(`0x${'22'.repeat(32)}`)
@@ -38,7 +38,10 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>, blockEnv: {time
     pub.waitForTransactionReceipt({hash: await wallet(from).writeContract({address: to, abi, functionName, args, chain: null, gas: 500_000n} as any)})
   const acc = (from: Account, fn: string, args: unknown[]) => send(from, access, ChainAccess.abi, fn, args)
   const read = (fn: string, args: unknown[] = []) => pub.readContract({address: access, abi: ChainAccess.abi, functionName: fn, args} as any)
-  return {pub, access, aliases, send, acc, read, blockEnv}
+  const deploy = async (c: {abi: any; bytecode: `0x${string}`}, args: unknown[]) => getAddress((await pub.waitForTransactionReceipt({
+    hash: await wallet(admin).deployContract({abi: c.abi, bytecode: c.bytecode, args, chain: null}),
+  })).contractAddress!)
+  return {pub, access: getAddress(access), aliases, send, acc, read, blockEnv, deploy}
 }
 
 const code = 'one-two-three-four'
@@ -152,4 +155,87 @@ test('removeWriter also drops deploy; a plain writer invite does not bring it ba
 test('addDeployer also makes the key a writer', () => setup(async ({acc, read}) => {
   await acc(admin, 'addDeployer', [joiner.address])
   expect(await read('canWrite', [joiner.address])).toBe(true)
+}), 60_000)
+
+test('canCall: chain roles, then a session key on its granted targets only', () => setup(async ({pub, access, send, acc, read, deploy, blockEnv}) => {
+  const C = privateKeyToAccount(`0x${'33'.repeat(32)}`).address
+  const [T1, T3] = [getAddress(`0x${'a1'.repeat(20)}`), getAddress(`0x${'a3'.repeat(20)}`)]
+  const t = blockEnv.timestamp
+  const canCall = (a: Address, target: Address, write: boolean, at = t + 1n) => read('canCall', [a, target, write, at])
+  const kg = await deploy(KeyGroup, [admin.address, toHex(crypto.getRandomValues(new Uint8Array(32)))])
+  const session = await deploy(Session, [await deploy(Profile, [kg]), toHex(crypto.getRandomValues(new Uint8Array(32)))])
+  await send(admin, session, Session.abi, 'approve', [C, keccak256(toHex('site')), t + 100n, true, [{target: T1, read: true, write: true}]])
+
+  expect(await read('sessions')).toBe('0x0000000000000000000000000000000000000000')
+  await acc(admin, 'addWriter', [joiner.address])
+  expect(await canCall(joiner.address, T3, true)).toBe(true)
+  expect(await canCall(C, T1, false)).toBe(false)
+  await acc(admin, 'setReadOpen', [true])
+  expect(await canCall(C, T3, false)).toBe(true)
+  await acc(admin, 'setReadOpen', [false])
+
+  await expect(pub.simulateContract({account: joiner, address: access, abi: ChainAccess.abi, functionName: 'setSessions', args: [session]} as any)).rejects.toThrow('admin only')
+  const r = await acc(admin, 'setSessions', [session])
+  expect((parseEventLogs({abi: ChainAccess.abi, logs: r.logs, eventName: 'Sessions'}) as any[])[0].args).toEqual({sessions: session})
+  expect(await read('sessions')).toBe(session)
+  expect(await canCall(C, T1, true)).toBe(true)
+  expect(await canCall(C, T3, true)).toBe(false)
+  expect(await canCall(C, T1, true, t + 100n)).toBe(false)
+  await acc(admin, 'setSessions', ['0x0000000000000000000000000000000000000000'])
+  expect(await canCall(C, T1, true)).toBe(false)
+}), 60_000)
+
+const keyC = privateKeyToAccount(`0x${'33'.repeat(32)}`)
+
+test('plain-key admin: isAdmin and admins', () => setup(async ({read}) => {
+  expect(await read('isAdmin', [admin.address])).toBe(true)
+  expect(await read('isAdmin', [joiner.address])).toBe(false)
+  expect(await read('admins')).toEqual([admin.address])
+}), 60_000)
+
+test('a KeyGroup admin: members are admin, removed members are not', () => setup(async ({send, acc, read, deploy, pub, access}) => {
+  const kg = await deploy(KeyGroup, [admin.address, toHex(crypto.getRandomValues(new Uint8Array(32)))])
+  const kgs = (from: Account, fn: string, args: unknown[]) => send(from, kg, KeyGroup.abi, fn, args)
+  expect((await acc(admin, 'setAdmin', [kg])).status).toBe('success')
+  expect(await read('admin')).toBe(kg)
+  expect(await read('isAdmin', [admin.address])).toBe(true)
+  expect(await read('admins')).toEqual([admin.address])
+  expect((await acc(admin, 'addWriter', [keyC.address])).status).toBe('success')
+  expect(await read('isWriter', [keyC.address])).toBe(true)
+  expect((await acc(joiner, 'addWriter', [joiner.address])).status).toBe('reverted')
+  await expect(pub.simulateContract({account: joiner, address: access, abi: ChainAccess.abi, functionName: 'addWriter', args: [joiner.address]} as any)).rejects.toThrow('admin only')
+  await kgs(admin, 'add', [joiner.address])
+  for (const fn of ['canWrite', 'canDeploy', 'canRead', 'isAdmin']) expect(await read(fn, [joiner.address])).toBe(true)
+  expect((await acc(joiner, 'setReadOpen', [true])).status).toBe('success')
+  expect(await read('admins')).toEqual([admin.address, joiner.address])
+  await kgs(joiner, 'remove', [admin.address])
+  await acc(joiner, 'setReadOpen', [false])
+  for (const fn of ['canWrite', 'canRead', 'isAdmin']) expect(await read(fn, [admin.address])).toBe(false)
+  await expect(pub.simulateContract({account: admin, address: access, abi: ChainAccess.abi, functionName: 'addWriter', args: [admin.address]} as any)).rejects.toThrow('admin only')
+}), 60_000)
+
+test('a non-KeyGroup admin: isAdmin false, admins is [admin], no revert', () => setup(async ({acc, read, aliases}) => {
+  await acc(admin, 'setAdmin', [aliases])
+  expect(await read('isAdmin', [joiner.address])).toBe(false)
+  expect(await read('canWrite', [joiner.address])).toBe(false)
+  expect(await read('admins')).toEqual([getAddress(aliases)])
+}), 60_000)
+
+test('Aliases on a KeyGroup-admin ChainAccess: a member registers and removes, a non-member gets admin only', () => setup(async ({send, acc, deploy, pub, aliases, access}) => {
+  const kg = await deploy(KeyGroup, [admin.address, toHex(crypto.getRandomValues(new Uint8Array(32)))])
+  await acc(admin, 'setAdmin', [kg])
+  const args = ['demo', access, 'recipe', '{}', '0x0000000000000000000000000000000000000000']
+  expect((await send(admin, aliases, Aliases.abi, 'register', args)).status).toBe('success')
+  expect((await send(joiner, aliases, Aliases.abi, 'register', args)).status).toBe('reverted')
+  await expect(pub.simulateContract({account: joiner, address: aliases, abi: Aliases.abi, functionName: 'register', args} as any)).rejects.toThrow('admin only')
+  expect((await send(admin, aliases, Aliases.abi, 'remove', ['demo'])).status).toBe('success')
+}), 60_000)
+
+test('Aliases paired with an older ChainAccess (no isAdmin): its plain admin registers, others get admin only', () => setup(async ({send, deploy, pub}) => {
+  const v3 = (await import('../node/test/ChainAccess.v3.json')).default as {abi: any; bytecode: `0x${string}`}
+  const old = await deploy(v3, [])
+  const al = await deploy(Aliases, [old])
+  const args = ['demo', old, 'recipe', '{}', '0x0000000000000000000000000000000000000000']
+  expect((await send(admin, al, Aliases.abi, 'register', args)).status).toBe('success')
+  await expect(pub.simulateContract({account: joiner, address: al, abi: Aliases.abi, functionName: 'register', args} as any)).rejects.toThrow('admin only')
 }), 60_000)

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import type { ChainRecord } from '@evmb/workspace'
-import { afterCreate, checkChainName, codeFromSearch, linkDialog, refusalCopy } from '../src/chains/view'
+import { afterCreate, afterDeployError, checkChainName, codeFromSearch, linkDialog, refusalCopy } from '../src/chains/view'
 import { App } from '../src/App'
 import { Modal } from '../src/shell/Modal'
 import { Ctx, type AppState } from '../src/state'
@@ -29,9 +29,11 @@ describe('chains', () => {
     expect(h).toContain('New chain')
     expect(h).toContain('Your chains')
     expect(h).toContain('Household ledger')
-    expect(h).toContain('Local · Admin')
+    expect(h).toContain('>Local<')
     expect(h).toContain('Team escrow')
-    expect(h).toContain('Deployed · Admin')
+    expect(h).toContain('>Deployed<')
+    // my role is the chain's contracts' answer (the picker and detail), never guessed in the list
+    expect(h).not.toContain('Admin')
     expect(h).toContain('aria-current="true"')
     expect(html(<ChainList chains={[]} onPick={noop} onNew={noop} />)).toContain('No chains yet')
   })
@@ -59,7 +61,7 @@ describe('chains', () => {
     const g = globalThis as { location?: unknown }
     const created: string[] = []
     const workspace = { chains: () => [], onChange: () => noop, createChain: async (n: string) => { created.push(n); throw new Error('unused') } }
-    const state = { workerUrl: 'http://127.0.0.1:8799', held: [], issuer: false, workspace, setNotice: noop } as unknown as AppState
+    const state = { workerUrl: 'http://127.0.0.1:8799', held: [], issuer: false, workspace, wallets: { list: () => [] }, setNotice: noop } as unknown as AppState
     g.location = { search: '?code=205117', href: 'http://localhost:5174/?code=205117' }
     try {
       const h = html(<Ctx.Provider value={state}><App /></Ctx.Provider>)
@@ -75,6 +77,13 @@ describe('chains', () => {
     expect(afterCreate(undefined, 'c1')).toBeUndefined()
     const d = html(<DeployModal chain={chain({ id: 'c1' })} issuer={false} initialCode={next?.kind === 'deploy' ? next.code : undefined} onDeploy={async () => {}} onClose={noop} />)
     expect(d).toContain('value="205 117"')
+  })
+
+  test('a failed deploy: unfinished closes; deployed (names not copied) closes with the reason; else the modal shows it', () => {
+    expect(afterDeployError('unfinished', 'create failed')).toEqual({ close: true })
+    expect(afterDeployError('deployed', 'names not copied: x')).toEqual({ close: true, notice: 'names not copied: x' })
+    expect(afterDeployError('local', 'code expired')).toEqual({ close: false })
+    expect(afterDeployError(undefined, 'x')).toEqual({ close: false })
   })
 
   test('a modal that can\'t close (deploy in flight) disables Close and Cancel', () => {
@@ -101,19 +110,27 @@ describe('chains', () => {
     const l = html(<ChainDetail chain={chain()} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
     expect(l).toContain('Local only')
     expect(l).toContain('Deploy chain…')
-    const d = html(<ChainDetail chain={chain({ status: 'deployed', deployedAt: Date.now() })} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
+    const d = html(<ChainDetail chain={chain({ status: 'deployed', deployedAt: Date.now() })} admin onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
     expect(d).toContain('Deployed and syncing')
     expect(d).toContain('Deployed just now')
     expect(d).toContain('You: Admin')
   })
 
-  test('unfinished by another key: says so and hides Retry; by me (or no by) shows it', () => {
+  test('unfinished: Retry whoever sent the deploy; a non-admin (from the contracts) sees it disabled with the chain\'s reason; You: Admin only from the contracts', () => {
     const sue = '0x5B38Da6a701c568545dCfcB03FcB875f56beddC4', bob = '0xAb8483F64d9C6d1EcF9b849Ae677dD3315835cb2'
-    const u = (by?: string) => html(<ChainDetail chain={chain({ status: 'unfinished', error: 'network', by: by as never })} me={bob} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
-    const h = u(sue)
-    expect(h).toContain("Deployed by another key (0x5B38…ddC4); switch to that key to retry. The chain wasn't created: network")
-    expect(h).not.toContain('>Retry<')
-    expect(h).not.toContain('You: Admin')
-    for (const m of [u(bob), u()]) { expect(m).toContain('>Retry<'); expect(m).toContain('You: Admin') }
+    const why = 'Only members of admins can add here.'
+    const u = (admin?: boolean) => html(<ChainDetail chain={chain({ status: 'unfinished', error: 'network', by: sue as never })} me={bob} admin={admin} refusal={admin === false ? why : undefined} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
+    for (const h of [u(), u(false), u(true)]) {
+      expect(h).toContain('>Retry<')
+      expect(h).not.toContain('another key')
+    }
+    expect(u(false)).toMatch(/<button[^>]*disabled=""[^>]*title="Only members of admins can add here\."[^>]*>Retry</)
+    expect(u(true)).not.toMatch(/<button[^>]*disabled[^>]*>Retry</)
+    expect(u()).not.toMatch(/<button[^>]*disabled[^>]*>Retry</)
+    expect(u(false)).not.toContain('You: Admin')
+    expect(u(true)).toContain('You: Admin')
+    // Deploy chain… the same way
+    const l = html(<ChainDetail chain={chain()} admin={false} refusal={why} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
+    expect(l).toMatch(/<button[^>]*disabled=""[^>]*title="Only members of admins can add here\."[^>]*>Deploy chain…</)
   })
 })

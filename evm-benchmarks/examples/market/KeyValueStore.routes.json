@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "functions": [
+    { "type": "function", "name": "get", "stateMutability": "view",
+      "inputs": [{ "internalType": "string", "name": "key", "type": "string" }],
+      "outputs": [{ "internalType": "string", "name": "", "type": "string" }] },
+    { "type": "function", "name": "keys", "stateMutability": "view",
+      "inputs": [],
+      "outputs": [{ "internalType": "string[]", "name": "", "type": "string[]" }] },
+    { "type": "function", "name": "writers", "stateMutability": "view",
+      "inputs": [],
+      "outputs": [{ "internalType": "address[]", "name": "", "type": "address[]" }] }
+  ],
+  "routes": [
+    { "path": "values/:key", "fn": "get" },
+    { "path": "keys", "fn": "keys" },
+    { "path": "writers", "fn": "writers" }
+  ]
+}

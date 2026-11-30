@@ -1,0 +1,67 @@
+{
+  "abi": [
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "key",
+          "type": "string"
+        }
+      ],
+      "name": "NotFound",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "key",
+          "type": "string"
+        }
+      ],
+      "name": "fail",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "key",
+          "type": "string"
+        }
+      ],
+      "name": "failCustom",
+      "outputs": [
+        {
+          "internalType": "string",
+          "name": "",
+          "type": "string"
+        }
+      ],
+      "stateMutability": "pure",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "whoami",
+      "outputs": [
+        {
+          "internalType": "address",
+          "name": "",
+          "type": "address"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    }
+  ],
+  "bytecode": "0x6080604052348015600e575f5ffd5b506102338061001c5f395ff3fe608060405234801561000f575f5ffd5b506004361061003f575f3560e01c806378122f3a14610043578063b3b36bb31461006c578063feffdb071461007a575b5f5ffd5b61005661005136600461012c565b61008d565b604051610063919061019a565b60405180910390f35b604051338152602001610063565b61005661008836600461012c565b61010d565b606081156100d05760405162461bcd60e51b815260206004820152600b60248201526a6e6f2073756368206b657960a81b60448201526064015b60405180910390fd5b82828080601f0160208091040260200160405190810160405280939291908181526020018383808284375f92019190915250929695505050505050565b6060828260405163181ef97760e21b81526004016100c79291906101cf565b5f5f6020838503121561013d575f5ffd5b823567ffffffffffffffff811115610153575f5ffd5b8301601f81018513610163575f5ffd5b803567ffffffffffffffff811115610179575f5ffd5b85602082840101111561018a575f5ffd5b6020919091019590945092505050565b602081525f82518060208401528060208501604085015e5f604082850101526040601f19601f83011684010191505092915050565b60208152816020820152818360408301375f818301604090810191909152601f909201601f1916010191905056fea2646970667358221220fd5edafcef61205742e3d73b72e0cfc065494a239de8967a3e77f0611eacfdb164736f6c63430008260033"
+}

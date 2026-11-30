@@ -73,25 +73,221 @@ Users record what and where each device key is ("my work computer", "the family 
 **Chain workspace (t-151):** this becomes the design's **Contacts** contract: people and devices with their public keys (added by hand or fetched from a URL), which the access picker resolves.
 ```
 
-### Move evm.fun to mychain.dev
-- id: t-142
-- parent: t-108
-- tags: infra, web, size-S
+### Governance.sol: a self-governed allow-list as ChainAccess admin
+- id: t-147
+- parent: t-151
+- tags: chains, contracts, size-M
 - history:
-  - Backlog @ 2026-11-23T18:00:00Z
+  - Backlog @ 2026-11-24T12:00:00Z
 
 ```md
-evm.fun is served at `aaronp.github.io/evm.fun/`. Serve it at `mychain.dev` (the worker's CORS already allows `https://mychain.dev`). **Settled (2026-11-25):** mychain.dev fronts evm.fun; the new Chain workspace app (t-151, `packages/app`) is local only for now, and where it is hosted is decided later.
+The chain ACL checks only the submitting key; what a tx's sender may do is up to the contracts (ADR-0025). A `Governance.sol` that holds an allow-list and votes members in and out, and is itself the `ChainAccess` admin, so the owner key is no longer the single authority.
 
-Aaron's DNS steps: in Cloudflare (once `mychain.dev` is a zone, t-134), add a `CNAME` record `mychain.dev` (or `www`) → `aaronp.github.io` (DNS only), then repo Settings → Pages → Custom domain `mychain.dev`, and tick Enforce HTTPS once the certificate is issued. The Pages build adds a `CNAME` file containing `mychain.dev` to the published folder (e.g. `packages/web/public/CNAME`) so each deploy keeps the setting.
-
-Check: the app's HashRouter and relative assets still work at the root path; `cloud.mychain.dev` and `mychain.dev` share the zone, so nothing changes for the worker.
+**Chain workspace (t-151):** allow-lists are reusable: other contracts (key/value store, ERC20, escrow) point at a governance allow-list for who may act, instead of keeping their own; the design's "groups" are these allow-lists.
 ```
 
 ```dod
-- [ ] Aaron: DNS `CNAME` and the Pages custom domain set
-- [ ] A `CNAME` file in the Pages build output
-- [ ] https://mychain.dev loads the playground and reaches the worker (CORS)
+- [ ] A governance contract is the chain's admin; adding or removing a member goes through it
+- [ ] A `Follower` write to it settles confirmed or conflicted like any other
+```
+
+### Bind session approve to the grant
+- id: t-167
+- parent: t-151
+- tags: identity, wallets, size-S
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Bind session-mode `approve`'s `key` and `siteHash` to the grant (plan 32 parked this; do it before any session grants go over a window). Backlog 1 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### welive.here as a wallet (library first; popup wallet optional) — kind to decide
+- id: t-165
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Next @ 2026-11-29T13:36:22Z by Claude
+  - Backlog @ 2026-11-29T21:00:00Z by Claude (merged t-168)
+
+```md
+welive.here as a wallet for the app. The kind is undecided: the library wallet is recommended first (welive.here imports mychain.dev, has its own modals and a "don't ask me again"; a walkthrough), and serving `mychain-wallet/1` (`serveWallet`) as a popup wallet, so "A wallet at a URL" can point at it, is optional later. Whichever is built, repeat t-164's browser check with welive.here in place of the simple wallet. Merged t-168 (use case (b)). Designs: `docs/superpowers/specs/2026-11-29-wallet-grant-signer-design.md`; backlog 2 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Use case (c): an eyam-style app using both
+- id: t-169
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+An eyam-style app using both the app and the library wallet; a walkthrough. Backlog 3 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### On-chain Session.revoke on grant revoke
+- id: t-170
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Sign `Session.revoke` on chain when a session grant is revoked (R98). Backlog 4 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Encrypt the wallet request to the key
+- id: t-171
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+The request encrypted to the key's public key (ECIES), and the public key kept in key metadata. Backlog 5 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Phone wallets
+- id: t-172
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Phone wallets: a QR code and a relay for the reply; other channels (text, email). Backlog 6 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### MetaMask wallet
+- id: t-173
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+MetaMask wallet (EIP-1193), after a distinct chain id per chain. Backlog 7 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Signing preferences on chain
+- id: t-175
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Signing preferences held on chain (per key, per contract: ask / don't ask). Backlog 9 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### One walkthrough engine
+- id: t-176
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Share one walkthrough engine between benchmarks and the app. Backlog 10 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Package split and publishing
+- id: t-177
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Package split and publishing (roadmap step 6). Backlog 11 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Rename signingUrl to walletId
+- id: t-178
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+Rename KeyGroup's `signingUrl` to `walletId`, and let a key's metadata be updated. Also a shared naming convention for wallet ids (R99). Backlog 12 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### The app's own key leaves me
+- id: t-179
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+
+```md
+The app's own key leaves `me` (reader or session role), with the chain policy. Backlog 13 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+### Host reads the chain policy: the worker resolves who may create chains and redeem from policy, not ROOT_ADMIN (roadmap step 2)
+- id: t-180
+- parent: t-151
+- tags: identity, chains, size-L
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+The worker resolves who may create chains and redeem from the chain policy, not `ROOT_ADMIN`. Roadmap step 2. Depends on t-174.
+```
+
+### Thresholds and the inbox (kt): k-of-n KeyGroup actions (roadmap step 4)
+- id: t-181
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+`kt` on KeyGroups: k-of-n actions, and a contract that collects signatures on one action (the inbox). Roadmap step 4.
+```
+
+### A distinct chain id per chain
+- id: t-182
+- parent: t-151
+- tags: identity, chains, size-M
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+Today every chain signs with 31337 (`core/src/tx.ts:12`). Give each chain its own id before MetaMask (t-173).
+```
+
+### Decoded-call display in signing prompts, against blind signing (R95)
+- id: t-183
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+Show the decoded call in signing prompts so users do not blind-sign (R95).
+```
+
+### Example: built-in and remote wallets in one registry
+- id: t-184
+- parent: t-151
+- tags: identity, wallets, size-M
+- history:
+  - Backlog @ 2026-11-29T21:00:00Z by Claude
+
+```md
+A standalone page under `examples/` with `createWallets()` registering `built-in` and `remote`, a KeyGroup with keys in both, and a contract policy needing one. After t-174.
+```
+
+### Audit access controls for inconsistencies
+- id: t-186
+- parent: t-151
+- tags: identity, access, size-M
+- history:
+  - Backlog @ 2026-11-29T22:00:00Z by Claude
+
+```md
+Audit the access controls for inconsistencies (found in plan 34, see the entities section of `docs/architecture.md`): ChainAccess's own `IKeyGroup` beside `IAllows`; AllowList and KeyGroup are both self-governing key lists; the app's off-chain contact "groups" are not key groups. Settle one key-set model before or with t-174.
 ```
 
 ### Invites: single-use or multi-use within a TTL
@@ -133,24 +329,6 @@ Spiked ([docs/spikes/cf-views.md](../spikes/cf-views.md)): `Aliases.sol` in gene
 From t-128: the block timestamp is the only nondeterminism between the DO and replicas, pinned today through a webevm internal. Upstream `mine({timestamp})` and a dump without state history.
 
 Also found in the access spike (129e7fd): webevm 0.9.1 `loadState` keeps accounts absent from the snapshot, so rolling back a refused block left the new sender's nonce behind (DO/replica drift). The spike rebuilds the node on rollback (~10 ms); fix upstream. The `Follower` (t-132) rebases on a fresh node for the same reason.
-```
-
-### Governance.sol: a self-governed allow-list as ChainAccess admin
-- id: t-147
-- parent: t-151
-- tags: chains, contracts, size-M
-- history:
-  - Backlog @ 2026-11-24T12:00:00Z
-
-```md
-The chain ACL checks only the submitting key; what a tx's sender may do is up to the contracts (ADR-0025). A `Governance.sol` that holds an allow-list and votes members in and out, and is itself the `ChainAccess` admin, so the owner key is no longer the single authority.
-
-**Chain workspace (t-151):** allow-lists are reusable: other contracts (key/value store, ERC20, escrow) point at a governance allow-list for who may act, instead of keeping their own; the design's "groups" are these allow-lists.
-```
-
-```dod
-- [ ] A governance contract is the chain's admin; adding or removing a member goes through it
-- [ ] A `Follower` write to it settles confirmed or conflicted like any other
 ```
 
 ### Re-point contract records after a re-signed deploy
@@ -822,6 +1000,72 @@ Currently the playground is served via GH pages.
 Having a real means to deploy their chains would be awesome
 ```
 
+### Move evm.fun to mychain.dev
+- id: t-142
+- parent: t-108
+- tags: infra, web, size-S
+- history:
+  - Backlog @ 2026-11-23T18:00:00Z
+
+```md
+evm.fun is served at `aaronp.github.io/evm.fun/`. Serve it at `mychain.dev` (the worker's CORS already allows `https://mychain.dev`). **Settled (2026-11-25):** mychain.dev fronts evm.fun; the new Chain workspace app (t-151, `packages/app`) is local only for now, and where it is hosted is decided later.
+
+Aaron's DNS steps: in Cloudflare (once `mychain.dev` is a zone, t-134), add a `CNAME` record `mychain.dev` (or `www`) → `aaronp.github.io` (DNS only), then repo Settings → Pages → Custom domain `mychain.dev`, and tick Enforce HTTPS once the certificate is issued. The Pages build adds a `CNAME` file containing `mychain.dev` to the published folder (e.g. `packages/web/public/CNAME`) so each deploy keeps the setting.
+
+Check: the app's HashRouter and relative assets still work at the root path; `cloud.mychain.dev` and `mychain.dev` share the zone, so nothing changes for the worker.
+```
+
+```dod
+- [ ] Aaron: DNS `CNAME` and the Pages custom domain set
+- [ ] A `CNAME` file in the Pages build output
+- [ ] https://mychain.dev loads the playground and reaches the worker (CORS)
+```
+
+### Keys in other algorithms that sign chain actions (P-256 verification in contracts)
+- id: t-190
+- tags: keys, contracts, size-L
+- history:
+  - Backlog @ 2026-11-30T08:00:00Z
+
+```md
+`KeyGenerator.algorithms` can list more than secp256k1, but only secp256k1 signatures verify in contracts today. Add P-256 (passkey and secure-enclave keys) verification to the signed-action path so such keys can sign chain actions. Follows plan 36.
+```
+
+```dod
+- [ ] A P-256 key in a KeyGroup signs an action a contract accepts
+- [ ] Wallets offering P-256 generate it through `KeyGenerator`
+```
+
+### Change an existing key's protection
+- id: t-192
+- tags: keys, wallets, size-M
+- history:
+  - Backlog @ 2026-11-30T12:00:00Z
+
+```md
+A key's protection (passkey, passphrase, nothing) is chosen when it is made or imported and cannot change afterwards. Let This browser re-protect an existing key. Follows plan 37 (ADR-0034).
+```
+
+```dod
+- [ ] A key can move between passkey, passphrase and nothing from Wallets → This browser
+- [ ] The old protection no longer opens it
+```
+
+### Sign in approves a session key
+- id: t-198
+- tags: keys, web, worker, size-M
+- history:
+  - Backlog @ 2026-11-30T16:00:00Z
+
+```md
+Sign in approves a session key that signs reads, so the real key is used once per session. Needs the worker to accept session keys for every read, not only `POST call`. Approach B in the [sign-in design](docs/superpowers/specs/2026-11-30-sign-in-design.md); follows plan 38c (ADR-0036).
+```
+
+```dod
+- [ ] Sign in unlocks the real key once and approves a session key
+- [ ] Reads while signed in are signed by the session key
+```
+
 ## Next
 
 ### Documentation
@@ -893,8 +1137,6 @@ Soak results, 2026-11-23, `make soak-node` exit 0 (commit = SQL write only; rows
     {"height":9000,"commitMsAvg":0.578,"rowsWrittenAvg":8,"bytesWrittenAvg":9871,"heapMB":40.9,"memMB":57.4}
     {"height":10000,"commitMsAvg":0.576,"rowsWrittenAvg":8,"bytesWrittenAvg":9875,"heapMB":40.6,"memMB":56.9}
     OK: roots and next blocks match at 2500, 5000, 10000; memory and commit time flat
-
-
 ```
 
 ```dod
@@ -1077,7 +1319,210 @@ The owner sees and edits the chain's policy: gas mode, deployers. Done when the 
 See t-152 (ADR-0025): no deployer list; the deploy role is checked on the submitter, and the Devices panel grants and removes it.
 ```
 
+### The chain policy
+- id: t-174
+- parent: t-151
+- tags: identity, wallets, size-L
+- history:
+  - Backlog @ 2026-11-29T18:00:00Z by Claude
+  - Next @ 2026-11-29T21:00:00Z by Claude (the chain policy is next, roadmap step 1)
+  - Next @ 2026-11-29T22:00:00Z by Claude (after plan 34 (key groups across wallets); plan 35 to revise)
+  - Next @ 2026-11-30T14:00:00Z by Claude (Policy and Guarded built in plan 38; the rest is plan 39, t-194)
+
+```md
+The chain policy: replace `ROOT_ADMIN` and Onboarding's code rules (roadmap step 2). Backlog 8 of plan 33's design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+
+**Plan 38 built the Policy and Guarded contracts; the rest of this card (Identity, rules on other contracts, the worker reading the policy) moved to t-194 (plan 39).**
+```
+
+### Plan 39: Identity and policy rules
+- id: t-194
+- parent: t-151
+- tags: identity, contracts, size-L
+- history:
+  - Next @ 2026-11-30T14:00:00Z by Claude
+
+```md
+Identity (a KeyGroup or other Identities, answering `allows(caller)`), rules on the other contracts (Onboarding, KeyGroup, ChainAccess), the worker reading the policy, and the Identities and Policy rules tables on the Contracts page. The rest of t-174 after plan 38. [Design](superpowers/specs/2026-11-30-key-entries-bootstrap-design.md); ADR-0035.
+```
+
+```dod
+- [ ] An Identity answers `allows(caller)` for a KeyGroup or other Identities
+- [ ] Onboarding, KeyGroup and ChainAccess admin functions are guarded by the policy
+- [ ] Contracts shows Identities and Policy rules as tables
+```
+
+### Plan 40: Contacts from the chain
+- id: t-195
+- parent: t-151
+- tags: identity, web, size-M
+- history:
+  - Next @ 2026-11-30T14:00:00Z by Claude
+
+```md
+Contacts' "You" comes from the selected chain's Profile, which points at an Identity; Profile's `me` becomes that identity and the `me` alias goes (ADR-0035). After plan 39.
+```
+
+```dod
+- [ ] "You" in Contacts is read from the chain's Profile
+- [ ] The `me` alias is gone; `admins` governs
+```
+
 ## Doing
+
+### Browser check: Generate split button
+- id: t-196
+- parent: t-151
+- tags: keys, wallets, size-S
+- history:
+  - Doing @ 2026-11-30T09:15:25Z by Claude
+
+```md
+Check in a real browser that Wallets → This browser's Generate split button works: the algorithm shows as a label, the main part generates with the shown protection, the menu picks Passkey, Passphrase or Nothing (remembered), and a cancelled passphrase or passkey sheet shows Cancelled. Plan 38b.
+```
+
+```dod
+- [ ] Generate with each protection adds a key; the key list shows its icon and label
+- [ ] Cancelling the passphrase prompt or passkey sheet shows Cancelled. and the button works again
+- [ ] The menu closes on choose, Escape and an outside click
+```
+
+### Browser check: delete a key from This browser
+- id: t-205
+- parent: t-151
+- tags: keys, wallets, size-S
+- history:
+  - Doing @ 2026-12-01T02:00:00Z by Claude
+
+```md
+Check in a real browser that This browser's keys open a drawer with Delete key. Plan 45 ([plan](docs/superpowers/plans/2026-12-01-plan45-delete-keys.md)).
+```
+
+```dod
+- [ ] Clicking a key opens the drawer (address with copy, protection, key groups on the selected chain)
+- [ ] Delete key asks to confirm; the key leaves the list
+- [ ] Deleting "You" makes the first remaining key "You"
+- [ ] With one key left, Delete key is disabled: "This browser needs at least one key."
+- [ ] Simple wallet's keys have no drawer or Delete
+- [ ] Hovering a row (or tabbing to it) shows a trash button; it opens the same confirm; on touch screens it is always shown
+```
+
+### Browser check: the contracts decide
+- id: t-204
+- parent: t-151
+- tags: contracts, web, size-S
+- history:
+  - Doing @ 2026-12-01T01:00:00Z by Claude
+
+```md
+Check in a real browser that permissions come from the chain's contracts on every chain. Plan 44; ADR-0040; [design](docs/superpowers/specs/2026-11-30-contracts-decide-design.md). Known limit: a deployed chain's ChainAccess admin is the deploying key (design B).
+```
+
+```dod
+- [ ] Generate a key in Wallets: "You" doesn't change
+- [ ] Pick a key that isn't in admins: ＋ and + Install show disabled with "Only members of admins can add here."
+- [ ] Add that key to admins (as an admin key), pick it again: the ＋ enables
+- [ ] Uninstall, Add API, New key group, Deploy chain… and Retry show disabled with the reason for a non-admin
+- [ ] A deploy that fails on the network can be retried; after a refused retry the chain is local again
+```
+
+### Browser check: tables with ＋ and a detail drawer
+- id: t-203
+- parent: t-151
+- tags: contracts, web, size-S
+- history:
+  - Doing @ 2026-11-30T23:30:00Z by Claude
+
+```md
+Check in a real browser the round ＋ on tables and the key detail drawer. Plan 43b; [design](docs/superpowers/specs/2026-11-30-tables-plus-drawer-design.md). Escape order and focus can't be tested here (no DOM tests).
+```
+
+```dod
+- [ ] Key groups shows a round ＋ New key group for admins; signed out it is disabled with "Sign in to add" and enables after Sign in
+- [ ] A key group's members are a table; ＋ Add key opens the form in a dialog
+- [ ] Clicking a member opens the drawer (address and public key with copy, wallet, algorithm, added, key groups as links); Remove from group closes it
+- [ ] Key entries rows open the same drawer with Edit and Remove; ＋ Register key
+- [ ] Escape closes an open dialog first, then the drawer; focus returns to the row
+- [ ] Open key A, click key B, Escape: focus returns to B; Escape on the passphrase prompt over a busy dialog closes the prompt
+- [ ] A link with &sel=<address> opens the drawer; Back closes it; a stale sel is dropped
+```
+
+### Browser check: one app per kind; deep links
+- id: t-202
+- parent: t-151
+- tags: contracts, web, size-S
+- history:
+  - Doing @ 2026-11-30T22:00:00Z by Claude
+
+```md
+Check in a real browser that multi-instance kinds open on a table of their instances and that navigation lives in the URL. Plan 41b; ADR-0039; [design addendum](docs/superpowers/specs/2026-11-30-contract-apps-design.md). The URL wiring has never run in a browser (no DOM tests).
+```
+
+```dod
+- [ ] Grid shows Key groups / Tokens / APIs with counts, singles open directly, unknown recipes under Other contracts
+- [ ] A row in Key groups opens it under Contracts / Key groups / admins; Uninstall of the last instance returns to the grid
+- [ ] A fresh tab on ?s=contracts&on=<id>&app=key-group&item=admins&panel=events opens that panel; item=nope lands on the Key groups table
+- [ ] Back from an instance → its collection; Back again → the grid; Forward works
+- [ ] ?code=… and ?chain=… links still open their dialogs
+- [ ] ?s=wallets&app=<gone> falls back to This browser
+```
+
+### Browser check: Contracts as apps
+- id: t-201
+- parent: t-151
+- tags: contracts, web, size-M
+- history:
+  - Doing @ 2026-11-30T20:00:00Z by Claude
+
+```md
+Check in a real browser that Contracts is one apps screen and apps open on their own view. Plan 41; ADR-0038; [design](docs/superpowers/specs/2026-11-30-contract-apps-design.md). Root's Onboarding shows as an app only after root's next fresh deploy (`make clear-local`, `make dev-services`); before that it is Custom and the onboarding walkthrough lands on the grid.
+```
+
+```dod
+- [ ] Installed apps on top, Available wireframes below the divider; All · Installed · Available toggle remembered
+- [ ] + Install for Token, Key group, HTTP API (target asked) and a marketplace entry; a taken name is refused before any prompt
+- [ ] Installing Policy or Key entries on a chain without them runs Set up this chain; Profile/Sessions not offered on a local chain
+- [ ] Opening keys shows the Key entries table; the gear menu opens, closes on choose, Escape and an outside click
+- [ ] Permissions, Read & write, Events, ABI, Block explorer, APIs work; Open in Studio greyed for built-ins
+- [ ] Uninstall shown to admins only, not for me/admins/policy/keys/profile/sessions; the app leaves the grid at once
+```
+
+### Browser check: Copy and paste wallet removed
+- id: t-199
+- parent: t-151
+- tags: wallets, web, size-S
+- history:
+  - Doing @ 2026-11-30T18:00:00Z by Claude
+
+```md
+Check in a real browser that the Copy and paste wallet is gone and pasting an address still adds a key. Plan 38d; ADR-0037; [design](docs/superpowers/specs/2026-11-30-remove-copy-paste-wallet-design.md).
+```
+
+```dod
+- [ ] Wallets lists This browser and Simple wallet only
+- [ ] Add key with a pasted address adds it; its wallet shows —
+- [ ] A key recorded under the old `manual` wallet still lists and signs through the default wallet
+```
+
+### Browser check: Sign in
+- id: t-197
+- parent: t-151
+- tags: keys, web, size-S
+- history:
+  - Doing @ 2026-11-30T16:00:00Z by Claude
+
+```md
+Check in a real browser that opening the app never asks for a key, and that reads wait for an explicit Sign in. Plan 38c; ADR-0036; [design](docs/superpowers/specs/2026-11-30-sign-in-design.md).
+```
+
+```dod
+- [ ] Opening the app with a passphrase or passkey "You" shows no prompt; root's reads show Sign in; issuer is false until signed in
+- [ ] An action while signed out (e.g. Add key on a cloud chain) prompts once, as part of the click, then succeeds
+- [ ] An idle lock while the app is open brings Sign in back to the app bar; nothing prompts until a click
+- [ ] A "You" protected with nothing is never signed out and shows no Sign in button
+- [ ] Live updates after an idle lock stop quietly with Sign in shown, with no prompt or error loop
+- [ ] The approval popup (`?approve`) with a passkey or passphrase "You" shows Sign in, then approves after signing in
+```
 
 ### Onboarding codes: deploys gated by root
 - id: t-156
@@ -1097,6 +1542,108 @@ Admins issue access codes on root (an `Onboarding` contract with an `AllowList` 
 - [x] Headless end-to-end passes (`make e2e-node`)
 - [x] ADR-0026, READMEs, risks R62 and R63 written
 - [ ] Checked in a browser (`make dev-services`, `make app`): issue a code, redeem it in a second profile and deploy, vouch as an issuer, revoke, wrong passphrase, three themes, phone width
+```
+
+### Shared chains, chain access and Contracts (t-151 step 2)
+- id: t-157
+- parent: t-151
+- tags: chains, access, web, size-L
+- history:
+  - Doing @ 2026-11-26T06:31:36Z by Claude
+
+```md
+Second step of the Chain workspace app: open a chain shared with you by its id or a `?chain=` link (per browser and per key), a "Who has access" section where an admin grants and removes Read and Write, and a Contracts view. Onboarding becomes the `onboarding` contract on root (Chains › Root › Contracts › Onboarding); the standalone nav item is gone. Workspace: `openShared`, `forget`, `canRead`, `access`, `grant`, `revoke`, `contracts`. Risks R64, R65, R66.
+```
+
+```dod
+- [x] `@evmb/workspace` shared chains, access and contracts built and tested
+- [x] `@evmb/app` Open a chain, Who has access, Contracts built; READMEs and risks written
+- [ ] Checked in a browser (`make dev-services`, `make app`): two profiles, share with Read and Write, remove access, Contracts and Onboarding on root, three themes, phone width
+```
+
+### Contract studio: find, edit and install contracts (t-151 step 3)
+- id: t-158
+- parent: t-151
+- tags: contracts, web, size-L
+- history:
+  - Doing @ 2026-11-26T13:28:01Z by Claude
+
+```md
+Third step of the Chain workspace app: Deploy a contract (Marketplace of built-ins and a marketplace URL; Create your own with an editor, drafts and fork), install = deploy + name in Aliases with a recipe, local chains with their own ChainAccess/Aliases and a name copy at cloud deploy, and a contract page with Read, Write and Events. `@evmb/solc` (the compiler, shared with evm.fun), `examples/market` (KeyValueStore). Workspace: `install`, `canInstall`, `read`, `write`, `events`, drafts, recipes. Risks R67–R73. Design: `docs/superpowers/specs/2026-11-26-contract-studio-design.md`.
+```
+
+```dod
+- [x] `@evmb/solc`, workspace install/read/write/events/drafts, app Deploy a contract, editor and contract page built and tested
+- [x] READMEs and risks R67–R73 written
+- [ ] Checked in a browser (`make dev-services`, `make app`, `bunx serve --cors examples/market`): editor mounts and click-to-jump on an error line; Read, Write and Events on a KeyValueStore installed from `examples/market` served locally; deploy of a local chain with installs, then the names on the cloud chain; Retry copying names
+```
+
+### Contacts: people, devices and groups (t-151 step 4)
+- id: t-159
+- parent: t-151
+- tags: contacts, access, web, size-M
+- history:
+  - Doing @ 2026-11-27T09:00:00Z by Claude
+
+```md
+Fourth step of the Chain workspace app: a Contacts section (You, People, Devices, Groups) of public keys kept in this browser, added by hand or fetched from a URL (`{ "keys": [{ "label", "key" }] }`), and access by name: Who has access takes a contact or group and grants every key at once, with names shown in the list. Workspace: `contacts`, `saveContact`, `removeContact`, `saveGroup`, `removeGroup`, `fetchKeys`, `grantMany`, IndexedDB v3. Risks R74–R76. Design: `docs/superpowers/specs/2026-11-27-contacts-design.md`.
+```
+
+```dod
+- [x] Workspace contacts, groups, key URL fetch and `grantMany`, app Contacts and access by name built and tested
+- [x] READMEs and risks R74–R76 written
+- [ ] Checked in a browser (`make dev-services`, `make app`): add a person by pasted key, a device from a served key URL, a group of both, grant the group on a deployed chain, names in Who has access; open the app with existing chains after this upgrade (IndexedDB v3) and confirm the chains are still there and Contacts opens; rename a held key then remove another key (the label is kept); Copy my keys; cancel the passphrase during a group grant
+```
+
+### HTTP APIs over deployed contracts (t-151 step 5)
+- id: t-160
+- parent: t-151
+- tags: contracts, api, web, size-L
+- history:
+  - Doing @ 2026-11-27T12:00:00Z by Claude
+
+```md
+Fifth step of the Chain workspace app: an API is a built-in `HttpApi` contract that serves a contract's view functions as `GET /chains/<chain>/api/<api>/<path…>`, to the callers its admin chooses (no chain read access needed). Routes are a JSON mapping, edited in the app (Routes tab, API page) or seeded by a marketplace `routes` file. Workspace: `addApi`, `api`, `setApiRoutes`, `setApiRole`, `callApi`. Risks R77–R81. Design: `docs/superpowers/specs/2026-11-27-http-api-design.md`.
+```
+
+```dod
+- [x] `IHttpApi`/`HttpApi`, worker route, workspace methods, app APIs and Routes tab built and tested
+- [x] READMEs and risks R77–R81 written
+- [ ] Checked in a browser (`make dev-services`, `make app`, `bunx serve --cors examples/market`): install KeyValueStore locally, Add API, set a key twice, Try it on `values/:key` shows the second value, add a contact as caller, deploy, the same route answers from the cloud for that contact (curl with a signed request is out of scope)
+```
+
+### Root born with me (rotation, multi-device) (t-151 step 7)
+- id: t-162
+- parent: t-151
+- tags: contracts, identity, node, app, size-L
+- history:
+  - Doing @ 2026-11-27T21:00:00Z by Claude
+
+```md
+Seventh step of the Chain workspace app: a fresh root is created with its `me` KeyGroup, Profile, Session and Onboarding, and `me` is root's ChainAccess admin, so every device whose key is in `me` can sign in to root, issue codes and deploy. `KeyGroup.allows`/`members`, `ChainAccess.isAdmin`/`admins`, bootstrap's root identity block, `GET codes` following `isAdmin`, the keys card on root. `Aliases.onlyAdmin` also follows `isAdmin`, so `me` keys can register names (chains created before this keep their old Aliases). After rotation the removed key's submit to root is refused per tx (sessions are on for root), not a 403. In the app, removing this device's own key re-reads the chain's access, so the chain page then shows the can't-read state. ADR-0028, risks R90–R93. Design: `docs/superpowers/specs/2026-11-27-root-identity-design.md`.
+```
+
+```dod
+- [x] Contracts, bootstrap, worker, workspace and app built and tested
+- [x] ADR-0028, READMEs and risks R90–R93 written
+- [ ] Checked in a browser (Aaron): `make clear-local`, `make dev-services`, `make app`; (1) import `ROOT_ADMIN_KEY` in the app and open root: its keys card lists "root admin"; (2) in a second browser profile, generate a key and copy its address; add it to root's keys from the first; (3) in the second profile, open root: it syncs, and the Onboarding page lists and issues codes; (4) remove the root key from the second profile (or the first): the first profile, signed in as the root key, is refused; the second still works; (5) from the second profile, issue a code and deploy a new chain with it
+```
+
+### Sessions, slice 1: welive.here writes to your chain (t-151 step 6)
+- id: t-161
+- parent: t-151
+- tags: contracts, identity, web, size-L
+- history:
+  - Doing @ 2026-11-27T18:00:00Z by Claude
+
+```md
+Sixth step of the Chain workspace app: a site that isn't you gets a session key and reads and writes one contract on your chain until it expires or you revoke it. `KeyGroup`, `Profile` and `Session` contracts, `ChainAccess.canCall`, the worker's per-contract gate and `POST call`, workspace identity methods, the app's Set up identity, Your keys, Sessions card and approval page, the `open-kv` marketplace entry and the `examples/welive` test page. ADR-0027, risks R82–R89. Design: `docs/superpowers/specs/2026-11-27-sessions-design.md`; model: `docs/identity.md`.
+```
+
+```dod
+- [x] Contracts, gate, workspace, app, `open-kv` and welive built and tested
+- [x] ADR-0027, READMEs and risks R82–R89 written
+- [ ] Checked in a browser, steps in `examples/welive/README.md`: restart a worker started before this branch (`make dev-services-stop && make dev-services`); `make app` (if it isn't on 5174, start welive with `MYCHAIN_URL=http://localhost:<port>/`); `bunx serve --cors examples/market` and set Marketplace URL `http://localhost:3000/index.json` in a chain's Deploy a contract → Marketplace tab; `bun examples/welive/serve.ts`. Set up identity on a cloud chain created on this branch; open welive on http://localhost:5180 (not 127.0.0.1) and Connect; approve with Deploy a new Open key–value store chosen; Set a key twice and Get it (the second value); in the page's console `welive.write('<the chain’s profile address>')` shows `refused: <signer> can't write to <address> on this chain`; Revoke the session, then Set is refused
 ```
 
 ### Followers: streaming instead of polling
@@ -1215,7 +1762,153 @@ Browser checklist (Aaron; also in `.superpowers/sdd/2026-11-24-plan21-follow-and
   - A: README, ADR-0024, R55, R57; B: ADR-0025, R59, R60, packages/node README
 ```
 
+### Signed actions and the Signer seam
+- id: t-163
+- parent: t-151
+- tags: contracts, identity, node, app, size-L
+- history:
+  - Doing @ 2026-11-28T12:00:00Z by Claude
+
+```md
+Add or remove a key on a chain, or revoke a session, with a key this browser doesn't hold. The contract also allows a signed `Session.approve`, but the app's approval popup still needs a held key. `SignedActions.act(Action, sig)` (EIP-712, salt per instance, random nonces, any submitter) on KeyGroup and Session; the worker admits a non-writer's `act`; workspace `Signer`/`keyStoreSigner`, `PendingAction`, `submitSigned`; the app's "Sign with" choice and `SignDialog` (JSON, `cast` and bun/viem scripts, paste and local check). ADR-0029, risks R94 and R95 (ratings proposed, left for Aaron). Design: `docs/superpowers/specs/2026-11-28-signed-actions-design.md`.
+```
+
+```dod
+- [x] Contracts, worker, workspace and app built and tested
+- [x] ADR-0029, READMEs and risks R94, R95 written
+- [ ] Checked in a browser (Aaron): fresh deploy; import `ROOT_ADMIN_KEY`; generate this browser's own key and add it to root (as plan 30); add a key made outside (welive.here, or `cast wallet new`) to root; choose the outside key under Sign with; Remove the root key; copy the script, sign outside, paste, submit. The root key is gone, done by a key the app never held; the browser's own key still reads root
+```
+
+### Wallets, grants and signers
+- id: t-164
+- parent: t-151
+- tags: identity, wallets, app, size-L
+- history:
+  - Doing @ 2026-11-29T13:36:22Z by Claude
+
+```md
+The app asks a wallet for a grant scoped to a chain, contract and functions; the wallet picks the key and the grant signs typed data only inside that scope. `@mychain/signer` (types, `inScope`, `mychain-wallet/1`, conformance, `memoryWallet`), `@mychain/wallet-local`, `@mychain/wallet-window`, `examples/simple-wallet` on 5181; workspace `Options.wallet`, `eligible()`, `sessionGrant`; the app's wallet choice (This browser, A wallet at a URL, Copy and paste). `submitSigned` is removed and no workspace method returns a `PendingAction`. ADR-0030, risks R96 and R97 (ratings proposed, left for Aaron). Design: `docs/superpowers/specs/2026-11-29-wallet-grant-signer-design.md`.
+```
+
+```dod
+- [x] Packages, workspace and app built and tested
+- [x] ADR-0030, READMEs, architecture and risks R96, R97 written
+- [ ] Checked in a browser (Aaron): fresh deploy; import `ROOT_ADMIN_KEY` and add this browser's own key to root (as plan 31). Run the simple wallet on 5181 and generate a key there; add that key to root's `me` (Add key, signed by the root key). In the app choose the simple wallet as the wallet; Remove the root key, consenting in the simple wallet's popup. The root key is gone, removed by a key the app never saw
+```
+
+### Plan 33: wallets by id, deploy codes from a wallet, walkthrough
+- id: t-166
+- parent: t-151
+- tags: identity, wallets, app, size-L
+- history:
+  - Doing @ 2026-11-29T18:00:00Z by Claude
+
+```md
+The app finds wallets by opaque id (`createWallets`: `register`, `get`, `list`) and each key records its wallet id in KeyGroup's `signingUrl`. Onboarding extends SignedActions (constructor `(IAllows issuers_, bytes32 salt)`), so root's `me` members issue and revoke codes through `act`; a fresh local deploy is needed (`make clear-local`, `make dev-services`). The app's "Sign with" replaces the app-wide wallet setting, and Add key picks a wallet, then one of its keys. A walkthrough, "Root moves to a wallet", opens from the profile menu's Walkthroughs item (`?auto=5s` advances by itself). Known limits: progress lives only in the page, so a reload or Exit restarts it; root must be opened in this browser first (Open a chain, root); the simple wallet must be running on 5181 (see `examples/simple-wallet/README.md`). ADR-0031, risk R99 (rating proposed, left for Aaron). Design: `docs/superpowers/specs/2026-11-29-wallets-registry-walkthrough-design.md`.
+```
+
+```dod
+- [x] Signer registry, contracts, workspace, app and walkthrough built and tested
+- [x] ADR-0031, READMEs, architecture, risk R99 and the 13 backlog cards written
+- [ ] Checked in a browser (Aaron): run the walkthrough end to end on a fresh deploy with the simple wallet on 5181
+```
+
+### Plan 34: key groups across wallets
+- id: t-185
+- parent: t-151
+- tags: identity, wallets, app, size-L
+- history:
+  - Doing @ 2026-11-29T22:00:00Z by Claude
+
+```md
+Key groups hold keys from different wallets. Workspace: `keyGroups`, `createKeyGroup`, `removeKeyGroup` (unlists; `me` can't be removed), and `addKey`/`removeKey` take a `group`, signed by that group's own members; writer and deployer roles stay with `me`. App: a Wallets card (Wallet, Id, Keys on this chain, Show keys), a Key groups table (Name, Address, Keys, Wallets mix such as `This browser ×1 · Simple wallet ×2`, New key group) and a group's keys in the Chain keys card with a Wallet column and Remove group. A walkthrough, "Key groups across wallets" (`key-groups-across-wallets`), opens from the profile menu's Walkthroughs item. Known limits: progress lives only in the page; jumping to the Key groups card may not scroll on the first visit; run the simple wallet with `make wallet` (5181). ADR-0032. Design: `docs/superpowers/specs/2026-11-29-key-groups-across-wallets-design.md`.
+```
+
+```dod
+- [x] Workspace, app and walkthrough built and tested
+- [x] ADR-0032, READMEs and the access audit card (t-186) written
+- [ ] Checked in a browser (Aaron): run the Key groups across wallets walkthrough end to end with the simple wallet on 5181 (make wallet)
+```
+
+### Wallets in the nav: key generators and key stores
+- id: t-188
+- tags: wallets, keys, web, size-L
+- history:
+  - Doing @ 2026-11-30T08:00:00Z by Claude
+
+```md
+Generating and importing keys become operations a wallet offers (`Wallet.generator`, `Wallet.store`), shown in a top-level Wallets section that lists each wallet's keys with names and key groups from the chain. Profile-menu Generate and Import are gone. Plan 36; [design](../superpowers/specs/2026-11-30-wallets-nav-key-generators-stores-design.md); ADR-0033. Aaron, 2026-11-30.
+
+**Known limits:** every `unavailable` reads "<label> can't do that." (including a closed popup); the simple wallet handles one import at a time and an empty or malformed key closes its form; on a local chain the Wallets view shows only the key address (key groups are read on cloud chains); no typecheck in the app.
+```
+
+```dod
+- [x] `@mychain/signer` KeyGenerator and KeyStore, protocol ops and conformance; wallet-local, wallet-window and the simple wallet serve them; KeyStore renamed KeyVault internally
+- [x] App Wallets section, Connect, Generate and Import; ADR-0033 and READMEs written
+- [ ] Checked in a browser (Aaron): generate and import in This browser and in the simple wallet from Wallets; the imported ROOT key works for Root moves to a wallet
+```
+
+### Choose how This browser protects each key
+- id: t-191
+- tags: keys, wallets, web, size-L
+- history:
+  - Doing @ 2026-11-30T12:00:00Z by Claude
+
+```md
+This browser's New key and Import dialogs ask Protect with: Passkey (WebAuthn PRF), Passphrase or Nothing; each key is unlocked by the mechanism it was stored with, and the key list shows each key's protection. The first-run key uses nothing, so the app opens without a prompt. Plan 37; [design](../superpowers/specs/2026-11-30-key-protection-design.md); ADR-0034. Folds in t-189. Aaron, 2026-11-30.
+
+**Known limits:** protection can't be changed after a key is made (t-192); a key protected with nothing is readable by anything that can read this origin's storage (R63); one passkey per browser; Passkey needs an authenticator with PRF.
+```
+
+```dod
+- [x] `@evmb/keys` noneProvider, passkeyProvider and a vault of several providers; wallet-local LocalKeys; app dialogs, first-run none, labels
+- [x] ADR-0034, R63 note and READMEs written
+- [ ] Checked in a browser (Aaron): a fresh browser opens without a prompt
+- [ ] Checked in a browser (Aaron): generate one key of each kind (passkey, passphrase, nothing)
+- [ ] Checked in a browser (Aaron): sign with each
+- [ ] Checked in a browser (Aaron): Lock, then sign again (passkey sheet, passphrase prompt, nothing)
+- [ ] Checked in a browser (Aaron): the passkey sheet opens from Create key in Safari and Chrome (user activation survives the awaits)
+```
+
+### Key entries and the chain bootstrap
+- id: t-193
+- parent: t-151
+- tags: identity, contracts, wallets, web, size-L
+- history:
+  - Doing @ 2026-11-30T14:00:00Z by Claude
+
+```md
+A Key Entries contract records each key's name, wallet id and algorithm on the chain, with a table to register, edit and remove them; a Policy and Guarded decide who may write it. A new chain is bootstrapped from one admin key (admins, policy, keys, the rule, my entry), local chains included, and local chains can now act. Plan 38; [design](../superpowers/specs/2026-11-30-key-entries-bootstrap-design.md); ADR-0035. Aaron, 2026-11-30.
+
+**Known limits:** adding an unregistered key on a cloud chain asks for two wallet approvals; chains made before plan 38 are not migrated (`make clear-local`); Sign with follows the policy only for contracts it guards (Key Entries); a key set that reverts or has no code counts as "no".
+```
+
+```dod
+- [x] KeyEntries, Policy, Guarded; KeyGroup without metadata; node, workspace and app updated
+- [x] ADR-0035, architecture entities and READMEs written
+- [ ] Checked in a browser (Aaron): create a local chain; Contracts shows admins, policy, keys and the Key entries table with your key
+- [ ] Checked in a browser (Aaron): register a Simple wallet key, edit it, remove it
+- [ ] Checked in a browser (Aaron): after `make clear-local`, Set up this chain on root
+```
+
 ## Done
+
+### Passkey-PRF UnlockProvider (unlock and encrypt keys with a passkey)
+- id: t-189
+- tags: keys, wallets, size-M
+- history:
+  - Backlog @ 2026-11-30T08:00:00Z
+  - Done @ 2026-11-30T12:00:00Z
+
+```md
+An `UnlockProvider` for `@evmb/keys` that unlocks and encrypts the vault's keys with a passkey (WebAuthn PRF extension) instead of a passphrase. Follows plan 36.
+
+**Folded into t-191 (plan 37):** `passkeyProvider` is built there, with a per-key protection choice; its browser check lives on t-191.
+```
+
+```dod
+- [x] Folded into t-191
+```
 
 ### Spike: SpacetimeDB as a deploy destination
 - id: t-155
@@ -1296,6 +1989,52 @@ Spike result (branch spike-cf-chain, commit 1c24e48, `bun spike/cf-chain/demo.ts
 - [x] device replicas (Bun) replay accepted blocks: same state root and block hash every block; fresh replay of 24 blocks matches in 45 ms
 - [ ] replica in a real browser (bundles, not run); playground ChainHandle over the remote chain (not attempted)
 Findings: snapshot holds full history (~2.8 KB per small block, rewritten every block); block/genesis timestamp is the only nondeterminism and is pinned via a webevm internal.
+```
+
+## Goals
+
+### Goals
+- id: t-187
+- tags: roadmap
+- history:
+  - Goals @ 2026-11-29T22:41:08.375Z
+
+```md
+# Wallet/Chain integration: individual
+This is to get the basic separation of wallet/chain working with the main pieces:
+The interface, and access / duplication rules.
+
+Note that our 'admin' is a personal chain with additional contracts (our 'Onboarding' used by CloudFlare for deployment). Other chains/users may have 'Onboarding' for different resources (i.e. group membership).
+
+
+- Add Wallet (welive.here, local) which can create keys
+- Manage Profile -> KeyGroups in mychain.dev
+- Manage Contract Policies (for Onboarding)
+- Have 'Members' Identity (KeyGroup)
+- Add and remove devices, subject to 'members' identity
+- serve the user's keys via http API
+
+# Team/Community/Org Chains
+Beyond individual chains, we should be able to simply deploy other chains meant for groups, organisations, teams, companies, etc
+
+Theoretically, this shouldn't be any 'new' smart contracts or set-up. We just need to consider that individual identities (i.e. Identities/KeyGroups) will be on other chains.
+
+This will need some design/thought. My intuition is that we use did:web mechanisms -- i.e. have URLs (like .well-known/u/<username or userid>/did.web which has their public keys.
+
+We then have a 'Follower Key Group' (or some such) which can point at a URL and sync, so it's available on the group chain, with a timestamp of synced so we can periodically check/refresh.
+
+That 'sync' mechanism can optionally also 'ack' (or witness) the root chain, so the user can 'see' what other chains use their identity. Also note that the user could use this mechanism for *any* identity, so that their keys and their ACLs can be controlled (i.e., they don't have to/shouldn't use the same identity for every group. They could essentially say 'my "keys" for group X are on a GroupX identity, whose KeyGroup consists of keys in certain wallets on certain devices)
+
+# Custom Chains
+
+We want composition over inheritance. It should be now trivial to create new chains across selected 'node' devices, and deploy custom contracts and UIs, using the mychain.dev "rails"
+
+# NOTES:
+
+
+Note: We need an 'Identity' layer which goes between Contract Policy and KeyGroup.
+
+An Identity can be another Identity or KeyGroup.
 ```
 
 ## Archive <!-- archive -->

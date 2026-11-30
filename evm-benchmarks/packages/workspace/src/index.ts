@@ -1,3 +1,8 @@
 export * from './codes'
 export * from './storage'
 export * from './workspace'
+export * from './recipes'
+export * from './contacts'
+export { ApiError, MAX_ROUTES, absent, MAX_ROUTES_BYTES, defaultMapping, encodeArgs, inputName, mappingText, matchRoute, parseAbiValue, parseMapping, serveApi, toJson, type ApiFunction, type ApiReader, type Mapping } from '@evmb/node'
+export { MAX_SESSION_S, abiHash, parseSessionRequest, siteHash, type SessionRefused, type SessionReply, type SessionRequest } from '@evmb/node'
+export * from './actions'

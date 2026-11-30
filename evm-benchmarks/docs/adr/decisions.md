@@ -1495,3 +1495,700 @@ Claude's call: refusals say why (`no such code`, `code expired`, `code used up`,
 - Keys in the browser are encrypted at rest with a passphrase (risk R63).
 - Not in this step: Users, Usernames, Policy, Groups, passkeys, moving evm.fun onto `keys`/`workspace`.
 - Risks R62, R63; R53 noted.
+
+---
+id: ADR-0027
+title: "A session key is checked per contract: the worker gates a non-member's txs by target"
+status: accepted
+date: 2026-11-27
+tags: architecture, chains, access, sessions
+decision: gate-by-target
+---
+
+## Goal
+Let a site that isn't a chain member read and write one contract on your chain, with a key of its own, until the session expires or you revoke it, and nothing else.
+
+## Hypothesis
+If the chain's own ChainAccess answers "may this key touch this contract", the worker can enforce sessions without a second ACL, and a session key can never reach more than its grants name.
+
+## People
+- Chain owners, who approve a site's session with one of their keys
+- Sites such as welive.here, which hold a session key and nothing else
+- The worker operator, who must not let a session key widen what it can reach
+
+## Criteria
+- per contract: a session reaches only the contracts it was granted
+- one ACL: the grants live in chain state, not in worker SQL
+- old chains unchanged: a ChainAccess without sessions behaves exactly as before
+- simple: the fewest new moving parts
+
+## Solution: ChainAccess.canCall, checked per tx for non-members
+ADR-0025's rule ("the chain ACL checks the submitting key only") is amended for a signer that isn't a writer. When the chain's `ChainAccess` has `canCall` and `sessions()` is set, the worker decodes each tx of a submit from that signer: a creation is refused (`<signer> can't deploy contracts on this chain`), and any other tx is mined only if `canCall(signer, tx.to, true, now)`, otherwise refused per tx (`invalid`, `<signer> can't write to <to> on this chain`). A new `POST /chains/<id>/call { to, data }` runs `eth_call` as the signer when `canCall(signer, to, false, now)`; members can use it too. `GET state`, `blocks`, `subscribe` and `nodes` stay members-only, so a session never widens chain-wide reads. `now` is the worker's clock, not the head block's timestamp.
+
+| criterion | score |
+| --- | --- |
+| per contract | 5 |
+| one ACL | 4 |
+| old chains unchanged | 5 |
+| simple | 3 |
+
+Pros:
+- One place to look (ChainAccess, which names the Session contract); the grants are on chain and revocable
+- A writer's path is unchanged, and a chain without `canCall` (or with `sessions()` zero) behaves exactly as today
+- A session that expired with no block since is still refused
+
+Cons:
+- The worker now decodes txs for session signers, so a bug there opens the chain (risk R82)
+
+## Solution: the session key is made a chain writer
+| criterion | score |
+| --- | --- |
+| per contract | 1 |
+| one ACL | 3 |
+| old chains unchanged | 4 |
+| simple | 4 |
+
+Pros:
+- No worker change
+
+Cons:
+- A writer can write to every contract on the chain, so a site could reach anything
+- Revoking means removing a chain role as well as ending the session
+
+## Decision
+gate-by-target. Decided with Aaron (2026-11-27): the gate owns per-contract read and write; a contract's own ACL covers only logic the gate can't. Your own devices stay chain members as today; `me` keys are made writers and deployers by Add key (they are members, not sessions).
+
+Claude's calls: refusals name the signer and the contract (a refused session key learns nothing it couldn't try); the new marketplace entry `open-kv` has no writer list of its own, since the chain decides.
+
+## Consequences
+- `Session.allows` is true only when the session is not revoked, `at < expiry`, a grant for the target has the flag, and for a write `chain-write` is on. A resent tx the key already holds is gated too, and EIP-7702 txs are gated.
+- A session key that is also a member is just a member: membership wins.
+- Expiry is the worker's clock, so chain history can't show when a session stopped working (risk R83).
+- Not in this slice: `live` ACLs, other key groups, self-sessions, the redirect flow, other algorithms (`docs/identity.md`).
+- Risks R82 to R89.
+
+---
+id: ADR-0028
+title: "Root is born with me: a KeyGroup can be a chain's admin"
+status: accepted
+date: 2026-11-27
+tags: architecture, chains, access, identity
+decision: root-born-with-me
+---
+
+## Goal
+Start from one key, rotate it out, and have every device whose key is in `me` sign in to root, issue codes and deploy.
+
+## Hypothesis
+If a ChainAccess admin may be a KeyGroup, root can be born with `me` as its admin and the worker needs no admin list of its own.
+
+## People
+- Aaron, who deploys root and signs in from several devices
+- The worker operator, who must not need to know who root's admins are
+
+## Criteria
+- many devices: each key in `me` has the admin's rights
+- old chains unchanged: a plain-key admin behaves as today
+- simple: the fewest new moving parts
+
+## Solution: root is born with me
+Bootstrap creates root with its usual two setup txs, then in one more block deploys `me` (KeyGroup), Profile, Session and Onboarding (issuers `me`), registers them in Aliases, sets sessions, and `setAdmin(me)` last. `ChainAccess.isAdmin(a)` is `a == admin` or `admin` is a KeyGroup with `a` as member; `onlyAdmin`, `canRead`, `canWrite` and `canDeploy` use it, so a key added to `me` is a writer, deployer and reader with no role of its own. `GET codes` follows `isAdmin` (on a ChainAccess without it, `admin()`). The worker's `ROOT_ADMIN` now only authorises creating root when there is none. Bootstrap reads only `GET /health`, so reruns after rotation send nothing.
+
+Pros:
+- Adding or removing a key in `me` is the whole of granting or taking away admin
+- No AllowList, no worker admin check
+
+Cons:
+- Every request calls into the KeyGroup; one that reverts makes the chain refuse its members (risk R93)
+
+## Decision
+root-born-with-me. Claude's calls: the selector argument for `canCall` proposed in `docs/identity.md` is dropped; `Aliases.onlyAdmin` also follows `isAdmin` so `me` keys can register names.
+
+## Consequences
+- Amends ADR-0025 only in who counts as admin; its signer-only gate is unchanged. ADR-0027's session gate is unchanged.
+- Chains and a root created before this keep a plain-key admin and their old Aliases; the new shape comes with a fresh deploy.
+- After rotation the removed key's submit to root is refused per tx (sessions are on for root), not a 403.
+- Not in this step: policy, thresholds, recovery, new chains born with `me` (`docs/identity.md`).
+- Risks R90 to R93.
+- approver: Aaron
+
+---
+id: ADR-0029
+title: "Signed actions: a signature, not the sender, is the unit of authority"
+status: accepted
+date: 2026-11-28
+tags: architecture, identity, contracts, signing
+decision: signed-actions
+---
+
+## Goal
+Add or remove a key on a chain, or revoke a session, with a key this browser doesn't hold (a wallet, `cast`, another site). The contract also allows a signed `Session.approve`, but the app's approval popup still needs a held key.
+
+## Hypothesis
+If KeyGroup and Session accept an EIP-712 signature from a member and any account may submit it, the signer can be anywhere and the app needs no key it doesn't have.
+
+## People
+- Aaron, with keys on several devices and in outside wallets
+- A site like welive.here, whose key isn't in this browser
+
+## Criteria
+- any signer: the key is only needed to sign, not to submit
+- safe to replay and to submit by anyone
+- simple: one entry point, no pending-request contract
+
+## Solution: act(Action, sig)
+`SignedActions` (abstract; KeyGroup and Session extend it) has `act(Action{bytes data; bytes32 nonce; uint64 deadline}, bytes sig)`. It checks the EIP-712 signature, then calls itself with `data`, and `_sender()` returns the signer for that call (a transient `_actor`, so solc >= 0.8.28 / cancun). It emits `Acted(signer, nonce)`.
+
+- Domain: name `mychain`, version `1`, chainId, verifyingContract and a per-instance `salt` given to the constructor, so a signature is for one contract on one chain. `eip712Domain()` (EIP-5267) lets a wallet or script read it.
+- Nonces are random 32-byte values kept in a set, not a counter, so signatures can be made offline in any order and none blocks another.
+- Anyone may submit. The signer is what counts, so the worker admits a non-writer's plain zero-value call whose data starts with the `act` selector, to a contract that answers `eip712Domain()` with name `mychain` (one `eth_call` per target per request). The sessions-off 403 applies only when no tx in the request is such an admitted act call; other txs from a non-writer are refused as before.
+- Reverts: `expired`, `nonce used`, `bad signature`, `nested act` (an `act` inside an `act` is refused so the signer can't be switched mid-call). The inner call's own revert bubbles up.
+
+Pros:
+- Membership check is unchanged; only who the sender is changes
+- The Signer seam (`packages/keys`) lets the app sign with a held key or hand a PendingAction to someone else
+
+Cons:
+- A signed action is a blob of bytes the signer must trust (blind signing, risk R95)
+- Anyone can submit an act, so it is a free way to spend a chain's gas (risk R94)
+
+## Decision
+signed-actions. Claude's calls: the deadline is now + 1 hour; the app simulates the inner call before asking for a signature; for Add key and Remove, an unheld `by` key on a chain whose ChainAccess admin isn't its `me` group throws, since they need a ChainAccess role call that only a held key can send (approve and revoke have none, so they don't throw).
+
+## Consequences
+- Amends ADR-0025 and ADR-0027 only in who may submit an `act`; the sessions gate and signer-only reads are unchanged.
+- KeyGroup and Session constructors take a salt; contracts deployed before this have no `act`.
+- Needs solc >= 0.8.28 (cancun) for the transient `_actor`.
+- Risks R94 and R95.
+- approver: Aaron
+
+---
+id: ADR-0030
+title: "Wallet, grant, signer: the app asks a wallet for a scoped grant"
+status: accepted
+date: 2026-11-29
+tags: architecture, identity, signing, wallets
+decision: wallet-grant-signer
+---
+
+## Goal
+Let the app use any wallet (this browser's keys, a wallet at another URL, copy and paste) for identity actions through one interface, with the wallet choosing the key and the user's consent staying in the wallet.
+
+## Hypothesis
+If the app asks a wallet for a grant scoped to one chain, contract and set of functions, and the grant yields a signer that signs only inside that scope, any wallet is interchangeable and the app never needs to know where a key lives.
+
+## People
+- Aaron, with keys in this browser and in a wallet at another origin
+- A site like welive.here, which will serve the same protocol as a wallet
+
+## Criteria
+- one interface for local, remote and manual wallets
+- the wallet picks the key and decides when to ask the user
+- a signature outside the grant's scope is impossible, even from a hostile page
+- the app's own key stays out of the wallet
+
+## Solution: Wallet -> Grant -> Signer (`@mychain/signer`)
+`Wallet.grant(request)` returns a `Grant`; a grant gives a `Signer` whose `signTypedData` only signs inside the granted scope. `inScope` binds the hashed `Action`: primaryType `Action`, the exact types (no `EIP712Domain` override), the domain's chainId, verifyingContract and salt, and the selector (or, for a session grant, the `approve` target). A grant's scope must equal the request exactly, with functions compared as a case-insensitive set; no wider grant is accepted. Failures are `WalletError` codes the app maps to copy.
+
+- Session-mode bounds: a session grant signs only a `Session.approve` on the scope's Session with `chainWrite` false, at least one grant, every grant's target the scope's contract, and an expiry at most 31 days away (the 30-day default plus a day's slack). Identity actions refuse a session-mode grant (revoking it) and need the wallet's own signature; wallet-local refuses a session-mode decision for a request without a Session. In wallet mode the inner call must be at least a selector long.
+
+- Wallets sign typed data only. The app's own key (`o.me`) signs worker requests and transactions, and relays signed actions, since anyone may submit an `act` (ADR-0029).
+- Implementations: `@mychain/wallet-local` (any KeyVault; grants remembered per origin, chain, contract and key, revoke forgets them; policies `auto` and `confirm`), `@mychain/wallet-window` (the `mychain-wallet/1` protocol over `postMessage`, `windowWallet` and `serveWallet`), and `memoryWallet` for tests. `examples/simple-wallet` serves wallet-local through wallet-window on 5181. A conformance suite is run against each.
+- The wallet-window origin is the browser event's, never the message's; a message that supplies one is rejected. Grant ids are bound to the origin that got them. A popup reload or navigation ends the link. `popupLink.prime()` opens the popup synchronously in the click, so blockers allow it.
+- Workspace: `Options.wallet`; `eligible(chain, contract, action)` returns the keys allowed to sign, today the chain's `me` members. The wallet's key must be eligible and its signature must be 65 bytes from that key; otherwise the refusal copy is shown and nothing is sent. `sessionGrant` covers data contracts. `submitSigned` is removed and no workspace method returns a `PendingAction`; copy and paste is a Wallet with a dialog.
+- App: a wallet choice (This browser, A wallet at a URL, Copy and paste), on the identity card and the You page's keys card. The approval page still signs with this browser's wallet.
+- The key store's `Grant` type is renamed `Unlocked`.
+
+Pros:
+- The workspace depends on `@mychain/signer` only (the app picks the wallet); wallets are interchangeable
+- Scope is checked in the signer, not trusted to the caller
+- `eligible()` is the one place the chain policy plugs in
+
+Cons:
+- A grant per contract, key and function set means more prompts than a wide grant (risk R96)
+- A window wallet needs a popup and a live opener (risk R97)
+- Revoking a session-mode grant only forgets it locally: it does not yet sign `Session.revoke` on chain, so the approval lives until its expiry (risk R98)
+
+## Decision
+wallet-grant-signer. Claude's calls: exact-equality grant scope; the wallet's key must be `eligible` and the signature 65 bytes from it; `prime()` on the popup link; `o.me` stays a `me` member and signs worker requests (it leaves `me` with the chain policy design); `browserWallet` prefers `o.me` among held eligible keys.
+
+## Consequences
+- Supersedes ADR-0029's Signer seam and `PendingAction`; its contract design (`act`, nonces, any submitter) is unchanged.
+- Next: the chain policy (Aaron's model: one `allows(signer, target, action)` question replaces ChainAccess roles, Session grants and the worker gate); `eligible()` then asks the policy.
+- Next phase: welive.here serves `mychain-wallet/1` (t-165); `@mychain/wallet-eip1193` later.
+- Risks R96, R97 and R98.
+- Plan 33 must make revoking a session-mode grant sign `Session.revoke` on chain before anything relies on session grants.
+- approver: Aaron
+
+---
+id: ADR-0031
+title: "Wallets by opaque id, deploy codes from a wallet, and a walkthrough"
+status: accepted
+date: 2026-11-29
+tags: architecture, identity, wallets, onboarding
+decision: wallets-by-id
+---
+
+## Goal
+Show that mychain.dev only knows public keys and asks some wallet to sign: root's admin identity, including issuing deploy codes, moves from an imported ROOT key to the simple wallet, guided and checked by a walkthrough.
+
+## Hypothesis
+If the app looks wallets up by an opaque id, each key records its wallet id, and Onboarding takes signed actions, then a wallet the app never held a key for can run root, and a walkthrough that reads chain state can prove it.
+
+## People
+- Aaron, moving root from the ROOT key to a wallet
+- A later app (welive.here as a library wallet, an eyam-style app) that reuses the registry
+
+## Criteria
+- the app never branches on how a wallet signs
+- an id carries no meaning
+- every walkthrough step passes only when chain state says so
+
+## Solution: wallet registry, wallet id in the key, signed Onboarding, app-local walkthrough
+- `@mychain/signer` `createWallets()`: `register(id, wallet, label?)`, `get(id)` returns `{ ok: true, wallet, label }` or `{ ok: false, reason: 'not-found' }`, and `list()`. One instance per app, not a global.
+- The app registers `this-browser` ("This browser"), `manual` ("Copy and paste") and `simple-wallet` ("Simple wallet"; its URL is `VITE_SIMPLE_WALLET_URL`, default http://localhost:5181).
+- A key's wallet id is stored in KeyGroup's existing `signingUrl` field (no contract change). An empty one falls back to `this-browser`; root's first key, recorded by setup with an empty id, and the imported ROOT key are held by `this-browser`.
+- Workspace `Options { wallets, defaultWallet }` gains `walletOf(k)` and `signers(id, contract)`; actions take `signWith?`. Refusals send nothing: `No wallet "<id>" is set up in this app.` and `No key on this chain is held by <label>.`
+- Onboarding extends SignedActions, with the constructor `(IAllows issuers_, bytes32 salt)`. Root's `me` members issue and revoke codes through `act`; `redeem` is unchanged. Needs a fresh local deploy (`make clear-local`, `make dev-services`).
+- App: "Sign with" replaces the app-wide wallet setting and lists the wallets that hold an eligible key. Add key picks a wallet, then one of its keys.
+- Walkthrough (approach B, app-local, modelled on the benchmarks wizard) in `packages/app/src/walkthrough`, opened from the profile menu's "Walkthroughs" item; `?auto=5s` advances once a check passes. "Root moves to a wallet" (`root-moves-to-a-wallet`) has six steps, each checked against the chain.
+
+Pros:
+- Wallets are interchangeable and a new one needs only a registration
+- Codes follow the same grant path as identity actions
+- The walkthrough is a repeatable proof
+
+Cons:
+- Wallet ids are app-local names (risk R99)
+- Walkthrough progress lives only in the page; a reload restarts it
+- Onboarding's constructor changed, so earlier deploys have no `act`
+
+## Decision
+wallets-by-id. Claude's calls: a registry instance per app; one built-in wallet (`this-browser`) for generated and imported keys rather than a separate `imported` one; the wallet id in `signingUrl`; an app-local walkthrough rather than a shared engine (approach B).
+
+## Consequences
+- Builds on ADR-0030 (Wallet, Grant, Signer) and ADR-0029 (`act`); replaces plan 32's single `Options.wallet` and the app-wide wallet setting.
+- Thirteen follow-ups are on the board as t-167 to t-179.
+- Risk R99.
+- approver: Aaron
+
+---
+id: ADR-0032
+title: "Key groups across wallets"
+status: accepted
+date: 2026-11-29
+tags: architecture, identity, wallets, key-groups
+decision: key-groups-as-aliases
+---
+
+## Goal
+Show that a key group holds public keys from different wallets, and that key groups can be created, read, updated and removed, before the chain policy (plan 35) builds on them.
+
+## Hypothesis
+If key groups are Aliases entries of kind `key-group` and the key methods take a group, the existing KeyGroup contract, Aliases and the Chain keys card cover create, read, update and delete without a new contract.
+
+## People
+- Aaron, who wants key groups tracking their wallet ids as the primary thing
+- The chain policy (plan 35), which points rules at key sets
+
+## Criteria
+- no contract changes; reuse KeyGroup, Aliases, `install()` and the Chain keys card
+- no branching on wallet ids in app or workspace logic, except walkthrough checks
+- every walkthrough step passes only when chain state says so
+
+## Solution: Aliases entries of kind key-group, signed by their own members
+- Workspace: `keyGroups(id)` lists Aliases entries whose recipe id is `key-group`, `me` first; `createKeyGroup(id, name, {raw, name, wallet})`; `removeKeyGroup(id, name)` unlists it (`me can't be removed`, `no such key group`; a contract can't be destroyed).
+- `addKey` and `removeKey` take an optional `group`. A KeyGroup governs itself, so a group's changes are signed by its own members, narrowed to the chosen wallet as in plan 33. Writer and deployer roles are only for `me`.
+- App: a Wallets card, a Key groups table (with the wallet mix per group) and New key group; its name opens the group's keys in the Chain keys card with a Wallet column and Remove group.
+- Walkthrough "Key groups across wallets" (`key-groups-across-wallets`), four steps on plan 33's engine.
+- The entity diagram in `docs/architecture.md` is the source of truth for how access resolves to keys and wallets.
+
+Pros:
+- No contract change; the same code serves `me` and any group
+- Key groups from different wallets are shown and checked on the chain
+
+Cons:
+- Until the policy, a group governs itself, so any member can change it
+- Walkthrough progress lives only in the page
+- Overlapping key-set models remain (audit card t-186)
+
+## Decision
+key-groups-as-aliases. Claude's calls: signers read from the group's own rule rather than assumed to be `me`; unlisting rather than destroying on delete; roles stay with `me`.
+
+## Consequences
+- Builds on ADR-0031 (wallets by id) and ADR-0030; plan 35 (the chain policy, t-174) revises who may change a group.
+- Card t-185; audit of access controls t-186.
+- approver: Aaron
+
+---
+id: ADR-0033
+title: "Wallets in the nav: key generators and key stores"
+status: accepted
+date: 2026-11-30
+tags: architecture, wallets, keys, signer
+decision: composed-generator-store
+---
+
+## Goal
+Make generating and importing keys things a wallet offers, shown where wallets are (a Wallets section), instead of profile-menu actions that only work on this browser's keys.
+
+## Hypothesis
+If `Wallet` stays minimal (grant and sign) and gains two optional parts, `KeyGenerator` and `KeyStore`, every wallet (this browser, a popup, a future phone or library) can offer them without the app branching on wallet ids.
+
+## People
+- Aaron, who wants wallets in the nav with their keys, and Generate and Import on the wallets that can
+- Wallet authors, who implement only what their wallet can do
+
+## Criteria
+- a wallet with neither part is complete; the app shows Generate and Import only when the wallet has them
+- an imported private key never reaches the app from another wallet; the wallet takes it on its own screen
+- wallets hold keys and sign; names, algorithms and wallet ids live in KeyGroup entries on chain
+
+## Solution: optional `generator` and `store` on `Wallet`
+- `@mychain/signer`: `KeyGenerator { algorithms; generate({ algorithm }) }` and `KeyStore { import() }`, optional `Wallet.generator` / `Wallet.store`; protocol ops `generate` and `import` (results `KeyInfo`); conformance cases for both; `memoryWallet` offers both.
+- `localWallet(vault, policy, store?, keys?)` offers them over the vault. An unknown algorithm is `unavailable`; a cancelled import screen is `denied`.
+- `windowWallet(open, { generator?, store? })` declares them; `serveWallet` relays them or answers `unavailable`. The simple wallet serves both, with its own import form (Import / Cancel).
+- Internal `KeyStore` / `BrowserKeyStore` (`@evmb/keys`, wallet-local) renamed `KeyVault` / `BrowserKeyVault`, freeing "KeyStore" for the wallet capability. No behaviour change.
+- App: a top-level **Wallets** section lists each registered wallet's keys, with algorithm, name and key groups from the selected chain's KeyGroup entries; Connect for popup wallets; Generate (algorithm picker) and Import… when the wallet has them. Generate and Import leave the profile menu; the You contact links to Wallets → This browser. A new This browser key becomes "You". Wallets are built once, so switching "You" keeps a connected popup.
+
+Pros:
+- Wallets stay small; capability is what is declared, not which wallet it is
+- Metadata has one home (the chain), so wallets and the app cannot disagree
+- Import keeps secrets inside the wallet
+
+Cons:
+- Every `unavailable` reads "<label> can't do that.", including a closed popup
+- The simple wallet handles one import at a time; an empty or malformed key closes its form
+- On a local chain the Wallets view shows only the key address (key groups are read on cloud chains)
+- Only secp256k1 keys sign chain actions today
+
+## Decision
+composed-generator-store. Claude's calls: `store: true` and `generator: [algorithms]` as the popup registration options; `denied` for a cancelled import; a key in no key group shows its address and a dash.
+
+## Consequences
+- Builds on ADR-0031 (wallets by id) and ADR-0032 (key groups); supersedes nothing.
+- Backlog: a passkey-PRF `UnlockProvider`; keys in other algorithms that sign chain actions (P-256 verification in contracts).
+- Card t-188; backlog cards t-189 and t-190.
+- approver: Aaron
+
+---
+id: ADR-0034
+title: "Per-key protection on This browser"
+status: accepted
+date: 2026-11-30
+tags: architecture, keys, wallets, security
+decision: per-key-protection-on-own-screen
+---
+
+## Goal
+Let This browser protect each key with a passkey, a passphrase or nothing, and stop the app prompting for a passphrase on first run.
+
+## Hypothesis
+If the protection is a property of each stored key (`StoredKey.ref`, already per key) and is chosen on This browser's own New key and Import dialogs, the shared wallet interfaces stay minimal and every key opens by the mechanism it was made with.
+
+## People
+- Aaron, who wants a choice of protection and no prompt on opening the app
+- Users with a passkey authenticator (PRF), who can unlock without typing
+
+## Criteria
+- a fresh browser opens without a prompt (while "You" is a no-protection key)
+- each key opens only by its own mechanism; a new secret must open a held key of the same mechanism
+- `Wallet`, `KeyGenerator` and `KeyStore` do not grow a wallet-specific option
+
+## Solution: the choice on the wallet's own screen
+- `@evmb/keys`: `{ mechanism: 'none' }` replaces `unused`; `noneProvider` (random 32-byte secret in meta, never prompts) and `passkeyProvider` (one passkey per browser, WebAuthn PRF read from `create()` where the browser returns it, else from a second `get()` sheet; a cancelled sheet is `cancelled`; a second sheet refused right after creating reads "Passkey created — choose Create key again to finish."; no PRF is a readable error). Only a passphrase key that fails to decrypt is `Wrong passphrase` (re-asked); a passkey or no-protection key that fails is a readable error. `BrowserKeyVault` takes several providers; `generate(mechanism?)` and `importKey(k, mechanism?)` default to its own provider.
+- `@mychain/wallet-local`: `LocalKeys` is `generate?()` and `import?()`, each running the host's own screen and returning an address or `null` (`denied`).
+- App: a New key dialog and Import's dialog carry Protect with: Passkey, Passphrase, Nothing (default Passphrase; Passkey disabled without `PublicKeyCredential`); the first-run key uses nothing; This browser's key list labels each key. Lock forgets every unlocked signer.
+
+Pros:
+- First run never prompts; a user can still choose a stronger protection per key
+- No change to the shared signer interfaces
+
+Cons:
+- A key protected with nothing is readable by anything that can read this origin's storage (XSS, extensions, local disk)
+- Protection can't be changed after the key is made
+- One passkey per browser; Passkey needs PRF support
+- Opening the app doesn't prompt only while "You" is a no-protection key: with a passkey or passphrase "You", loading and signing after Lock prompt (the passkey sheet or the passphrase dialog; in Safari a passkey unlock not started by a click may fail and read as cancelled). A browser upgraded from before plan 37, whose first key is passphrase-protected, still prompts on load until its protection can be changed (t-192).
+
+## Decision
+per-key-protection-on-own-screen. Claude's calls: Passphrase as the default; Passkey disabled when unsupported; `LocalKeys` returns the address so the screen can carry the choice.
+
+## Consequences
+- Builds on ADR-0026 (keys in the browser) and ADR-0033 (generators and stores); supersedes nothing.
+- Risk R63 notes "nothing" keys; backlog t-192 changes an existing key's protection.
+- Card t-191 (folds in t-189).
+- approver: Aaron
+
+---
+id: ADR-0035
+title: "Key metadata in Key Entries; the chain bootstraps by deploy order"
+status: accepted
+date: 2026-11-30
+tags: architecture, contracts, identity, keys
+decision: key-entries-and-deploy-order-bootstrap
+---
+
+## Goal
+Serve the app's key data from the selected chain: one place for a key's name, algorithm and wallet id, and a chain that is never empty.
+
+## Hypothesis
+If metadata lives in one `KeyEntries` contract guarded by the policy, and a key group holds only addresses, a new chain can be bootstrapped from one admin key by deploy order alone, with no special group kind and no upgradeable contracts.
+
+## People
+- Aaron, who wants the app's data served from the chain
+- Admins, who register keys made on other devices
+
+## Criteria
+- one copy of each key's metadata
+- a new chain (local ones too) starts with admins, policy and key entries
+- no bootstrap special case, no proxies
+
+## Solution: Key Entries guarded by the policy
+- `KeyEntries` (`Guarded`): `register(key, publicKey, algorithm, name, walletId)`, `update`, `remove`; views `entry`, `entries`, `has`. `KeyGroup` keeps `Key { key, addedAt }` and `constructor(key, salt)`. `Policy` and `Guarded` follow plan 35's design; `setRule(..., 0)` clears a rule, and a key set that reverts or has no code counts as "no".
+- Bootstrap by deploy order: `admins` KeyGroup (my key), `policy` (bootstrap: me), `keys` (guarded by the policy), rule `chain WRITE -> admins` (ends the bootstrap), my key's entry. A key with no entry shows as unregistered. `setupChain` is resumable; `createChain` runs it, so creating is all or nothing. Existing cloud chains show Set up this chain.
+- `admins` governs (the Policy's default and Key Entries' writers). `me` stops being an Aliases name and becomes Profile's identity in plan 40; plan 38 leaves the `me`-alias code alone.
+- Local chains can act: calls are applied to the stored dump, signed by the chain's admin.
+- Sign with follows the policy for contracts the policy guards (Key Entries now); other contracts behave as before.
+
+Pros:
+- One source for key metadata; no circular dependency to break
+- No proxies, no special group kind
+
+Cons:
+- Chains made before plan 38 are not migrated (`make clear-local`)
+- Adding an unregistered key on a cloud chain asks for two wallet approvals
+- Until plan 39 only Key Entries and the Policy itself are guarded
+
+## Decision
+key-entries-and-deploy-order-bootstrap. Claude's calls: adding a key to a group registers it when it has no entry; creating a chain is all or nothing; old-ABI chains show "predates key entries".
+
+## Consequences
+- Builds on ADR-0034 and plan 35's chain policy design; supersedes nothing.
+- Plan 39 (t-194): Identity and rules on other contracts; plan 40 (t-195): Contacts from the chain.
+- Card t-193; design `docs/superpowers/specs/2026-11-30-key-entries-bootstrap-design.md`.
+- approver: Aaron
+
+---
+id: ADR-0036
+title: "Reads never prompt; an explicit Sign in"
+status: accepted
+date: 2026-11-30
+tags: app, keys, workspace
+decision: reads-never-prompt-explicit-sign-in
+---
+
+## Goal
+Open the app without a passkey sheet or passphrase prompt: a request for a key follows a click (Sign in, or an action).
+
+## Hypothesis
+If a signed read stops while "You" isn't open instead of unlocking, and the app offers Sign in in the app bar and in place of each stopped read, then opening the app never prompts and actions still prompt exactly as before.
+
+## People
+- Aaron, who gets the passkey sheet on every load
+- Anyone whose "You" is protected with a passkey or a passphrase
+
+## Criteria
+- opening the app, and an idle lock while it's open, never prompt
+- one prompt per Sign in, then the stopped reads run again
+- actions prompt as part of their click, as today
+- a key protected with nothing is never signed out
+
+## Solution: reads stop with SignInNeeded; Sign in unlocks once
+- `@evmb/keys`: `BrowserKeyVault.isOpen(a)` (a cached signer, or a `none` key; never prompts) and `onLock` (Lock and idle). `KeyVault.isOpen?` is optional; a vault without it behaves as before.
+- `@evmb/workspace`: a signed request whose key isn't open throws `SignInNeeded` (`Sign in to read.`); every action unlocks first, with its own purpose; `isIssuer` is false and `follow` reports `signed-out` and stops while signed out.
+- App: `signedIn` from `isOpen(me)` (on choose, after each unlock, on Lock); Sign in in the app bar and as `Sign in to read <chain>.`; Sign in unlocks with purpose `Sign in`, then the stopped reads, following and `isIssuer` run again.
+
+Pros:
+- The prompt always follows a click
+- Small: no worker change
+
+Cons:
+- Signed out, cloud chains show Sign in instead of their data
+- The real key still signs every read once signed in; idle lock still 15 minutes
+
+## Decision
+reads-never-prompt-explicit-sign-in. Claude's calls: `signedIn` starts true until checked (a `none` key never flashes Sign in); only an explicit Sign in re-reads everything the app shows (including reads made inside a page: contract events, an API, the approve popup); an action's unlock only re-checks the issuer role, so it never re-reads behind the action.
+
+## Consequences
+- Builds on ADR-0034 (key protection); supersedes nothing.
+- Backlog: Sign in approves a session key (the worker accepts session keys for reads).
+- Card t-197 (browser check); design `docs/superpowers/specs/2026-11-30-sign-in-design.md`.
+- approver: Aaron
+
+---
+id: ADR-0037
+title: "Remove the Copy and paste wallet"
+status: accepted
+date: 2026-11-30
+tags: app, wallets, identity
+decision: remove-copy-paste-wallet
+---
+
+## Goal
+Keep the wallets the app offers to the ones that sign for you.
+
+## Hypothesis
+If the app registers only This browser and the Simple wallet, then Sign with and Add key stay shorter and no dialog asks anyone to sign by hand.
+
+## People
+- Aaron, who never used Copy and paste after the Simple wallet arrived
+
+## Criteria
+- `appWallets` lists `this-browser` and `simple-wallet` only
+- a pasted address in Add key, New key group or Register key records wallet `''`
+- a key already recorded as `manual` still lists, under that id, without error
+
+## Solution: delete the wallet, its dialogs and its walkthrough step
+- App: `manualWallet`, `ManualUi`, `WalletPrompt` and `SignDialog` are gone; the walkthrough step "Add a key by copy and paste" too.
+- Workspace: `pendingAction` and `checkSignature` stay (`checkSignature` still checks a signature in the workspace).
+
+Pros:
+- Less code and one fewer choice
+- No change to the signer, the wallets' packages or the contracts
+
+Cons:
+- Signing outside the app (cast, a script) is no longer offered
+- A pasted address has no wallet: Key entries shows it as `—`, and key groups sign it through This browser, the default
+
+## Decision
+remove-copy-paste-wallet. Claude's call: a key left under `manual` is not migrated; it lists as `manual`, and `Workspace.walletOf` maps any wallet id not registered to the default wallet, so Sign with offers it there and it signs when that wallet holds the key.
+
+## Consequences
+- Supersedes the Copy and paste part of ADR-0029 and ADR-0030; the rest stands.
+- Design `docs/superpowers/specs/2026-11-30-remove-copy-paste-wallet-design.md`.
+- approver: Aaron
+
+---
+id: ADR-0038
+title: "Contracts as apps"
+status: accepted
+date: 2026-11-30
+tags: app, contracts, aliases
+decision: contracts-as-apps
+---
+
+## Goal
+Make a chain's contracts read as the apps on it: what's installed, what can be, and each one opening on what it's for.
+
+## Hypothesis
+If the app keeps one list of contract kinds, takes the installed list from Aliases and opens each app on its own view with the rest under a gear, then people find and use a chain's contracts without the Deploy grid, the contract list and the generic contract page.
+
+## People
+- Aaron, who asked for contracts to feel like apps on a phone
+
+## Criteria
+- One list of kinds (`key-group`, `policy`, `key-entries`, `profile`, `sessions`, `token`, `onboarding`, `http-api`, then the marketplace's), each with how it installs; a single already installed isn't offered again
+- An Aliases entry's kind comes from its recipe; an unknown or empty one has the Custom look and opens on Read & write, without error
+- Opening an app shows `Contracts / <name>` and its own view; the gear lists Permissions, Read & write, Events, ABI, Block explorer, APIs, Open in Studio, then Uninstall
+- Uninstall removes only the Aliases entry and is refused for `me`, `admins`, `policy`, `keys`, `profile`, `sessions` before any prompt
+
+## Solution: a kinds list, one Contracts screen, an app view with a gear
+- App: `apps/kinds.ts` (kinds, `kindOf`, `available`), `AppsPage` (installed, then Available with + Install, Create your own), `InstallDialog` (one dialog for every kind), `AppView` and `GearMenu`; ContractDetail's sections become the Read & write, Events and ABI panels.
+- Workspace: `uninstall(id, name)`; root's Onboarding registers with its recipe.
+
+Pros:
+- One place says what a kind is, how it installs and how it opens
+- Aliases stays the only inventory; no new contract or storage
+
+Cons:
+- Block explorer shows only events (no sender, no transactions that emitted none) until the worker can scan a contract's transactions
+- Open in Studio forks a built-in as one draft: the app bundles the built-in sources and flattens the file with its imports
+- Root's Onboarding deployed before plan 41 has no recipe, so it shows as Custom until root is redeployed
+
+## Decision
+contracts-as-apps. Claude's calls: Uninstall also refuses `profile` and `sessions` (identity depends on them); kept names hide Uninstall rather than show it disabled; an HTTP API and root's Onboarding keep their existing pages as their own view; the HTTP API name defaults to `<target>-api` from the picked target.
+
+## Consequences
+- Rename, icon and position (display metadata in Aliases) is plan 42; the spec's later plans follow.
+- Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md`, mockup `docs/superpowers/specs/2026-11-30-contract-apps-mockup.html`, plan `docs/superpowers/plans/2026-11-30-plan41-contract-apps.md`.
+- approver: Aaron
+
+---
+id: ADR-0039
+title: "One app per kind; navigation in the URL query"
+status: accepted
+date: 2026-11-30
+tags: app, contracts, navigation
+decision: app-per-kind-deep-links
+---
+
+## Goal
+Make a chain with many key groups or tokens read as a few apps, and make every view linkable and reachable with Back.
+
+## Hypothesis
+If each multi-instance kind is one app listing its instances, and the section, chain, app, instance and gear panel live in the URL query, then the Contracts grid stays short and people can share a link to any view and use Back and Forward.
+
+## People
+- Aaron, who asked for `Key groups` with `admins` as an instance, and for views to be deep-linked
+
+## Criteria
+- A chain with two key groups, a token and an unknown contract shows `Key groups 2 groups`, `Tokens 1 token`, `Other contracts 1 contract`, plus its singles
+- Uninstalling a collection's last instance returns to the grid without that card
+- `?s=contracts&on=<id>&app=key-group&item=admins&panel=events` in a fresh tab opens that panel once data loads; `item=nope` opens the Key groups table
+- Back after opening an instance shows the collection table; Back again the grid
+- `?code=` and `?chain=` links still open their dialogs; navigating keeps those params
+
+## Solution: collections in the grid, navigation as query params
+- App: `apps/group.ts` (`groupApps`, `place`) and `CollectionView`; `nav.ts` (`parseNav`, `formatNav`): `s`, `on`, `app`, `item`, `panel`, other params kept. App writes its navigation with `pushState` on clicks and `replaceState` on load and when a missing level is dropped; `popstate` restores it. AppView's gear panel is a prop.
+
+Pros:
+- Any view is a link; Back and Forward work without a router dependency
+- Collections keep the grid one card per kind
+
+Cons:
+- Create your own and the editor aren't in the URL (a draft isn't a place to link to)
+
+## Decision
+app-per-kind-deep-links. Claude's calls: `on` for the chain id (`chain` is the shared-chain link); a market kind's app is `market:<id>` so it can't clash with a built-in id or an alias; `s` is always written; a missing app or item is dropped only once the chain's contracts and the marketplace index are read; the default panel (Read & write, or an own view's body) is not written to the URL, so choosing it adds no history entry; a missing wallet id falls back to This browser.
+
+## Consequences
+- Plan 42's labels, icons and positions are per instance; a collection card looks like its kind.
+- Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md` (Addendum: one app per kind; deep links), plan `docs/superpowers/plans/2026-11-30-plan41b-app-per-kind-deep-links.md`.
+- approver: Aaron, for the spec addendum (one app per kind; deep links). The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0040
+title: "The contracts decide who may act"
+status: accepted
+date: 2026-11-30
+tags: app, workspace, permissions, contracts
+decision: contracts-decide
+---
+
+## Goal
+Answer every permission question from the chain's contracts, the same on every chain, and show an action you can't take with the reason instead of hiding it.
+
+## Hypothesis
+If install, deploy and retry ask the chain's `ChainAccess.isAdmin(You)`, a key group's changes its `isMember`, and Key entries the policy, with no branch on where the chain runs or who created it, then the ＋ that went missing (a local chain compared "You" with the key recorded as its creator, after Generate had switched "You") can't go missing again, and adding a key to `admins` is all it takes to make it an admin.
+
+## People
+- Aaron, who asked that local and deployed chains be governed alike by their Solidity logic, and reported the missing ＋
+
+## Criteria
+- A local chain created by key A, "You" switched to key B (not in `admins`): the ＋ is disabled with `Only members of admins can add here.`; after A adds B to `admins` it is enabled
+- A chain created before plan 44 (a single-key admin): the reason names that key (`Only <short key> can add here.`)
+- Deploy or Retry by a key that isn't the chain's admin is refused with the same copy, not "deployed by another key"
+- Generate in Wallets leaves "You" unchanged; the profile menu lists the new key
+
+## Solution: one admin check, read from ChainAccess
+- Workspace: `adminOf(id)` (`{ ok, admin, group? }` from ChainAccess `isAdmin`/`admin()` and the admin's Aliases name), `canInstall` = `adminOf().ok`, `adminRefusal(v)` for the copy; install, Set up this chain, deploy and retry refuse with it. `byOther` and every permission use of `ChainRecord.by` are gone. A new chain's bootstrap calls `ChainAccess.setAdmin(admins)`.
+- App: holds the selected chain's admin answer and reason; CollectionView's ＋ and AppsPage's `+ Install` show disabled with it (`title`, and AppsPage's note); KeyGroupMembers' ＋ is disabled `Only members of <group> can change it.` when no held wallet has a member key; KeyEntriesCard's ＋ is disabled `Only admins can change key entries.` when no held wallet may write it; signed out stays `Sign in to add`. The chain picker and chain page show `You: Admin` from the same read; the chain list no longer claims a role. A generated or imported key no longer becomes "You".
+
+Pros:
+- One rule for local, deployed and shared chains; the UI says why instead of leaving a gap
+- Governing by `admins` means granting admin is adding a key to a group, no new UI
+
+Cons:
+- The chain list's rows no longer show `· Admin` (it would be a guess without a read per chain)
+- Existing chains keep their single-key admin (no UI to repoint it)
+
+## Decision
+contracts-decide. Claude's calls: Generate (and Import) no longer switch "You" (in the approved design, marked there as Claude's call); the first run's generated key still becomes "You", as the only key; the app reads `adminOf` once per chain and key (an unfinished chain can't install, with `This chain wasn’t created; retry its deploy first.`, as the workspace refuses it); the admin answer is re-read after a change on the chain (so adding "You" to `admins` enables the ＋) and is read for the selected chain in every section (the picker shows it); a ＋ whose signers are still being read stays hidden rather than flashing a refusal; one precedence for the reason everywhere: the chain's, else `Sign in to add` signed out, else `You don’t have Deploy permission…`; Uninstall in the gear and Add API show disabled with it too (kept names still have no Uninstall); the chain list drops `· Admin`.
+
+## Consequences
+- Known limit: a deployed chain's cloud ChainAccess admin is the key that deployed it, so `admins` governs a chain only while it is local; to be addressed in design B (one way of talking to every chain).
+- The worker is unchanged (it already reads ChainAccess); root's access codes stay with Onboarding's issuers group.
+- A retry's 403 (`not allowed to create this chain`: the first attempt never reached the worker, so no grant) puts the record back to `local`, so it can be deployed again; it runs only after `adminOf` found "You" an admin, never by comparing with `by`. Cost: another admin's 403 resets a chain whose grant was the deployer's, who then needs a fresh code (final-review re-ruling).
+- A cloud chain's `adminOf` is signed reads through the worker (`info`, then `POST call` eth_calls to Aliases and ChainAccess), not a state download.
+- Design `docs/superpowers/specs/2026-11-30-contracts-decide-design.md`, plan `docs/superpowers/plans/2026-11-30-plan44-contracts-decide.md`.
+- approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.

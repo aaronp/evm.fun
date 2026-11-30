@@ -10,3 +10,5 @@ evm-benchmarks/.env.local
 evm-benchmarks/.env.live
 evm-benchmarks/.run/
 evm-benchmarks/packages/node/.wrangler/
+welive.here
+_site

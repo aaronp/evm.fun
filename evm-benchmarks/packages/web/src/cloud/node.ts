@@ -16,6 +16,10 @@ export function setNodeUrl(url: string) {
 }
 
 /** A client for the current worker, signing as `a` (unsigned requests only without one). */
+/** Admin per the worker's root nodes() view: the plain admin is this key (old root), or this key is a member with role admin (admin is the `me` group). */
+export const isRootAdmin = (v: { admin: string; members: { address: string; role: string }[] }, addr: string) =>
+  [v.admin, ...v.members.filter((m) => m.role === 'admin').map((m) => m.address)].some((a) => a.toLowerCase() === addr.toLowerCase())
+
 export const clientFor = (a?: Account) => new NodeClient(nodeUrl(), a && privateKeyToAccount(a.privateKey))
 
 export type SyncInterval = 'live' | 'manual'

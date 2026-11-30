@@ -1,13 +1,16 @@
 import {expect, test} from 'bun:test'
 import {createNode} from 'webevm'
-import {createPublicClient, createWalletClient, custom, decodeErrorResult, encodeDeployData, getAddress, keccak256, pad, toHex, type Address} from 'viem'
+import {createPublicClient, createWalletClient, custom, decodeErrorResult, encodeDeployData, encodeFunctionData, getAddress, keccak256, pad, toHex, type Address} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
-import {AllowList, Onboarding} from './index.ts'
+import {getEip712Domain} from 'viem/actions'
+import {AllowList, KeyGroup, Onboarding} from './index.ts'
 
 const admin = privateKeyToAccount(`0x${'11'.repeat(32)}`)
 const joiner = privateKeyToAccount(`0x${'22'.repeat(32)}`)
 const outsider = privateKeyToAccount(`0x${'33'.repeat(32)}`)
 type Account = typeof admin
+const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
+const types = {Action: [{name: 'data', type: 'bytes'}, {name: 'nonce', type: 'bytes32'}, {name: 'deadline', type: 'uint64'}]} as const
 const key = (a: Address) => ({kind: 1, value: pad(a.toLowerCase() as Address)})
 
 async function setup(fn: (c: Awaited<ReturnType<typeof ctx>>) => Promise<void>) {
@@ -33,7 +36,7 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>, blockEnv: {time
     hash: await wallet(admin).deployContract({abi: c.abi, bytecode: c.bytecode, args, chain: null} as any),
   })).contractAddress!
   const list = await deploy(AllowList, [[key(admin.address)]])
-  const onb = await deploy(Onboarding, [list])
+  const onb = await deploy(Onboarding, [list, salt()])
   // fixed gas so a revert is mined (status 'reverted') instead of failing estimation
   const send = async (from: Account, to: Address, abi: any, functionName: string, args: unknown[]) =>
     pub.waitForTransactionReceipt({hash: await wallet(from).writeContract({address: to, abi, functionName, args, chain: null, gas: 1_000_000n} as any)})
@@ -60,7 +63,7 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>, blockEnv: {time
     blockEnv.timestamp += s
     await pub.waitForTransactionReceipt({hash: await wallet(admin).sendTransaction({to: admin.address, chain: null} as any)})
   }
-  return {pub, list, onb, al, ob, alWhy, obWhy, alRead, obRead, blockEnv, now, advance}
+  return {pub, deploy, send, reasonOf, list, onb, al, ob, alWhy, obWhy, alRead, obRead, blockEnv, now, advance}
 }
 
 const code = 'LETSUEIN'
@@ -205,3 +208,43 @@ test('codes() and grants() list status (usesLeft, revoked, grant chainIds)', () 
   ])
   expect(await obRead('grants', [h2])).toEqual([])
 }), 60_000)
+
+test('Onboarding with a KeyGroup as issuers: a member issues, a non-member reverts "issuers only"', () => setup(async ({deploy, send, reasonOf, now}) => {
+  const kg = await deploy(KeyGroup as any, [admin.address, salt()])
+  const onb = await deploy(Onboarding, [kg, salt()])
+  expect((await send(admin, onb, Onboarding.abi, 'issue', [hash, 'sue', now() + 3600n, 1])).status).toBe('success')
+  expect(await reasonOf(joiner, onb, Onboarding.abi, 'issue', [keccak256(toHex('OTHER')), 'x', now() + 3600n, 1])).toBe('issuers only')
+}), 60_000)
+
+test('act: an issuer-signed issue and revoke, submitted by a non-issuer, run as the signer', () => setup(async ({pub, onb, send, obRead, obWhy, now}) => {
+  const sign = async (signer: Account, functionName: string, args: unknown[]) => {
+    const {domain} = await getEip712Domain(pub, {address: onb})
+    const message = {data: encodeFunctionData({abi: Onboarding.abi, functionName, args} as any), nonce: salt() as `0x${string}`, deadline: now() + 3600n}
+    return [message, await signer.signTypedData({domain, types, primaryType: 'Action', message})] as const
+  }
+  const act = async (by: Account, a: readonly [any, any]) => send(by, onb, Onboarding.abi, 'act', [...a])
+  // a non-member's signed issue reverts "issuers only"; nothing stored
+  const bad = await sign(outsider, 'issue', [hash, 'sue', now() + 3600n, 1])
+  expect(await reasonOf2(pub, onb, joiner, bad)).toBe('issuers only')
+  expect((await act(joiner, bad)).status).toBe('reverted')
+  expect(await obRead('codes')).toEqual([])
+  // the issuer signs, a non-issuer submits
+  expect((await act(joiner, await sign(admin, 'issue', [hash, 'sue', now() + 3600n, 1]))).status).toBe('success')
+  expect((await obRead('codes'))[0]).toMatchObject({hash, issuer: admin.address, revoked: false})
+  expect((await act(joiner, await sign(admin, 'revoke', [hash]))).status).toBe('success')
+  expect((await obRead('codes'))[0].revoked).toBe(true)
+  // direct issue and redeem unchanged
+  const h2 = keccak256(toHex('DIRECT1'))
+  expect((await send(admin, onb, Onboarding.abi, 'issue', [h2, 'd', now() + 3600n, 1])).status).toBe('success')
+  expect((await send(outsider, onb, Onboarding.abi, 'redeem', ['DIRECT1', chainA])).status).toBe('success')
+  expect(await obWhy(outsider, 'issue', [keccak256(toHex('X')), 'x', now() + 3600n, 1])).toBe('issuers only')
+}), 60_000)
+
+async function reasonOf2(pub: any, to: Address, from: Account, a: readonly [any, any]) {
+  try {
+    await pub.simulateContract({account: from, address: to, abi: Onboarding.abi, functionName: 'act', args: [...a]})
+  } catch (e: any) {
+    return e.walk?.((x: any) => typeof x?.reason === 'string')?.reason as string
+  }
+  throw new Error('did not revert')
+}

@@ -1,0 +1,69 @@
+<style>
+  .apps{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:8px 0 4px}
+  .app{border:1px solid #D0D5DD;border-radius:14px;padding:14px;background:#fff;display:flex;flex-direction:column;gap:8px;min-height:96px}
+  .app .ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;font-size:18px}
+  .app b{font-size:14px;color:#101828}.app small{font-size:12px;color:#667085}
+  .wire{background:transparent;border:1.5px dashed #D0D5DD}
+  .wire .ic{background:#F2F4F7 !important;filter:grayscale(1);opacity:.6}
+  .wire b{color:#98A2B3}.wire small{color:#98A2B3}
+  .add{font-size:12px;color:#3538CD;font-weight:600}
+  .div{display:flex;align-items:center;gap:10px;margin:16px 0 4px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#667085}
+  .div:after{content:"";flex:1;height:1px;background:#EAECF0}
+  .seg{display:inline-flex;background:#F2F4F7;border-radius:10px;padding:3px}
+  .seg span{padding:6px 12px;border-radius:8px;font-size:13px;color:#475467}.seg .on{background:#fff;color:#101828;font-weight:600;box-shadow:0 1px 2px #1018280f}
+  .head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+  .head h4{margin:0;font-size:18px}
+  .gear{position:relative}
+  .gear .btn{width:34px;height:34px;border:1px solid #D0D5DD;border-radius:10px;display:grid;place-items:center;font-size:16px;background:#fff}
+  .menu{position:absolute;right:0;top:40px;width:210px;background:#fff;border:1px solid #EAECF0;border-radius:12px;box-shadow:0 8px 24px #1018281f;padding:6px;font-size:13px;z-index:2}
+  .menu div{padding:8px 10px;border-radius:8px;color:#344054}.menu div:first-child{background:#F9FAFB}
+  .menu hr{border:0;border-top:1px solid #EAECF0;margin:4px 0}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:12px}td,th{text-align:left;padding:8px;border-bottom:1px solid #EAECF0}th{color:#667085;font-weight:500}
+  .muted{color:#98A2B3;font-size:13px}
+</style>
+
+<h2>Revised: divider layout with a view toggle, gear menu on an app</h2>
+<p class="subtitle">Is this what you meant? The toggle at the upper right filters the page. <b>All</b> (the default) shows both sections with the divider.</p>
+
+<div class="mockup"><div class="mockup-header">Contracts · first</div><div class="mockup-body">
+  <div class="head"><h4>Contracts</h4><div class="seg"><span class="on">All</span><span>Installed 4</span><span>Available 6</span></div></div>
+  <div class="apps">
+    <div class="app"><div class="ic" style="background:#F4F3FF">🔑</div><b>Keys</b><small>3 keys · Key entries</small></div>
+    <div class="app"><div class="ic" style="background:#FDF2FA">👥</div><b>Admins</b><small>2 members · Key group</small></div>
+    <div class="app"><div class="ic" style="background:#ECFDF3">🛡️</div><b>Rules</b><small>1 rule · Policy</small></div>
+    <div class="app"><div class="ic" style="background:#F0FDF9">🌐</div><b>Public API</b><small>4 routes · HTTP API</small></div>
+  </div>
+  <div class="div">Available</div>
+  <div class="apps">
+    <div class="app wire"><div class="ic">🪙</div><b>Token</b><small>Built-in</small><span class="add">+ Install</span></div>
+    <div class="app wire"><div class="ic">👤</div><b>Profile</b><small>Built-in</small><span class="add">+ Install</span></div>
+    <div class="app wire"><div class="ic">⏱️</div><b>Sessions</b><small>Built-in</small><span class="add">+ Install</span></div>
+    <div class="app wire"><div class="ic">🧩</div><b>Escrow</b><small>Marketplace</small><span class="add">+ Install</span></div>
+  </div>
+</div></div>
+
+<div class="section" style="margin-top:20px">
+  <h3>Opening an app</h3>
+  <p class="subtitle">Only its own view; everything else is under the gear (shown open).</p>
+  <div class="mockup"><div class="mockup-header">Keys</div><div class="mockup-body" style="min-height:330px">
+    <div class="head"><h4>🔑 Keys</h4>
+      <div class="gear"><div class="btn">⚙</div>
+        <div class="menu">
+          <div>Rename, icon &amp; position</div><hr>
+          <div>Permissions</div>
+          <div>Read &amp; write</div>
+          <div>Events</div>
+          <div>ABI</div>
+          <div>Block explorer</div>
+          <div>APIs</div>
+          <div>Open in Studio</div><hr>
+          <div style="color:#B42318">Uninstall</div>
+        </div>
+      </div>
+    </div>
+    <table style="width:68%"><tr><th>Key</th><th>Name</th><th>Wallet</th><th>In key groups</th></tr>
+      <tr><td>0xd26B…c085</td><td>This browser</td><td>This browser</td><td><u>Admins</u></td></tr>
+      <tr><td>0x91aF…77e0</td><td>Phone</td><td>Simple wallet</td><td><u>Admins</u>, <u>Family</u></td></tr></table>
+    <p class="muted">A contract without its own view (e.g. a marketplace one) opens on Read &amp; write.</p>
+  </div></div>
+</div>

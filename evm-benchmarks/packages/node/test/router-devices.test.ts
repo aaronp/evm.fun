@@ -94,6 +94,8 @@ describe('device routes', () => {
 
   test('404s: unknown chain, unknown route', async () => {
     expect(await status(as(admin).state('nope'))).toBe(404)
+    // GET /chains/<id> of an unknown id: what openShared maps to "no such chain" (a non-reader's 403 is pinned below)
+    expect(await as(admin).info(crypto.randomUUID()).catch((e) => e)).toMatchObject({ status: 404, error: 'no such chain' })
     expect(await status(as(admin)['req']('GET', `/chains/${cid}/zzz`))).toBe(404)
   })
 

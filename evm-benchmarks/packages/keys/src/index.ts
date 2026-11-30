@@ -1,4 +1,6 @@
 export * from './types'
 export * from './persistence'
 export * from './passphrase'
-export * from './browserKeyStore'
+export * from './browserKeyVault'
+export * from './none'
+export * from './passkey'

@@ -6,7 +6,7 @@ import { createRevmEngine } from 'webevm/revm'
 import { Aliases, ChainAccess } from '@evmb/contracts'
 import v1 from './ChainAccess.v1.json'
 import { ChainService, ServiceError } from '../src/service'
-import { claimTx, codeHash, inviteTx, setupTxs } from '../src/client'
+import { claimTx, codeHash, inviteTx, mined, setupTxs } from '../src/client'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
 
@@ -187,7 +187,8 @@ describe('submit answers per tx', () => {
     s = await create()
     access = (await s.info()).access
   })
-  const send = (nonce: number, data: Hex = '0x', gas = 100_000n) => other.signTransaction({ ...tx, nonce, to: access, data, gas })
+  /** A tx to ChainAccess; by default a view call that succeeds (ChainAccess has no fallback, so `0x` would revert). */
+  const send = (nonce: number, data: Hex = encodeFunctionData({ abi: ChainAccess.abi, functionName: 'readOpen' }), gas = 100_000n) => other.signTransaction({ ...tx, nonce, to: access, data, gas })
 
   test('submit [ok, gap, ok-after-gap] → mined, refused nonce, refused nonce', async () => {
     const n = await s.nonceOf(other.address)
@@ -232,12 +233,19 @@ describe('submit answers per tx', () => {
     expect((x as { reason: string }).reason.length).toBeLessThan(500)
   })
 
-  test('a reverting tx is mined with status 0', async () => {
+  test('a reverting tx is mined with status 0, reported reverted with its reason; mined() throws it', async () => {
     // claim() of a code never issued reverts
     const r = await s.submit(me, [await send(await s.nonceOf(other.address), encodeFunctionData({ abi: ChainAccess.abi, functionName: 'claim', args: ['never-issued'] }))], T0 + 740)
-    expect(r.results[0]).toMatchObject({ result: 'mined', block: r.head.number })
+    expect(r.results[0]).toEqual({ hash: r.results[0]!.hash, result: 'mined', block: r.head.number, reverted: 'bad, used up or expired code' })
     const [blk] = s.blocks(r.head.number - 1).blocks
     expect((blk!.receipts[0] as { status: number }).status).toBe(0)
+    expect(() => mined(r)).toThrow('bad, used up or expired code')
+    // a succeeding tx carries no `reverted`; a revert with no reason → `tx reverted`
+    const ok = await s.submit(me, [await send(await s.nonceOf(other.address))], T0 + 741)
+    expect(ok.results[0]).not.toHaveProperty('reverted')
+    expect(mined(ok)).toBe(ok)
+    const bare = await s.submit(me, [await send(await s.nonceOf(other.address), '0xdeadbeef')], T0 + 742)
+    expect(bare.results[0]).toMatchObject({ result: 'mined', reverted: 'tx reverted' })
   })
 })
 

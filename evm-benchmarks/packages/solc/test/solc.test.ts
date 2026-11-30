@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import solc from 'solc'
 import { MintableToken } from '@evmb/contracts'
-import { compile, compileFile } from '../src/solc/compile'
+import { compile, compileFile } from '../src/compile'
 
 const oz = dirname(dirname(dirname(Bun.resolveSync('@openzeppelin/contracts/package.json', import.meta.dir))))
 const readImport = async (p: string) => {

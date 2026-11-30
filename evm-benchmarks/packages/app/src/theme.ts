@@ -19,9 +19,13 @@ export const SHADOW = {
 } as const
 
 export const ICONS = {
+  contacts: 'M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6M22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8',
+  group: 'M18 21a8 8 0 0 0-16 0M10 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10M22 20c0-3.4-2-6.5-5-8a5 5 0 0 0-.4-8.6',
   chains: 'M3 3h7v7H3zM14 14h7v7h-7zM10 6.5h4a3 3 0 0 1 3 3V14',
   // the prototype's Access contract type (Onboarding is one)
   access: 'M8 19a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM10.8 12.2 20 3M17 6l3 3M14 9l2 2',
+  contracts: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M10 13l-2 2 2 2M14 13l2 2-2 2',
+  wallets: 'M21 12V7H5a2 2 0 0 1 0-4h14v4M3 5v14a2 2 0 0 0 2 2h16v-5M18 12a2 2 0 0 0 0 4h4v-4z',
   menu: 'M4 6h16M4 12h16M4 18h16',
   close: 'M18 6 6 18M6 6l12 12',
   person: 'M20 21v-1a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v1M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8',
@@ -55,3 +59,7 @@ export const S = {
 }
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+/** A chain timestamp (seconds) as a medium date; 0 (unknown) as `—`. */
+export const addedOn = (at: number) => (at ? new Date(at * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—')
+/** A button that looks like a link (breadcrumbs, a key's groups). */
+export const link = { border: 0, padding: 0, background: 'transparent', font: 'inherit', color: C.accent, cursor: 'pointer' } as const

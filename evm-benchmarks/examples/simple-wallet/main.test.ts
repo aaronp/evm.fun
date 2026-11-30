@@ -1,0 +1,59 @@
+import { expect, test } from 'bun:test'
+import { WalletError } from '../../packages/signer/src'
+import { localWallet } from '../../packages/wallet-local/src'
+import { describe } from './describe'
+import { simpleKeys } from './keys'
+
+const a = '0x1111111111111111111111111111111111111111'
+const sel = (n: number) => `0x${n.toString(16).padStart(8, '0')}` as const
+
+test('describe of a grant lists origin, purpose, chain, contract and each selector', () => {
+  const lines = describe({ origin: 'http://app.test', purpose: 'play', chain: 'mychain', chainId: 7, contract: a, keys: [a], functions: [sel(1), sel(2)] })
+  const all = lines.join('\n')
+  for (const s of ['http://app.test', 'play', 'mychain', a, sel(1), sel(2)]) expect(all).toContain(s)
+})
+
+test('describe of a sign request shows the inner selector and deadline', () => {
+  const data = '0xdeadbeef0000'
+  const typedData = { domain: {}, types: {}, primaryType: 'Action', message: { data, deadline: 1700000000 } }
+  const all = describe({ purpose: 'move', payload: { kind: 'typed', typedData } }).join('\n')
+  expect(all).toContain('move')
+  expect(all).toContain('0xdeadbeef')
+  expect(all).toContain(new Date(1700000000 * 1000).toISOString())
+})
+
+test('the wallet generates through the vault and imports through its import form; Cancel is denied', async () => {
+  const added: string[] = []
+  const vault = {
+    list: async () => [] as `0x${string}`[],
+    resolve: async () => { throw new Error() },
+    generate: async () => a,
+    importKey: async (k: string) => { added.push(k); return a },
+  }
+  const el = () => ({ onclick: null as null | (() => void) })
+  const form = { box: { hidden: true }, key: { value: '' }, error: { textContent: '' as string | null }, ok: el(), cancel: el() }
+  const w = localWallet(vault, { decide: async () => 'deny', confirm: async () => false }, undefined, simpleKeys(vault, form))
+  expect(w.generator?.algorithms).toEqual(['secp256k1'])
+  expect(await w.generator!.generate({ algorithm: 'secp256k1' })).toEqual({ address: a })
+
+  const p = w.store!.import()
+  expect(form.box.hidden).toBe(false)
+  for (const bad of ['', '0xabc']) { // a bad or empty key: the form stays open, saying so
+    form.key.value = bad
+    form.ok.onclick!()
+    expect(form).toMatchObject({ box: { hidden: false }, error: { textContent: "That isn't a private key" } })
+  }
+  const pk = `0x${'ab'.repeat(32)}`
+  form.key.value = ` ${pk} `
+  form.ok.onclick!()
+  expect(await p).toEqual({ address: a })
+  expect(added).toEqual([pk])
+  expect(form).toMatchObject({ box: { hidden: true }, key: { value: '' }, error: { textContent: '' } })
+
+  const q = w.store!.import()
+  form.key.value = '0xdef'
+  form.cancel.onclick!()
+  expect(await q.catch(e => (e as WalletError).code)).toBe('denied')
+  expect(added).toEqual([pk])
+  expect(form.box.hidden).toBe(true)
+})
