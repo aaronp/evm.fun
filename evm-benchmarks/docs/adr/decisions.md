@@ -2145,3 +2145,48 @@ app-per-kind-deep-links. Claude's calls: `on` for the chain id (`chain` is the s
 - Plan 42's labels, icons and positions are per instance; a collection card looks like its kind.
 - Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md` (Addendum: one app per kind; deep links), plan `docs/superpowers/plans/2026-11-30-plan41b-app-per-kind-deep-links.md`.
 - approver: Aaron, for the spec addendum (one app per kind; deep links). The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0040
+title: "The contracts decide who may act"
+status: accepted
+date: 2026-11-30
+tags: app, workspace, permissions, contracts
+decision: contracts-decide
+---
+
+## Goal
+Answer every permission question from the chain's contracts, the same on every chain, and show an action you can't take with the reason instead of hiding it.
+
+## Hypothesis
+If install, deploy and retry ask the chain's `ChainAccess.isAdmin(You)`, a key group's changes its `isMember`, and Key entries the policy, with no branch on where the chain runs or who created it, then the ＋ that went missing (a local chain compared "You" with the key recorded as its creator, after Generate had switched "You") can't go missing again, and adding a key to `admins` is all it takes to make it an admin.
+
+## People
+- Aaron, who asked that local and deployed chains be governed alike by their Solidity logic, and reported the missing ＋
+
+## Criteria
+- A local chain created by key A, "You" switched to key B (not in `admins`): the ＋ is disabled with `Only members of admins can add here.`; after A adds B to `admins` it is enabled
+- A chain created before plan 44 (a single-key admin): the reason names that key (`Only <short key> can add here.`)
+- Deploy or Retry by a key that isn't the chain's admin is refused with the same copy, not "deployed by another key"
+- Generate in Wallets leaves "You" unchanged; the profile menu lists the new key
+
+## Solution: one admin check, read from ChainAccess
+- Workspace: `adminOf(id)` (`{ ok, admin, group? }` from ChainAccess `isAdmin`/`admin()` and the admin's Aliases name), `canInstall` = `adminOf().ok`, `adminRefusal(v)` for the copy; deploy and retry refuse with it. `byOther` and every permission use of `ChainRecord.by` are gone. A new chain's bootstrap calls `ChainAccess.setAdmin(admins)`.
+- App: holds the selected chain's admin answer and reason; CollectionView's ＋ and AppsPage's `+ Install` show disabled with it (`title`, and AppsPage's note); KeyGroupMembers' ＋ is disabled `Only members of <group> can change it.` when no held wallet has a member key; KeyEntriesCard's ＋ is disabled `Only admins can change key entries.` when no held wallet may write it; signed out stays `Sign in to add`. The chain picker and chain page show `You: Admin` from the same read; the chain list no longer claims a role. A generated or imported key no longer becomes "You".
+
+Pros:
+- One rule for local, deployed and shared chains; the UI says why instead of leaving a gap
+- Governing by `admins` means granting admin is adding a key to a group, no new UI
+
+Cons:
+- The chain list's rows no longer show `· Admin` (it would be a guess without a read per chain)
+- Existing chains keep their single-key admin (no UI to repoint it)
+
+## Decision
+contracts-decide. Claude's calls: Generate (and Import) no longer switch "You" (in the approved design, marked there as Claude's call); the first run's generated key still becomes "You", as the only key; the reason is read only when the answer is no (`canInstall`, then `adminOf` for the copy); the admin answer is re-read after a change on the chain (so adding "You" to `admins` enables the ＋) and is read for the selected chain in every section (the picker shows it); a ＋ whose signers are still being read stays hidden rather than flashing a refusal; when no reason can be read (an unfinished chain, a failed read) the copy falls back to `You don’t have Deploy permission…`; the chain list drops `· Admin`.
+
+## Consequences
+- Known limit: a deployed chain's cloud ChainAccess admin is the key that deployed it, so `admins` governs a chain only while it is local; to be addressed in design B (one way of talking to every chain).
+- The worker is unchanged (it already reads ChainAccess); root's access codes stay with Onboarding's issuers group.
+- Design `docs/superpowers/specs/2026-11-30-contracts-decide-design.md`, plan `docs/superpowers/plans/2026-11-30-plan44-contracts-decide.md`.
+- approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.
