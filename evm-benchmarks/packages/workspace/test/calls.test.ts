@@ -78,7 +78,7 @@ describe('deploying a local chain copies its names', () => {
     } finally { delete (navigator as { locks?: unknown }).locks }
   })
 
-  test('another key\'s installed local chain: deploy refused with admin only, before any prompt', async () => {
+  test('a local chain as a key that isn\'t its admin: deploy refused by ChainAccess, before any prompt', async () => {
     const a = await open(A.a.address)
     const { id } = await a.createChain('as-a', '')
     await a.install(id, token())
@@ -86,7 +86,7 @@ describe('deploying a local chain copies its names', () => {
     const b = await open(B.a.address)
     keys.lock()
     prompts = 0
-    await expect(b.deploy(id, { code })).rejects.toThrow('admin only')
+    await expect(b.deploy(id, { code })).rejects.toThrow('Only members of admins can add here.')
     expect(prompts).toBe(0)
     expect((await record(id)).status).toBe('local')
   })

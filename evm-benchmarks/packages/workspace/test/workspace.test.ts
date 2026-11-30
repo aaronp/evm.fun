@@ -132,7 +132,7 @@ describe('Workspace', () => {
     expect((await as(sue).info(id)).admin).toBe(sue.address)
   })
 
-  test('another key\'s retry of an unfinished deploy is refused, nothing sent, the record kept', async () => {
+  test('a non-admin\'s retry of an unfinished deploy is refused, nothing sent, the record kept', async () => {
     const bob = privateKeyToAccount(keccak256(toBytes('w-bob')))
     const c = await (await open()).createChain('sues', '')
     const rec = { ...c, status: 'unfinished', error: 'network', by: sue.address } as ChainRecord
@@ -141,7 +141,7 @@ describe('Workspace', () => {
     const real = globalThis.fetch
     let calls = 0
     globalThis.fetch = ((...a: Parameters<typeof fetch>) => (calls++, real(...a))) as typeof fetch
-    try { await expect(ws.retryDeploy(c.id)).rejects.toThrow(`deployed by ${sue.address.slice(0, 6)}…${sue.address.slice(-4)}; switch to that key to retry`) } finally { globalThis.fetch = real }
+    try { await expect(ws.retryDeploy(c.id)).rejects.toThrow('Only members of admins can add here.') } finally { globalThis.fetch = real }
     expect(calls).toBe(0)
     expect(get(ws, c.id)).toEqual(rec)
     expect(get(await open(), c.id)).toEqual(rec)

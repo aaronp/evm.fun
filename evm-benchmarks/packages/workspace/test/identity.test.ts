@@ -114,8 +114,8 @@ describe('identity', () => {
     const old = crypto.randomUUID(), c = w.as(A.a)
     const deploy = (abi: unknown, bytecode: unknown, nonce: number, args?: unknown[]) =>
       A.a.signTransaction({ type: 'eip1559', chainId: 31337, nonce, data: encodeDeployData({ abi: abi as Abi, bytecode: bytecode as Hex, args } as never), gas: 3_000_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })
-    // A's nonce after the dump's bootstrap (ChainAccess, Aliases, three installs, the rule, the entry)
-    const n = 10
+    // A's nonce after the dump's bootstrap (ChainAccess, Aliases, three installs, the rule, the entry, setAdmin)
+    const n = 11
     const setup = [await deploy(v2.abi, v2.bytecode, n), await deploy(Aliases.abi, Aliases.bytecode, n + 1, [getContractAddress({ from: A.a.address, nonce: BigInt(n) })])] as [Hex, Hex]
     await c.createChain({ chainId: old, dump: dump!, setup, redeem: await redeemTx(A.a, await c.nonce('root'), w.onb, await w.issue(), old) })
     const b = await open(A.a.address, new MemoryWorkspaceStorage())

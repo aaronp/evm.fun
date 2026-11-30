@@ -24,6 +24,8 @@ export class SignInNeeded extends Error {
 export type CodeSource = { code: string } | { vouch: true }
 type RootInfo = { onboarding: Address; access: Address }
 export type Role = 'admin' | 'writer' | 'reader'
+/** Chain admin as its ChainAccess says: whether I am one, its `admin()`, and that admin's Aliases name (a KeyGroup) if listed. */
+export type AdminView = { ok: boolean; admin: Address; group?: string }
 export type AccessView = { admin: Address; members: { address: Address; role: Role }[]; me: Role }
 export type GrantResult = { granted: Address[]; skipped: Address[]; failed: { address: Address; reason: string }[] }
 export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address }
@@ -192,7 +194,8 @@ export class Workspace {
 
   /**
    * A new local chain, bootstrapped in its first block: ChainAccess and Aliases, then `admins` (my key), `policy`, `keys`, the
-   * rule chain WRITE → admins, and my key's entry. Saved only when all of it lands (a cancelled unlock or a revert saves nothing).
+   * rule chain WRITE → admins, my key's entry, and ChainAccess's admin set to `admins` (its members are the chain's admins).
+   * Saved only when all of it lands (a cancelled unlock or a revert saves nothing).
    */
   async createChain(name: string, desc: string): Promise<ChainRecord> {
     const { keys, me, wasm } = this.o
@@ -212,6 +215,7 @@ export class Workspace {
           ...(await Promise.all(bundle.map((c, i) => installTxs(a, 2 + 2 * i, c, aliases, at(2 + 2 * i), params(c))))).flat(),
           await call(ruleCall(policy, admins), 8),
           await call(registerMe(entries, me, a.publicKey ?? '0x'), 9),
+          await call({ to: at(0), abi: ChainAccess.abi, fn: 'setAdmin', args: [admins] }, 10),
         ]
       })
       for (const t of txs) await n.request({ method: 'eth_sendRawTransaction', params: [t] })
@@ -269,9 +273,6 @@ export class Workspace {
     return this.put({ ...(await this.stored(id)), name, desc })
   }
 
-  /** Whether `c` was deployed by another key than `me` (records without `by` count as mine). */
-  byOther(c: ChainRecord): boolean { return !!c.by && c.by.toLowerCase() !== this.o.me.toLowerCase() }
-
   /**
    * Add a cloud chain I can read by its id (trimmed, lowercased: `root` or a UUID) as `shared`, named `name` or by default
    * `Root` / `Chain <first 8 of id>`. An id already in my list gives that record unchanged. Another key's shared record of it
@@ -322,7 +323,7 @@ export class Workspace {
       if (code !== undefined && !isValidCode(code)) throw new Error('bad code')
       const c = await this.stored(id)
       if (c.status !== 'local') throw new Error(`chain ${id} is ${c.status}, not local`)
-      if (this.byOther(c)) throw new Error('admin only') // another key installed on it
+      await this.admitted(id)
       await this.unlock(`Deploy ${c.name}`)
       const root = await this.rootInfo()
       if (code) return this.send(id, { code, onboarding: root.onboarding })
@@ -340,8 +341,7 @@ export class Workspace {
       const c = await this.stored(id)
       const copy = c.status === 'deployed' && !!c.error?.startsWith('names not copied')
       if (c.status !== 'unfinished' && !copy) throw new Error(`chain ${id} is ${c.status}, not unfinished`)
-      // its grant is the deployer's: a retry by another key would be refused, and must not reset the record
-      if (this.byOther(c)) throw new Error(`deployed by ${short(c.by!)}; switch to that key to retry`)
+      await this.admitted(id)
       await this.unlock(`Deploy ${c.name}`)
       if (!copy) return this.send(id)
       return this.serial(async () => {
@@ -992,12 +992,40 @@ export class Workspace {
     return next
   }
 
-  /** Whether I may install on chain `id`: a local chain no other key has installed on or deployed; a cloud chain whose admin I am. */
-  async canInstall(id: string): Promise<boolean> {
+  /**
+   * Chain `id`'s ChainAccess (the one its Aliases defers to): whether I'm an admin (`isAdmin`, or `admin()` on an older one),
+   * its `admin()`, and that admin's Aliases name if listed (a KeyGroup such as `admins`). A chain with no ChainAccess yet
+   * (a local one before its first install): mine. Cloud reads are signed (SignInNeeded while signed out).
+   */
+  async adminOf(id: string): Promise<AdminView> {
+    const { me } = this.o
     const c = await this.record(id)
-    if (c?.status === 'local') return !this.byOther(c)
-    if (c?.status === 'unfinished') return false
-    return (await this.access(id)).me === 'admin'
+    const aliases = c?.status === 'local' || c?.status === 'unfinished' ? c.aliases : (await cloud(this.client(`Read ${id}`).info(id))).aliases
+    if (!aliases) return { ok: true, admin: me }
+    return this.onChain(c, async (f) => {
+      const access = await call<Address>(f, me, aliases, Aliases.abi as Abi, 'access')
+      const admin = await call<Address>(f, me, access, ChainAccess.abi, 'admin')
+      const ok = await call<boolean>(f, me, access, ChainAccess.abi, 'isAdmin', [me]).catch((e) => { if (absent(e)) return same(admin, me); throw e })
+      const group = (await names(f, me, aliases)).find((a) => same(a.target, admin))?.name
+      return { ok, admin, ...(group && { group }) }
+    })
+  }
+
+  /** Why `v` refuses me: the copy for "can add here". */
+  adminRefusal(v: AdminView): string {
+    return v.group ? `Only members of ${v.group} can add here.` : `Only ${short(v.admin)} can add here.`
+  }
+
+  /** Whether I may install on chain `id`: its ChainAccess says I'm an admin (never on an unfinished chain: it has no node to install on). */
+  async canInstall(id: string): Promise<boolean> {
+    if ((await this.record(id))?.status === 'unfinished') return false
+    return (await this.adminOf(id)).ok
+  }
+
+  /** Refused with adminRefusal unless I'm an admin of chain `id`. */
+  private async admitted(id: string): Promise<void> {
+    const v = await this.adminOf(id)
+    if (!v.ok) throw new Error(this.adminRefusal(v))
   }
 
   /**
@@ -1245,7 +1273,8 @@ export class Workspace {
   /** `fn` on a chain's state: root's local copy (no record), a local chain's dump, else a fresh copy from the cloud. */
   private async onChain<A>(c: ChainRecord | undefined, fn: (f: Reader) => Promise<A>): Promise<A> {
     if (!c) return this.onRoot(fn)
-    if (c.status === 'local') return withNode(this.o.wasm, c.dump, (n) => fn(reader(n)))
+    // an unfinished chain's: its dump as sent
+    if (c.status === 'local' || c.status === 'unfinished') return withNode(this.o.wasm, c.dump, (n) => fn(reader(n)))
     if (c.status !== 'deployed' && c.status !== 'shared') throw new Error(`chain ${c.id} is ${c.status}, not deployed`)
     // ponytail: a fresh copy from the cloud per call (no follower store: a live follow() may hold the stored one); keep one per chain, like root's, if this gets busy
     const f = await cloud(Follower.open(this.client(`Read ${c.name}`), c.id, this.o.wasm))
@@ -1329,7 +1358,8 @@ export class Workspace {
       const reason = message(e)
       // a 5xx (a 502: not created after the grant was recorded; else the worker failed, maybe after) or no reply: the grant may exist
       if (sent && (e instanceof NodeError ? e.status >= 500 : true)) await this.put({ ...(await rest()), status: 'unfinished', error: reason })
-      else if (!code && !this.byOther(c) && e instanceof NodeError && e.status === 403 && e.error === NOT_ALLOWED) await this.put({ ...(await rest()), status: 'local' })
+      // a retry refused (no grant for this key; the admin check passed) goes back to local, for a deploy with a code
+      else if (!code && e instanceof NodeError && e.status === 403 && e.error === NOT_ALLOWED) await this.put({ ...(await rest()), status: 'local' })
       throw new Error(reason, { cause: e })
     }
     if (failed) throw new Error(failed)
