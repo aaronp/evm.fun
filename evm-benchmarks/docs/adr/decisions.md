@@ -2057,3 +2057,48 @@ remove-copy-paste-wallet. Claude's call: a key left under `manual` is not migrat
 - Supersedes the Copy and paste part of ADR-0029 and ADR-0030; the rest stands.
 - Design `docs/superpowers/specs/2026-11-30-remove-copy-paste-wallet-design.md`.
 - approver: Aaron
+
+---
+id: ADR-0038
+title: "Contracts as apps"
+status: accepted
+date: 2026-11-30
+tags: app, contracts, aliases
+decision: contracts-as-apps
+---
+
+## Goal
+Make a chain's contracts read as the apps on it: what's installed, what can be, and each one opening on what it's for.
+
+## Hypothesis
+If the app keeps one list of contract kinds, takes the installed list from Aliases and opens each app on its own view with the rest under a gear, then people find and use a chain's contracts without the Deploy grid, the contract list and the generic contract page.
+
+## People
+- Aaron, who asked for contracts to feel like apps on a phone
+
+## Criteria
+- One list of kinds (`key-group`, `policy`, `key-entries`, `profile`, `sessions`, `token`, `onboarding`, `http-api`, then the marketplace's), each with how it installs; a single already installed isn't offered again
+- An Aliases entry's kind comes from its recipe; an unknown or empty one has the Custom look and opens on Read & write, without error
+- Opening an app shows `Contracts / <name>` and its own view; the gear lists Permissions, Read & write, Events, ABI, Block explorer, APIs, Open in Studio, then Uninstall
+- Uninstall removes only the Aliases entry and is refused for `me`, `admins`, `policy`, `keys`, `profile`, `sessions` before any prompt
+
+## Solution: a kinds list, one Contracts screen, an app view with a gear
+- App: `apps/kinds.ts` (kinds, `kindOf`, `available`), `AppsPage` (installed, then Available with + Install, Create your own), `InstallDialog` (one dialog for every kind), `AppView` and `GearMenu`; ContractDetail's sections become the Read & write, Events and ABI panels.
+- Workspace: `uninstall(id, name)`; root's Onboarding registers with its recipe.
+
+Pros:
+- One place says what a kind is, how it installs and how it opens
+- Aliases stays the only inventory; no new contract or storage
+
+Cons:
+- Block explorer shows only events (no sender, no transactions that emitted none) until the worker can scan a contract's transactions
+- Open in Studio can't fork a built-in: the app has no built-in sources
+- Root's Onboarding deployed before plan 41 has no recipe, so it shows as Custom until root is redeployed
+
+## Decision
+contracts-as-apps. Claude's calls: Uninstall also refuses `profile` and `sessions` (identity depends on them); kept names hide Uninstall rather than show it disabled; an HTTP API and root's Onboarding keep their existing pages as their own view; the HTTP API name defaults to `<target>-api` from the picked target.
+
+## Consequences
+- Rename, icon and position (display metadata in Aliases) is plan 42; the spec's later plans follow.
+- Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md`, mockup `docs/superpowers/specs/2026-11-30-contract-apps-mockup.html`, plan `docs/superpowers/plans/2026-11-30-plan41-contract-apps.md`.
+- approver: Aaron

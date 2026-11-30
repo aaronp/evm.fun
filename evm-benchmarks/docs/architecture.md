@@ -93,6 +93,7 @@ erDiagram
 - **Identity** (plan 39) and **Profile** (plan 40) are not built yet.
 - **Key set**: anything answering `IAllows.allows(caller)`: KeyGroup, AllowList; later Session keys, any-of groups.
 - **Rule** (plan 35, Policy built in plan 38): a contract's action points at a key set.
+- **Contracts as apps** (plan 41, ADR-0038): the app's one list of contract **kinds** (`app/src/apps/kinds.ts`, ids = recipe ids) says what a chain can install and how an installed contract looks and opens. **Aliases is the inventory**: an installed app is an Aliases entry, its kind found by the entry's recipe (never by its name); an unknown recipe is Custom and opens on Read & write. Uninstall removes only the entry (the contract stays); the chain's own names (`me`, `admins`, `policy`, `keys`, `profile`, `sessions`) can't be removed.
 - Known overlaps (access-control audit card): ChainAccess's own `IKeyGroup` beside `IAllows`; AllowList and KeyGroup
   are both self-governing key lists; the app's off-chain contact "groups" are not key groups.
 
