@@ -1404,6 +1404,7 @@ Check in a real browser that This browser's keys open a drawer with Delete key. 
 - [ ] Deleting "You" makes the first remaining key "You"
 - [ ] With one key left, Delete key is disabled: "This browser needs at least one key."
 - [ ] Simple wallet's keys have no drawer or Delete
+- [ ] Hovering a row (or tabbing to it) shows a trash button; it opens the same confirm; on touch screens it is always shown
 ```
 
 ### Browser check: the contracts decide
