@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { ChainRecord, ContractView } from '@evmb/workspace'
 import { Empty } from '../shell/Empty'
+import { Stopped } from '../identity/IdentityCard'
 import { C, R } from '../theme'
 import { ContractCard } from './ContractCard'
 import type { MarketEntry } from '../studio/market'
@@ -21,7 +22,7 @@ export function ContractsPage(p: { chain?: ChainRecord; list?: ContractView[]; e
         <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>All contracts</h2>
         {shown && <span style={{ fontSize: 14, color: C.muted }}>{shown.length}</span>}
       </div>
-      {p.error && <p role="alert" style={{ margin: 0, padding: 14, borderRadius: R.md, background: C.errorBg, border: `1px solid ${C.errorBorder}`, fontSize: 14, color: C.error }}>{p.error}</p>}
+      {p.error && <p role="alert" style={{ margin: 0, padding: 14, borderRadius: R.md, background: C.errorBg, border: `1px solid ${C.errorBorder}`, fontSize: 14, color: C.error }}><Stopped t={p.error} /></p>}
       {shown && (shown.length
         ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 16 }}>
             {shown.map((c) => <ContractCard key={c.alias} card={c} onOpen={() => p.onOpen(c.alias)} />)}

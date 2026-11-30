@@ -1,18 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import type { Address } from 'viem'
 import { OLD_CHAIN, type IdentityView, type KeyGroupView, type KeyView } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
 import { plural } from '../chains/view'
 import { Modal } from '../shell/Modal'
 import { keyGroupError } from '../keygroups/view'
-import { cancelled, text } from '../state'
+import { Ctx, cancelled, isSignInCopy, text } from '../state'
 import { C, FONT, R, S, short } from '../theme'
 import { SignWith, chosen, type WalletOption } from '../wallets/SignWith'
 
 export const card = { display: 'flex', flexDirection: 'column', gap: 16, padding: 24, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const
 export const h3 = (t: string) => <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{t}</h3>
 export const muted = (t: string) => <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: C.muted }}>{t}</p>
-export const alert = (t: string) => t && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}>{t}</p>
+/** `t`, with a Sign in button when it's a read that stopped for sign-in */
+export function Stopped({ t }: { t: string }) {
+  const s = useContext(Ctx)
+  return <>{t}{isSignInCopy(t) && <button type="button" onClick={() => void s?.signIn()} className="hov" style={{ ...small(true), marginLeft: 10 }}>Sign in</button>}</>
+}
+export const alert = (t: string) => t && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}><Stopped t={t} /></p>
 export const row = (i: number) => ({ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '12px 16px', ...(i > 0 && { borderTop: '1px solid #EAECF0' }) } as const)
 export const rows = { border: '1px solid #EAECF0', borderRadius: 12, overflow: 'hidden' } as const
 export const small = (enabled: boolean) => ({ ...S.secondary(enabled), minHeight: 36, padding: '0 12px', fontSize: 13 })

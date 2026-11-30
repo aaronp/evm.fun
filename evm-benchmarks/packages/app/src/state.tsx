@@ -4,8 +4,9 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import type { Address, Hex } from 'viem'
 import { wasmUrl } from 'revm-wasm/wasm-url' // Vite emits and rewrites this asset URL
 import { BrowserKeyVault, IndexedDbKeyPersistence, WrongPassphrase, firstPassphrase, noneProvider, passkeyProvider, passphraseProvider, type KeyVault, type Mechanism } from '@evmb/keys'
-import { IndexedDbWorkspaceStorage, Workspace } from '@evmb/workspace'
+import { IndexedDbWorkspaceStorage, SignInNeeded, Workspace } from '@evmb/workspace'
 import { WalletError, type Wallets } from '@mychain/signer'
+import { openRefusalCopy } from './chains/view'
 import type { UnlockPrompt } from './keys/UnlockDialog'
 import { loadProtection, protectionLabel, saveProtection } from './keys/protection'
 import type { WalletAsk } from './wallets/WalletPrompt'
@@ -27,6 +28,10 @@ export type AppState = {
   /** open for `me`; reopened when `me` changes */
   workspace?: Workspace
   issuer: boolean
+  /** "You" is open (unlocked, or protected with nothing): signed reads run; else they stop with SignInNeeded */
+  signedIn: boolean
+  /** unlock "You" once (purpose `Sign in`); a cancel or failure is a notice, never a rejection */
+  signIn(): Promise<void>
   prompt?: UnlockPrompt & { seq: number }
   /** the wallets that sign identity actions, by id (each action passes its "Sign with" choice) */
   wallets: Wallets
@@ -69,6 +74,12 @@ export const WALLET_COPY: Record<Exclude<WalletError['code'], 'denied'>, string>
 export const text = (e: unknown) =>
   e instanceof WalletError && e.message === e.code && e.code !== 'denied' ? WALLET_COPY[e.code]
     : e instanceof Error ? e.message : String(e)
+/** where a stopped read was: the copy shown with a Sign in button */
+export const signInCopy = (chain: string) => `Sign in to read ${chain}.`
+/** whether `t` is `signInCopy` (or SignInNeeded's own message): shown with a Sign in button */
+export const isSignInCopy = (t: string) => t.startsWith('Sign in to read')
+/** a read's error as shown for chain `chain`: SignInNeeded as `signInCopy`, a refusal as `openRefusalCopy` */
+export const readError = (e: unknown, chain: string) => (e instanceof SignInNeeded ? signInCopy(chain) : openRefusalCopy(text(e)))
 const remember = (a: Address) => { try { localStorage.setItem(ME_KEY, a) } catch {} }
 const remembered = () => { try { return localStorage.getItem(ME_KEY) } catch { return null } }
 
@@ -78,6 +89,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Address>()
   const [workspace, setWorkspace] = useState<Workspace>()
   const [issuer, setIssuer] = useState(false)
+  // assumed open until checked, so a `none` key never shows Sign in (a locked one shows it once checked)
+  const [signedIn, setSignedIn] = useState(true)
   const [notice, setNotice] = useState<Notice>()
   const answer = useRef<(p: string | null) => void>(undefined)
   const [walletAsk, setWalletAsk] = useState<WalletAsk>()
@@ -102,7 +115,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })
       },
     })
-    const store = new BrowserKeyVault({ persistence, provider, providers: [noneProvider({ persistence }), passkeyProvider({ persistence, rp: { name: 'Chain workspace' } })] })
+    // whether `me` is open now (never prompts): on choose, after each unlock, and on Lock (or idle)
+    const check = () => {
+      const a = meNow.current
+      if (a) store.isOpen(a).then((o) => { if (meNow.current === a) setSignedIn(o) }, () => setSignedIn(false))
+    }
+    const store = new BrowserKeyVault({ onLock: check, persistence, provider, providers: [noneProvider({ persistence }), passkeyProvider({ persistence, rp: { name: 'Chain workspace' } })] })
     // Runs fn, re-asking on a wrong passphrase (the dialog stays open, busy, until fn settles).
     // ponytail: one dialog; a second concurrent prompt replaces the first (whose ask then never settles)
     async function unlocked<A>(fn: () => Promise<A>): Promise<A> {
@@ -115,6 +133,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         wrong = false
+        check()
         if (!answer.current) setPrompt(undefined) // else another unlock is waiting on the dialog
       }
     }
@@ -123,6 +142,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       id: store.id,
       list: () => store.list(),
       hasKey: (a) => store.hasKey(a),
+      isOpen: (a) => store.isOpen(a),
       resolve: async (a, purpose) => {
         const scope = await unlocked(() => store.resolve(a, purpose))
         return { withSigner: (fn) => unlocked(() => scope.withSigner(fn)) }
@@ -153,7 +173,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       import: screen<{ key: Hex; m: Mechanism }>(setImportAsk, (a) => store.importKey(a.key, a.m)),
       label: (a: Address) => store.mechanismOf(a).then(protectionLabel),
     }
-    return { store, keys, unlocked, manual, local, storage: new IndexedDbWorkspaceStorage() }
+    return { store, keys, unlocked, check, manual, local, storage: new IndexedDbWorkspaceStorage() }
   }, [])
   const take = () => { const a = answer.current; answer.current = undefined; return a }
   const warn = (e: unknown) => { if (!cancelled(e)) setNotice({ text: text(e), kind: 'warn' }) }
@@ -180,14 +200,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!me) return
+    core.check()
     let live = true, ws: Workspace | undefined
     // each identity action passes its "Sign with" choice; none: the default
     Workspace.open({ workerUrl: WORKER_URL, keys: core.keys, me, storage: core.storage, wasm: wasmUrl, wallets, defaultWallet: DEFAULT_WALLET }).then((w) => {
       if (!live) return void w.dispose()
       ws = w
       setWorkspace(w)
-      // reads root as me (may prompt); unreachable or refused → not an issuer
-      w.isIssuer().then((i) => { if (live) setIssuer(i) }, () => {})
     }, (e) => setNotice({ text: `Couldn't open the workspace: ${text(e)}`, kind: 'warn' }))
     return () => {
       live = false
@@ -197,10 +216,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [me])
 
+  // reads root as me once signed in (never prompts); unreachable or refused → not an issuer
+  useEffect(() => {
+    if (!workspace || !signedIn) return
+    let live = true
+    workspace.isIssuer().then((i) => { if (live) setIssuer(i) }, () => {})
+    return () => { live = false }
+  }, [workspace, signedIn])
+
   const value: AppState = {
     workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
     wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, walletAsk, protection, setProtection, importAsk,
-    choose: use,
+    choose: use, signedIn,
+    signIn: async () => {
+      if (me) await core.unlocked(() => core.store.resolve(me, 'Sign in').then((k) => k.withSigner(async () => {}))).catch(warn)
+    },
     lock: () => core.store.lock(),
     submitPassphrase: (p) => { setPrompt((x) => x && { ...x, busy: true, error: '' }); take()?.(p) },
     cancelPassphrase: () => { take()?.(null); setPrompt(undefined) },

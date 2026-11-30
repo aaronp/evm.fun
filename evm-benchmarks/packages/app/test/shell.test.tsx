@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import { Shell } from '../src/App'
+import { AppBar } from '../src/shell/AppBar'
 import { ProfileMenu, type ProfileProps } from '../src/shell/ProfileMenu'
 import { ImportKeyDialog, NOT_A_KEY, checkPrivateKey } from '../src/keys/ImportKeyDialog'
 import { FIRST_RUN, MISMATCH, UnlockDialog, confirmError } from '../src/keys/UnlockDialog'
@@ -33,6 +34,12 @@ describe('shell', () => {
     const items = [...h.matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map((m) => m[1])
     expect(items).toEqual(['Use 0xaBcD…9999', 'Lock'])
     expect(h).toContain('0x1234…5678')
+  })
+
+  test('app bar offers Sign in only while signed out', () => {
+    const bar = (signedIn: boolean) => html(<AppBar navOpen onToggleNav={noop} section="chains" profile={profile()} signedIn={signedIn} onSignIn={noop} />)
+    expect(bar(false)).toMatch(/<button[^>]*>Sign in<\/button>/)
+    expect(bar(true)).not.toContain('Sign in')
   })
 
   test('import dialog rejects "0x12" with "That isn\'t a private key"', () => {

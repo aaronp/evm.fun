@@ -42,8 +42,8 @@ import { EditorPage } from './studio/EditorPage'
 import { resolveAbi } from './studio/resolve'
 import type { NewDraft } from './studio/CreateTab'
 import type { Plain } from './onboarding/view'
-import { STATUS, afterCreate, afterDeployError, chainFromSearch, checkChainName, codeFromSearch, linkDialog, openRefusalCopy, refusalCopy } from './chains/view'
-import { cancelled, text, useApp, type Notice } from './state'
+import { STATUS, afterCreate, afterDeployError, chainFromSearch, checkChainName, codeFromSearch, linkDialog, refusalCopy } from './chains/view'
+import { cancelled, readError, signInCopy, text, useApp, type Notice } from './state'
 import { Ribbon } from './walkthrough/Ribbon'
 import { rootMovesToAWallet } from './walkthrough/rootMovesToAWallet'
 import type { Go } from './walkthrough/types'
@@ -59,10 +59,12 @@ export function Shell(p: {
   heading?: ReactNode; aside?: ReactNode; chain?: { label: string; dot: string }
   /** the walkthrough, above the page */
   ribbon?: ReactNode
+  /** false: the app bar offers Sign in (`onSignIn`) */
+  signedIn?: boolean; onSignIn?(): void
 }) {
   return (
     <div style={{ fontFamily: FONT.sans, color: C.ink, background: C.bg, height: '100vh', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <AppBar navOpen={p.navOpen} onToggleNav={p.onToggleNav} section={p.section} profile={p.profile} heading={p.heading} query={p.query} onQuery={p.onQuery} />
+      <AppBar navOpen={p.navOpen} onToggleNav={p.onToggleNav} section={p.section} profile={p.profile} heading={p.heading} query={p.query} onQuery={p.onQuery} signedIn={p.signedIn} onSignIn={p.onSignIn} />
       {p.notice && (
         <div role="status" style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 12, padding: '6px 8px 6px 20px', fontSize: 14, fontWeight: 500, ...(p.notice.kind === 'warn' ? { background: '#FFFAEB', color: '#93370D', borderBottom: '1px solid #FEDF89' } : { background: '#ECFDF3', color: '#054F31', borderBottom: '1px solid #ABEFC6' }) }}>
           <span style={{ flex: 1 }}>{p.notice.text}</span>
@@ -103,6 +105,18 @@ export function App() {
     u.searchParams.delete('chain')
     history.replaceState(history.state, '', u)
   }, [])
+  // bumped to re-read the contracts (after Set up this chain), the key entries (after each change), and all after sign-in
+  const [reread, setReread] = useState({ contracts: 0, entries: 0, signin: 0 })
+  // after sign-in (Sign in, or an action's unlock) the reads that stopped run again; an identity read that stopped is
+  // forgotten, so Show keys offers it again
+  const wasSignedIn = useRef(s.signedIn)
+  useEffect(() => {
+    if (s.signedIn && !wasSignedIn.current) {
+      setReread((r) => ({ contracts: r.contracts + 1, entries: r.entries + 1, signin: r.signin + 1 }))
+      setIdent((x) => (x?.error || x?.groupsError ? undefined : x))
+    }
+    wasSignedIn.current = s.signedIn
+  }, [s.signedIn])
   // the selected cloud chain's access, read once per chain and Workspace (key): a shared one's canRead, then access (one prompt at a time)
   const [access, setAccess] = useState<{ id: string; ws: Workspace; readable?: boolean; view?: AccessView; error?: string }>()
   useEffect(() => s.workspace?.onChange(() => rerender((n) => n + 1)), [s.workspace])
@@ -113,6 +127,8 @@ export function App() {
   const inCloud = chain?.status === 'shared' || chain?.status === 'deployed'
   const cloudId = section === 'chains' && inCloud ? chain.id : undefined
   const isShared = chain?.status === 'shared'
+  // chain `id`'s name, for a read's error (Sign in to read <name>.)
+  const nameOf = (w: Workspace, id: string) => w.chains().find((c) => c.id === id)?.name ?? id
   useEffect(() => {
     if (!ws || !cloudId) return
     let live = true
@@ -126,10 +142,20 @@ export function App() {
         set({ readable, view })
         if (live) remember(ws, cloudId, view)
       }
-    }).catch((e) => set({ error: cancelled(e) ? undefined : openRefusalCopy(text(e)) }))
+    }).catch((e) => set({ error: cancelled(e) ? undefined : readError(e, nameOf(ws, cloudId)) }))
     return () => { live = false }
-  }, [ws, cloudId])
+  }, [ws, cloudId, reread.signin])
   const shared = access && access.id === cloudId && access.ws === ws ? access : undefined
+  // a deployed chain is followed (kept in sync) while its page is open; signed out it stops (its page says Sign in), and
+  // follows again after sign-in
+  const [followOut, setFollowOut] = useState<{ id: string; ws: Workspace }>()
+  const followId = section === 'chains' && chain?.status === 'deployed' ? chain.id : undefined
+  useEffect(() => {
+    if (!ws || !followId) return
+    setFollowOut(undefined)
+    return ws.follow(followId, (st) => { if (st === 'signed-out') setFollowOut({ id: followId, ws }) })
+  }, [ws, followId, reread.signin])
+  const followError = chain && followOut?.id === chain.id && followOut.ws === ws ? signInCopy(chain.name) : undefined
   // the selected chain's identity and (once on) sessions, per chain and Workspace (key): read after its access view on
   // the chain page (so no prompt of its own), or on the You page's Show keys; a read for another chain or key is dropped
   // a chain's identity as read, with the wallets that may sign for its keys (`signers.keys`) and sessions (`signers.sessions`)
@@ -148,11 +174,11 @@ export function App() {
       const [keys, sessions] = await Promise.all([w.signers(id, v.keyGroup), w.signers(id, v.sessions)]).catch((): [WalletOption[], WalletOption[]] => [[], []])
       const signers = { keys, sessions }
       set({ v, signers })
-      const groups = await w.keyGroups(id).then((groups) => ({ groups }), (e) => ({ groups: undefined, groupsError: openRefusalCopy(text(e)) }))
+      const groups = await w.keyGroups(id).then((groups) => ({ groups }), (e) => ({ groups: undefined, groupsError: readError(e, nameOf(w, id)) }))
       set({ v, signers, ...groups })
       if (v.on) set({ v, signers, ...groups, sessions: await w.sessions(id) })
     })
-      .catch((e) => (cancelled(e) ? setIdent((x) => (mine(x) ? undefined : x)) : set({ error: openRefusalCopy(text(e)) })))
+      .catch((e) => (cancelled(e) ? setIdent((x) => (mine(x) ? undefined : x)) : set({ error: readError(e, nameOf(w, id)) })))
   }
   const accessRead = shared?.view !== undefined
   useEffect(() => { if (ws && cloudId && accessRead) loadIdentity(ws, cloudId) }, [ws, cloudId, accessRead])
@@ -181,7 +207,7 @@ export function App() {
   }
   // after removing this device's own key: re-read the chain's access, so its page shows the (now refused) read, not a stale view
   const rereadAccess = (w: Workspace, id: string) => w.access(id).then((view) => setAccess((a) => (a?.id === id && a.ws === w ? { ...a, view } : a)))
-    .catch((e) => setAccess((a) => (a?.id === id && a.ws === w ? { id, ws: w, error: openRefusalCopy(text(e)) } : a)))
+    .catch((e) => setAccess((a) => (a?.id === id && a.ws === w ? { id, ws: w, error: readError(e, nameOf(w, id)) } : a)))
   // Remove a key from chain `id`'s group `group` (default `me`); this device's own key from `me`: then re-read the chain's access
   const removeKeyOf = (id: string) => async (key: Address, by?: string, group?: Address) => {
     const w = ws!
@@ -201,15 +227,13 @@ export function App() {
   // the selected chain's contracts, read once each time the Contracts view opens on it (a shared chain's is a full download)
   const [contracts, setContracts] = useState<{ id: string; list?: ContractView[]; error?: string }>()
   const contractsId = section === 'contracts' ? chain?.id : undefined
-  // bumped to re-read the contracts (after Set up this chain) and the key entries (after each change)
-  const [reread, setReread] = useState({ contracts: 0, entries: 0 })
   useEffect(() => setContracts(undefined), [ws])
   useEffect(() => {
     if (!ws || !contractsId) return
     let live = true
     const set = (o: { list?: ContractView[]; error?: string }) => { if (live) setContracts({ id: contractsId, ...o }) }
     set({})
-    ws.contracts(contractsId).then((list) => set({ list }), (e) => set({ error: cancelled(e) ? undefined : openRefusalCopy(text(e)) }))
+    ws.contracts(contractsId).then((list) => set({ list }), (e) => set({ error: cancelled(e) ? undefined : readError(e, nameOf(ws, contractsId)) }))
     return () => { live = false }
   }, [ws, contractsId, reread.contracts])
   // the selected chain's bootstrap (chainSetup) and Key entries, with the wallets that may sign for its `keys`
@@ -223,7 +247,7 @@ export function App() {
       set({ setup, error: undefined })
       if (setup === 'old') return
       set({ setup, list: await ws.keyEntries(contractsId) })
-    }).catch((e) => { if (!cancelled(e)) set({ error: openRefusalCopy(text(e)) }) })
+    }).catch((e) => { if (!cancelled(e)) set({ error: readError(e, nameOf(ws, contractsId)) }) })
     return () => { live = false }
   }, [ws, contractsId, reread.entries])
   // the wallets that may sign for its `keys` (KeyEntries, found in the contracts read above, as the workspace does)
@@ -234,12 +258,12 @@ export function App() {
     let live = true
     ws.signers(contractsId, keysAt).catch(() => []).then((list) => { if (live) setEntrySigners({ id: contractsId, at: keysAt, ws, list }) })
     return () => { live = false }
-  }, [ws, contractsId, keysAt, reread.entries])
+  }, [ws, contractsId, keysAt, reread.entries, reread.signin])
   const shownEntries = chain && entries?.id === chain.id && entries.ws === ws ? entries : undefined
   // a Key entries change, signed through `by` (primed first, in the click); then re-read them (and, after a setup, the contracts)
   const entriesChange = (id: string, by: string | undefined, fn: (w: Workspace) => Promise<void>, contracts = false) => {
     s.prime(by)
-    return fn(ws!).then(() => { if (selectedNow.current.id === id) setReread((r) => ({ contracts: r.contracts + (contracts ? 1 : 0), entries: r.entries + 1 })) })
+    return fn(ws!).then(() => { if (selectedNow.current.id === id) setReread((r) => ({ ...r, contracts: r.contracts + (contracts ? 1 : 0), entries: r.entries + 1 })) })
   }
   const listed = chain && contracts?.id === chain.id ? contracts : undefined
   const contractCount = chain && listed?.list?.length
@@ -251,7 +275,7 @@ export function App() {
     ws.canInstall(contractsId).then((ok) => { if (live) setCan({ id: contractsId, ws, ok }) },
       (e) => { if (live) setCan({ id: contractsId, ws, ok: cancelled(e) ? undefined : false }) })
     return () => { live = false }
-  }, [ws, contractsId])
+  }, [ws, contractsId, reread.signin])
   const canInstall = can && can.id === chain?.id && can.ws === ws ? can.ok : undefined
   // the Contracts pane (browse when unset), for the chain it was opened on: Deploy a contract, a draft in the editor, or a contract by alias
   const [pane, setPane] = useState<{ id: string; kind: 'deploy'; tab?: 'create' } | { id: string; kind: 'editor'; draft: Draft } | { id: string; kind: 'detail'; alias: string }>()
@@ -385,7 +409,7 @@ export function App() {
         contactCount={people && people.contacts.length + people.groups.length}
         chainCount={s.workspace?.chains().length ?? 0} contractCount={contractCount} walletCount={s.wallets.list().length} workerUrl={s.workerUrl}
         query={contactQuery} onQuery={setContactQuery}
-        notice={s.notice} onDismiss={() => s.setNotice(undefined)}
+        notice={s.notice} onDismiss={() => s.setNotice(undefined)} signedIn={s.signedIn} onSignIn={() => void s.signIn()}
         ribbon={walking && <Ribbon walkthroughs={[rootMovesToAWallet, keyGroupsAcrossWallets]} ws={ws} wallets={s.wallets} me={s.me} onGo={go} onExit={() => setWalking(false)} />}
         heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setOpened(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
         aside={section === 'contacts'
@@ -420,8 +444,8 @@ export function App() {
               onSave={(g) => reload(() => ws!.saveGroup(g))} onDelete={() => reload(() => ws!.removeGroup(pickedGroup.id)).then(() => removed(pickedGroup.name))} onOpenChain={pick} />
           : <Empty title="Nothing selected" text="Pick a contact or group from the list." />)}
         {section === 'chains' && (chain
-          ? <ChainDetail key={chain.id} chain={chain} me={s.me} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)} follow={(id) => ws!.follow(id)}
-              role={shared?.view?.me} readable={shared?.readable} error={shared?.error} onForget={() => forget(chain.id)}
+          ? <ChainDetail key={chain.id} chain={chain} me={s.me} busy={retrying} onSave={(n, d) => save(chain.id, n, d)} onDeploy={() => setDialog({ kind: 'deploy', id: chain.id })} onRetry={() => retry(chain.id)}
+              role={shared?.view?.me} readable={shared?.readable} error={shared?.error ?? followError} onForget={() => forget(chain.id)}
               access={shared?.view} onAccess={changeAccessOf(chain.id)}
               contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)}
               identity={identOf(chain.id)} onSetupIdentity={() => identityChange(chain.id)((w) => w.setupIdentity(chain.id))}

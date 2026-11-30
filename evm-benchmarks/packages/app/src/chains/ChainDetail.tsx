@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
 import type { AccessView, ChainRecord, Contact, Group, IdentityView, Ref, Role, SessionView } from '@evmb/workspace'
 import { C, FONT, R, S, short } from '../theme'
 import { AccessSection } from './AccessSection'
-import { IdentityCard } from '../identity/IdentityCard'
+import { IdentityCard, Stopped } from '../identity/IdentityCard'
 import { SessionsCard } from '../identity/SessionsCard'
 import { approvedSites } from '../identity/view'
 import type { WalletOption } from '../wallets/SignWith'
@@ -22,10 +22,9 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
 )
 
 /**
- * The prototype's chain detail, General and Deployment only. A deployed chain is followed (kept in sync) while this
- * is open. `onSave` rejects with the message to show (e.g. a taken name).
- * A shared chain: `readable`/`role` as read for it (undefined while unknown), or the `error` that read gave;
- * `onForget` removes it from this browser. It isn't followed.
+ * The prototype's chain detail, General and Deployment only. `onSave` rejects with the message to show (e.g. a taken name).
+ * A shared or deployed chain: `readable`/`role` as read for it (undefined while unknown), or the `error` that read
+ * (or following it) gave; a shared one's `onForget` removes it from this browser.
  * A cloud chain (not root) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
  * removes an address, rejecting with the message to show; `onGrant` gives a contact or group (from `contacts`/`groups`) a role.
  * After it, Identity (a local chain's says it needs the cloud; a cloud chain's once its access is read) and, once set
@@ -35,7 +34,6 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  */
 export function ChainDetail(p: {
   chain: ChainRecord; me?: string; busy?: boolean; onSave(name: string, desc: string): Promise<void>; onDeploy(): void; onRetry(): void
-  follow?(id: string): () => void
   role?: Role; readable?: boolean; error?: string; onForget?(): void
   access?: AccessView; onAccess?(address: string, role?: 'read' | 'write'): Promise<void>
   contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>
@@ -48,7 +46,6 @@ export function ChainDetail(p: {
   const shared = c.status === 'shared'
   // its deploy was sent by another key (its grant is that key's): only that key can retry it
   const other = byOther(c, p.me)
-  useEffect(() => (deployed ? p.follow?.(c.id) : undefined), [c.id, deployed])
   const [name, setName] = useState(c.name)
   const [desc, setDesc] = useState(c.desc)
   const [error, setError] = useState('')
@@ -91,7 +88,7 @@ export function ChainDetail(p: {
         </div>
       </section>
 
-      {(shared || deployed) && p.error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}>{p.error}</p>}
+      {(shared || deployed) && p.error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}><Stopped t={p.error} /></p>}
       {/* nothing until the read says it's readable: a pending or cancelled read isn't access */}
       {shared && !p.error && (p.readable === false
         ? state({ title: 'Your key can’t read this chain any more.', tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' } })

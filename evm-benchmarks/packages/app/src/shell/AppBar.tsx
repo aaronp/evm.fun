@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { C, ICONS, R } from '../theme'
+import { C, ICONS, R, S } from '../theme'
 import type { Section } from './Nav'
 import { ProfileMenu, type ProfileProps } from './ProfileMenu'
 
@@ -10,8 +10,8 @@ const HEADINGS: Record<Section, { title: string; icon: string }> = {
   wallets: { title: 'Wallets', icon: ICONS.wallets },
 }
 
-/** The prototype's APP BAR: nav toggle + brand, the section heading (or `heading`, e.g. the chain picker), Search contacts (in Contacts), the profile menu. */
-export function AppBar(p: { navOpen: boolean; onToggleNav(): void; section: Section; profile: ProfileProps; heading?: ReactNode; query?: string; onQuery?(q: string): void }) {
+/** The prototype's APP BAR: nav toggle + brand, the section heading (or `heading`, e.g. the chain picker), Search contacts (in Contacts), Sign in (while `signedIn` is false), the profile menu. */
+export function AppBar(p: { navOpen: boolean; onToggleNav(): void; section: Section; profile: ProfileProps; heading?: ReactNode; query?: string; onQuery?(q: string): void; signedIn?: boolean; onSignIn?(): void }) {
   const h = HEADINGS[p.section]
   return (
     <header style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', minHeight: 64, padding: '8px 16px 8px 8px', background: '#FFFFFF', borderBottom: `1px solid ${C.border}`, position: 'relative', zIndex: 20 }}>
@@ -43,6 +43,7 @@ export function AppBar(p: { navOpen: boolean; onToggleNav(): void; section: Sect
           <input type="search" value={p.query ?? ''} onChange={(e) => p.onQuery?.(e.target.value)} placeholder="Search contacts" style={{ border: 0, outline: 0, font: 'inherit', fontSize: 14, flex: 1, minWidth: 0, background: 'transparent', color: C.ink }} />
         </label>
       )}
+      {p.signedIn === false && <button type="button" onClick={p.onSignIn} style={{ ...S.primary(true), flex: 'none', minHeight: 40 }}>Sign in</button>}
       <ProfileMenu {...p.profile} />
     </header>
   )
