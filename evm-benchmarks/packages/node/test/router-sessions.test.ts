@@ -77,7 +77,7 @@ describe('sessions on', () => {
   beforeAll(async () => {
     expect((await c.host.create('ses', lc(A.address), dump, await setupTxs(A, 0, 31337))).status).toBe(201)
     access = c.host.service!.access
-    const kg = await c.deploy(KeyGroup, [A.address, 'secp256k1', 'laptop', '', toHex(crypto.getRandomValues(new Uint8Array(32)))])
+    const kg = await c.deploy(KeyGroup, [A.address, toHex(crypto.getRandomValues(new Uint8Array(32)))])
     const profile = await c.deploy(Profile, [kg])
     ses = await c.deploy(Session, [profile, toHex(crypto.getRandomValues(new Uint8Array(32)))])
     await c.asA(access, c.fn(ChainAccess.abi, 'setSessions', [ses]))

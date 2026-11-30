@@ -42,7 +42,7 @@ export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccou
   const deploy = (c: Contract, args: unknown[], k: number) => rootKey.signTransaction({ ...tx, nonce: nonce + k, data: encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args } as never), gas: 5_000_000n })
   const fn = (to: Address, abi: Contract['abi'], functionName: string, args: unknown[], k: number) => call(rootKey, nonce + k, to, encodeFunctionData({ abi, functionName, args } as never))
   const salt = () => bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-  const meArgs = [rootKey.address, 'secp256k1', 'root admin', '', salt()]
+  const meArgs = [rootKey.address, salt()]
   const sessionArgs = [profile, salt()]
   const register = async (name: string, target: Address, id: string, c: Contract, args: unknown[], k: number) =>
     fn(aliases, Aliases.abi, 'register', [name, target, await builtin(id, c), JSON.stringify(args), zeroAddress], k)

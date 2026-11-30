@@ -16,7 +16,7 @@ const txBase = { type: 'eip1559', chainId: 31337, maxFeePerGas: 0n, maxPriorityF
 const lc = (a: string) => a.toLowerCase()
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 const types = { Action: [{ name: 'data', type: 'bytes' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint64' }] } as const
-const addB = encodeFunctionData({ abi: KeyGroup.abi, functionName: 'add', args: [B.address, 'secp256k1', 'b', ''] })
+const addB = encodeFunctionData({ abi: KeyGroup.abi, functionName: 'add', args: [B.address] })
 
 let dump: SerializedState
 beforeAll(async () => {
@@ -82,7 +82,7 @@ describe('root identity (sessions on): a stranger submits signed actions', () =>
   })
 
   test('[act, plain write]: the act is mined, the write refused per tx', async () => {
-    const add = encodeFunctionData({ abi: KeyGroup.abi, functionName: 'add', args: [S.address, 'secp256k1', 's', ''] })
+    const add = encodeFunctionData({ abi: KeyGroup.abi, functionName: 'add', args: [S.address] })
     const r = await sendAll(w, S, [[me, await act(w, root, me, add)], [aliases, '0x']])
     expect(r.results).toMatchObject([{ result: 'mined' }, { result: 'refused', reason: `${lc(S.address)} can't write to ${lc(aliases)} on this chain` }])
     expect(await isMember(S.address)).toBe(true)
@@ -100,7 +100,7 @@ describe('root identity (sessions on): a stranger submits signed actions', () =>
   })
 
   test('a creation is still refused', async () => {
-    const data = encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [S.address, 'secp256k1', 'x', '', salt()] } as never)
+    const data = encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [S.address, salt()] } as never)
     const r = await sendAll(w, acct('act-nobody'), [[undefined, data]])
     expect(r.results).toMatchObject([{ result: 'refused', reason: expect.stringContaining("can't deploy") }])
   })
@@ -111,7 +111,7 @@ describe('sessions off', () => {
   let kg: Address, fb: Address
   beforeAll(async () => {
     await w.as(root).createChain({ dump, setup: await setupTxs(root, 0, 31337) })
-    kg = await deploy(w, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [root.address, 'secp256k1', 'g', '', salt()] } as never))
+    kg = await deploy(w, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [root.address, salt()] } as never))
     fb = await deploy(w, FALLBACK)
   })
 
