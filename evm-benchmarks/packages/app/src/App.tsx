@@ -33,6 +33,8 @@ import { accessOf, grantRef } from './contacts/access'
 import { contactRows } from './contacts/view'
 import { AppView } from './apps/AppView'
 import { AppsPage, useSummaries } from './apps/AppsPage'
+import { CollectionView } from './apps/CollectionView'
+import { groupApps, place } from './apps/group'
 import { InstallDialog } from './apps/InstallDialog'
 import { kindOf, type Kind } from './apps/kinds'
 import { OnboardingPage } from './onboarding/OnboardingPage'
@@ -249,11 +251,15 @@ export function App() {
   const [installing, setInstalling] = useState<{ id: string; kind: Kind }>()
   const summaries = useSummaries(ws, chain, listed?.list)
   // the Contracts pane (the apps grid when unset), for the chain it was opened on: Create your own, a draft in the
-  // editor, or a contract by alias (or, `of`, the first of a kind: the walkthrough's Onboarding)
-  const [pane, setPane] = useState<{ id: string; kind: 'create' } | { id: string; kind: 'editor'; draft: Draft } | { id: string; kind: 'detail'; alias?: string; of?: string }>()
+  // editor, or an app (a single's alias, a collection's kind id or `other`) and, in a collection, an instance's alias
+  const [pane, setPane] = useState<{ id: string; kind: 'create' } | { id: string; kind: 'editor'; draft: Draft } | { id: string; kind: 'detail'; app: string; item?: string }>()
   const shown = pane && pane.id === chain?.id ? pane : undefined
-  const openContract = shown?.kind === 'detail' ? listed?.list?.find((c) => (shown.alias !== undefined ? c.name === shown.alias : kindOf(c, market)?.id === shown.of)) : undefined
-  const setOpened = (o?: { id: string; alias: string }) => setPane(o && { ...o, kind: 'detail' })
+  // the open app and, in a collection, the open instance (a missing app or item: the level above)
+  const detail = shown?.kind === 'detail' ? shown : undefined
+  const openApp = detail && listed?.list ? groupApps(listed.list, market).find((e) => e.app === detail.app) : undefined
+  const openContract = !openApp ? undefined : 'single' in openApp ? openApp.single : openApp.collection.find((c) => c.name === detail?.item)
+  // open `alias` on chain `id`: a single as its app, else in its collection
+  const setOpened = (id: string, alias: string) => setPane({ id, kind: 'detail', ...place(listed?.list ?? [], alias, market) })
   const onSection = (x: Section) => { setSection(x); setPane(undefined) }
   // this browser's drafts, read each time Create your own opens
   const [drafts, setDrafts] = useState<Draft[]>([])
@@ -264,7 +270,7 @@ export function App() {
   const installed = (c: ChainRecord, v: ContractView) => {
     setContracts((l) => (l?.id === c.id && l.list ? { ...l, list: [...l.list, v] } : l))
     s.setNotice({ text: `Deployed “${v.name}” to ${c.name}.`, kind: 'ok' })
-    setPane((q) => (q?.id === c.id && q.kind !== 'detail' ? { id: c.id, kind: 'detail', alias: v.name } : q))
+    setPane((q) => (q?.id === c.id && q.kind !== 'detail' ? { id: c.id, kind: 'detail', ...place([v], v.name, market) } : q))
   }
   const installOn = (c: ChainRecord) => async (x: Install) => installed(c, await ws!.install(c.id, x))
   // the Install dialog's install (one or more contracts, e.g. Policy's whole bundle) and Add API: say so, re-read the list
@@ -276,13 +282,14 @@ export function App() {
     w.contracts(c.id).then((list) => {
       if (w !== current.current) return
       setContracts((l) => (l?.id === c.id ? { id: c.id, list } : l))
-      setPane((q) => (q === undefined || q.id === c.id ? { id: c.id, kind: 'detail', alias: name } : q))
+      setPane((q) => (q === undefined || q.id === c.id ? { id: c.id, kind: 'detail', ...place(list, name, market) } : q))
     }, (e) => { if (!cancelled(e)) s.setNotice({ text: readError(e, c.name), kind: 'warn' }) })
   }
-  // Uninstall: drop it from the list shown now, back to the grid, then re-read
+  // Uninstall: drop it from the list shown now, back to its collection (the grid if it was the last or a single), then re-read
   const uninstalled = (c: ChainRecord, name: string) => {
+    const left = (listed?.list ?? []).filter((x) => x.name !== name)
     setContracts((l) => (l?.id === c.id && l.list ? { ...l, list: l.list.filter((x) => x.name !== name) } : l))
-    setPane(undefined)
+    setPane((q) => (q?.kind === 'detail' && q.item && groupApps(left, market).some((e) => e.app === q.app) ? { id: q.id, kind: 'detail', app: q.app } : undefined))
     setReread((r) => ({ ...r, contracts: r.contracts + 1 }))
   }
   // Who has access: add or remove, then show the fresh access (and my role) if that chain and key are still the ones read
@@ -334,7 +341,11 @@ export function App() {
     // ponytail: scrolls only if the card has rendered by the next frame (root's identity may still be loading)
     else if (g === 'key-groups') { pick('root'); requestAnimationFrame(() => document.querySelector('section[aria-label="Key groups"]')?.scrollIntoView({ block: 'start' })) }
     else if (g === 'wallets') manageKeys()
-    else if (g === 'onboarding') { setSection('contracts'); setSelected('root'); setPane({ id: 'root', kind: 'detail', of: 'onboarding' }) }
+    // root's Onboarding: its first instance when root's list is read, else the Onboarding collection
+    else if (g === 'onboarding') {
+      const first = contracts?.id === 'root' ? contracts.list?.find((c) => kindOf(c, market)?.id === 'onboarding')?.name : undefined
+      setSection('contracts'); setSelected('root'); setPane({ id: 'root', kind: 'detail', app: 'onboarding', item: first })
+    }
     else { setSection('chains'); setSelected(undefined) }
   }
 
@@ -393,7 +404,7 @@ export function App() {
         query={contactQuery} onQuery={setContactQuery}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)} signedIn={s.signedIn} onSignIn={() => void s.signIn()}
         ribbon={walking && <Ribbon walkthroughs={[rootMovesToAWallet, keyGroupsAcrossWallets]} ws={ws} wallets={s.wallets} me={s.me} onGo={go} onExit={() => setWalking(false)} />}
-        heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setOpened(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
+        heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setPane(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
         aside={section === 'contacts'
           ? <ContactsList sections={contactRows(people?.contacts ?? [], people?.groups ?? [], s.held, contactQuery)} selected={sel}
               onPick={setContactSel} onNewContact={() => setAdding('contact')} onNewGroup={() => setAdding('group')} />
@@ -457,18 +468,22 @@ export function App() {
           : shown?.kind === 'editor'
           ? <EditorPage key={shown.draft.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} draft={shown.draft}
               onSave={(d) => ws!.saveDraft(d)} onInstall={installOn(chain!)} onBack={() => setPane({ id: chain!.id, kind: 'create' })} />
+          : openApp && 'collection' in openApp && !openContract
+          ? <CollectionView key={`${chain!.id}/${openApp.app}`} entry={openApp} summaries={summaries} canInstall={canInstall} onBack={() => setPane(undefined)}
+              onOpen={(item) => setPane({ id: chain!.id, kind: 'detail', app: openApp.app, item })} onNew={() => openApp.kind && setInstalling({ id: chain!.id, kind: openApp.kind })} />
           : !openContract
           ? <AppsPage chain={chain} installed={listed?.list} error={listed?.error} market={market} canInstall={canInstall} summaries={summaries}
-              onOpen={(alias) => setOpened({ id: chain!.id, alias })} onInstall={(kind) => setInstalling({ id: chain!.id, kind })}
+              onOpen={(app) => setPane({ id: chain!.id, kind: 'detail', app })} onInstall={(kind) => setInstalling({ id: chain!.id, kind })}
               onCreate={() => setPane({ id: chain!.id, kind: 'create' })} onMarket={() => setMarketOpen(true)} />
           : <AppView key={`${chain!.id}/${openContract.name}`} ws={ws!} chain={chain!} c={openContract} kind={kindOf(openContract, market)} installed={listed?.list ?? []}
+              collection={openApp && 'collection' in openApp ? { title: openApp.title, onOpen: () => setPane({ id: chain!.id, kind: 'detail', app: openApp.app }) } : undefined}
               market={market} canAdd={canInstall}
               // root's Onboarding (found by recipe) and an HTTP API open on their pages, which need this app's state
               body={chain!.id === 'root' && kindOf(openContract, market)?.id === 'onboarding'
                 ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />
                 : isApi(openContract) ? <ApiPage ws={ws!} chain={chain!} contract={openContract} origin={s.workerUrl} me={s.me} contacts={people?.contacts} groups={people?.groups} held={s.held} />
                 : undefined}
-              onBack={() => setPane(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} rereadAccess={() => rereadAccess(ws!, chain!.id)} onInstalled={(name) => installedKind(chain!, name)}
+              onBack={() => setPane(undefined)} onOpen={(alias) => setOpened(chain!.id, alias)} rereadAccess={() => rereadAccess(ws!, chain!.id)} onInstalled={(name) => installedKind(chain!, name)}
               onUninstalled={(name) => uninstalled(chain!, name)} onChanged={() => setReread((r) => ({ ...r, contracts: r.contracts + 1 }))}
               onStudio={(d) => newDraft(chain!.id)(d).catch((e) => s.setNotice({ text: text(e), kind: 'warn' }))} />)}
       </Shell>

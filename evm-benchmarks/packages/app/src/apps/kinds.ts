@@ -39,6 +39,8 @@ export type Kind = {
   /** singles only: the fixed Aliases name */
   alias?: string
   single?: boolean
+  /** multi kinds: the collection's card name and its count's noun, one and many (default `<name>s`, `contract`/`contracts`) */
+  plural?: string; noun?: [string, string]
   /** the Deploy catalogue's roles and note */
   roles?: string[]; note?: string
   /** why it can't be installed on `chain` (copy), or undefined */
@@ -63,7 +65,7 @@ const count = (k: Contract, fn: string, one: string, many: string) => async (ws:
   plural(((await ws.read(chain.id, c.address, k.abi as Abi, fn, [])) as unknown[]).length, one, many)
 
 const BUILTINS: Kind[] = [
-  { id: 'key-group', name: 'Key group', type: 'Identity', source: 'builtin', contract: KeyGroup,
+  { id: 'key-group', name: 'Key group', type: 'Identity', source: 'builtin', contract: KeyGroup, plural: 'Key groups', noun: ['group', 'groups'],
     desc: 'A named set of keys that can act together, for example the people who may change a contract.',
     params: (x) => [{ name: 'first', label: 'First key', value: x.me ?? '' }, { name: 'keyName', label: 'Its name', value: '' }, { name: 'wallet', label: 'Its wallet', value: '' }],
     install: async (ws, chain, i) => { await ws.createKeyGroup(chain.id, i.name, { raw: i.values.first ?? '', name: i.values.keyName ?? '', wallet: i.values.wallet ?? '' }) },
@@ -79,15 +81,15 @@ const BUILTINS: Kind[] = [
     desc: 'Who you are on this chain.', can: cloud, install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
   { id: 'sessions', name: 'Sessions', type: 'Identity', source: 'builtin', contract: Session, single: true, alias: 'sessions',
     desc: 'Lets sites act for you for a while, within the grants you approve.', can: cloud, install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
-  { id: 'token', name: 'Token', type: 'Token', source: 'builtin', contract: MintableToken, roles: ['Owner'],
+  { id: 'token', name: 'Token', type: 'Token', source: 'builtin', contract: MintableToken, roles: ['Owner'], noun: ['token', 'tokens'],
     desc: 'A fungible token the owner can mint.', note: 'Owner starts as you; hand it over with transferOwnership.',
     params: () => [{ name: 'name_', label: 'Name', value: '', required: true }, { name: 'symbol_', label: 'Symbol', value: '', required: true }],
     install: deploy(MintableToken, 'token', ['name_', 'symbol_']) },
-  { id: 'onboarding', name: 'Onboarding', type: 'Access', source: 'builtin', contract: Onboarding, roles: ['Issuer'], desc: ONBOARDING_DESC,
+  { id: 'onboarding', name: 'Onboarding', type: 'Access', source: 'builtin', contract: Onboarding, roles: ['Issuer'], desc: ONBOARDING_DESC, plural: 'Onboarding',
     can: (chain) => (chain.id === 'root' ? undefined : 'Onboarding can only be installed on Root.'),
     params: (x) => [{ name: 'issuers_', label: 'Issuers', value: named(x.installed, 'me') }, { name: 'salt', label: 'Salt', value: salt() }],
     install: deploy(Onboarding, 'onboarding', ['issuers_', 'salt']) },
-  { id: 'http-api', name: 'HTTP API', type: 'API', source: 'builtin', contract: HttpApi, roles: ['Admin'],
+  { id: 'http-api', name: 'HTTP API', type: 'API', source: 'builtin', contract: HttpApi, roles: ['Admin'], plural: 'APIs', noun: ['API', 'APIs'],
     desc: 'Serves a contract’s data over HTTP routes, to the people you choose.', note: 'Choose who can edit its routes and who can call it from its page.',
     params: () => [{ name: 'target_', label: 'Contract', value: '', pick: (c) => parseRecipe(c.recipe)?.id !== 'http-api' }, { name: 'routes_', label: 'Routes', value: '', rows: 6, hint: 'Blank: every view function of the contract, at its name' }],
     install: async (ws, chain, i) => {

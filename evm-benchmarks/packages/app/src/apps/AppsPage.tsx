@@ -5,6 +5,7 @@ import { Empty } from '../shell/Empty'
 import { Stopped } from '../identity/IdentityCard'
 import { TYPES, tile, type ContractType } from '../contracts/view'
 import { C, R } from '../theme'
+import { groupApps } from './group'
 import { available, kindOf, type Kind, type Market } from './kinds'
 
 const VIEWS = ['All', 'Installed', 'Available'] as const
@@ -47,8 +48,9 @@ const icon = (type: ContractType, ghost = false) => (
 const PLUS = 'M12 5v14M5 12h14'
 
 /**
- * The Contracts screen for `chain`: installed apps (`installed` once read, or `error`, e.g. the sign-in notice), each
- * with its kind's look and `summaries` line; an unknown recipe has the Custom look. Then, under Available, the kinds
+ * The Contracts screen for `chain`: installed apps (`installed` once read, or `error`, e.g. the sign-in notice), one per
+ * single (its alias, `summaries` line and kind's look) and one per collection (its title and count; Other contracts has
+ * the Custom look); `onOpen` gets the app id. Then, under Available, the kinds
  * `available` lists (no read needed) as wireframes with + Install, and Create your own last. A toggle (remembered)
  * shows All, Installed or Available.
  */
@@ -60,8 +62,9 @@ export function AppsPage(p: {
   const [shown, setShown] = useState(savedView)
   if (!p.chain) return <Empty title="No chain selected" text="Choose a chain to see its contracts." />
   const offer = available(p.chain, p.installed ?? [], p.market)
+  const apps = p.installed && groupApps(p.installed, p.market)
   const pick = (v: Shown) => { setShown(v); saveView(v) }
-  const label = (v: Shown) => (v === 'Installed' ? (p.installed ? `Installed ${p.installed.length}` : v) : v === 'Available' ? `Available ${offer.length}` : v)
+  const label = (v: Shown) => (v === 'Installed' ? (apps ? `Installed ${apps.length}` : v) : v === 'Available' ? `Available ${offer.length}` : v)
   // undefined: still checking (no note yet); a read that stopped explains itself
   const can = p.canInstall === true
   const note = p.canInstall === false && !p.error ? `You don’t have Deploy permission on ${p.chain.name}.` : ''
@@ -81,14 +84,13 @@ export function AppsPage(p: {
       </div>
       {shown !== 'Available' && <>
         {p.error && <p role="alert" style={{ margin: 0, padding: 14, borderRadius: R.md, background: C.errorBg, border: `1px solid ${C.errorBorder}`, fontSize: 14, color: C.error }}><Stopped t={p.error} /></p>}
-        {p.installed && (p.installed.length
+        {apps && (apps.length
           ? <div style={grid}>
-              {p.installed.map((c) => {
-                const k = kindOf(c, p.market)
-                const sub = [p.summaries?.[c.name], k?.name ?? 'Custom'].filter(Boolean).join(' · ')
+              {apps.map((e) => {
+                const [name, sub] = 'single' in e ? [e.app, [p.summaries?.[e.app], e.kind.name].filter(Boolean).join(' · ')] : [e.title, e.count]
                 return (
-                  <button key={c.name} type="button" className="card" onClick={() => p.onOpen(c.name)} style={{ ...card, background: '#FFFFFF', border: `1px solid ${C.field}`, cursor: 'pointer' }}>
-                    {icon(k?.type ?? 'Custom')}<b style={{ fontSize: 14 }}>{c.name}</b><small style={small}>{sub}</small>
+                  <button key={e.app} type="button" className="card" onClick={() => p.onOpen(e.app)} style={{ ...card, background: '#FFFFFF', border: `1px solid ${C.field}`, cursor: 'pointer' }}>
+                    {icon(e.kind?.type ?? 'Custom')}<b style={{ fontSize: 14 }}>{name}</b><small style={small}>{sub}</small>
                   </button>
                 )
               })}

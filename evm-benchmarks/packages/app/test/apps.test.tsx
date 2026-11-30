@@ -4,6 +4,8 @@ import type { Abi } from 'viem'
 import { MintableToken } from '@evmb/contracts'
 import { defaultMapping, mappingText, type ChainRecord, type ContractView, type Workspace } from '@evmb/workspace'
 import { AppsPage, savedView } from '../src/apps/AppsPage'
+import { CollectionView } from '../src/apps/CollectionView'
+import { groupApps, type Collection } from '../src/apps/group'
 import { InstallDialog, nameRefusal } from '../src/apps/InstallDialog'
 import { available, kinds } from '../src/apps/kinds'
 import { MarketDialog } from '../src/studio/DeployPage'
@@ -33,8 +35,17 @@ describe('the Contracts screen', () => {
     const h = page()
     expect(h).toContain('>keys<')
     expect(h).toContain('3 keys · Key entries')
-    expect(h).toContain('2 members · Key group')
-    expect(h).toMatch(/>bench<\/b><small[^>]*>Custom</)
+    expect(h).toMatch(/>Key groups<\/b><small[^>]*>1 group</)
+    expect(h).toMatch(/>Other contracts<\/b><small[^>]*>1 contract</)
+  })
+
+  test('one card per app: a collection shows its plural and count; a multi kind is still under Available', () => {
+    const h = page({ installed: [...installed, builtin('ops', 'key-group', 4)] })
+    expect(h).toMatch(/>Key groups<\/b><small[^>]*>2 groups</)
+    expect(h).not.toContain('>admins<')
+    expect(h).toMatch(/>Other contracts<\/b><small[^>]*>1 contract</)
+    expect(h.split('class="card"').length - 1).toBe(3)
+    expect(h).toMatch(/>Key group<\/b><small[^>]*>Built-in</)
   })
 
   test('the Available divider precedes the wireframes with + Install; Create your own is the last card', () => {
@@ -151,6 +162,36 @@ describe('the Install dialog', () => {
     expect(h).toContain('Name on this chain')
     expect(h).toContain('value="token"')
     expect(h).toContain('>Symbol')
+  })
+})
+
+describe('a collection', () => {
+  const groups = [builtin('admins', 'key-group', 2), builtin('ops', 'key-group', 4)]
+  const entry = groupApps(groups)[0] as Collection
+  const coll = (o: Partial<Parameters<typeof CollectionView>[0]> = {}) => html(
+    <CollectionView entry={entry} summaries={{ admins: '2 members' }} canInstall onBack={noop} onOpen={noop} onNew={noop} {...o} />)
+
+  test('Contracts / Key groups; a table of its instances: Name, Address, summary; New key group; no gear', () => {
+    const h = coll()
+    expect(h).toMatch(/>Contracts<\/button>\s*\/\s*<span>Key groups</)
+    expect(h).toMatch(/<th[^>]*>Name<\/th><th[^>]*>Address<\/th><th[^>]*>Summary</)
+    expect(h).toContain('>admins<')
+    expect(h).toContain('>ops<')
+    expect(h).toContain('2 members')
+    expect(h).toContain(groups[1]!.address)
+    expect(h).toContain('>New key group<')
+    expect(h).not.toContain('aria-haspopup="menu"')
+  })
+
+  test('no Deploy permission or no kind (Other contracts): no New', () => {
+    expect(coll({ canInstall: false })).not.toContain('New key group')
+    const other = coll({ entry: groupApps([view('bench', '', 3)])[0] as Collection })
+    expect(other).toContain('Other contracts')
+    expect(other).not.toContain('>New ')
+  })
+
+  test('HTTP API keeps its acronym: New HTTP API', () => {
+    expect(coll({ entry: groupApps([builtin('a', 'http-api', 5)])[0] as Collection })).toContain('>New HTTP API<')
   })
 })
 

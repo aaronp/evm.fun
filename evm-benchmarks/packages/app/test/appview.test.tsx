@@ -32,6 +32,11 @@ describe('the app view', () => {
     expect(h).toMatch(/<button[^>]*aria-haspopup="menu"/)
   })
 
+  test('an instance of a collection: Contracts / Key groups / admins, the collection a link', () => {
+    const h = app({ c: admins, collection: { title: 'Key groups', onOpen: noop } })
+    expect(h).toMatch(/>Contracts<\/button>\s*\/\s*<button[^>]*>Key groups<\/button>\s*\/\s*<span>admins</)
+  })
+
   test('a kind with a View renders it as the body; one without opens on Read & write', () => {
     const own: Kind = { id: 'x', name: 'X', type: 'Custom', desc: '', source: 'builtin', View: () => <p>own view</p> }
     expect(app({ kind: own })).toContain('own view')

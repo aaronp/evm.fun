@@ -42,12 +42,12 @@ export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof f
 }
 
 /**
- * App `c` on `chain`: `Contracts / <name>`, its icon and label, the gear; below, its own view (`body`, else its kind's
+ * App `c` on `chain`: `Contracts / <name>` (an instance: `Contracts / <collection> / <name>`, the collection a link), its icon and label, the gear; below, its own view (`body`, else its kind's
  * View, else Read & write) or the panel chosen from the gear. `installed`: the chain's contracts (names, APIs, the policy);
- * `onChanged` re-reads them; `onInstalled` after Add API; `onUninstalled` after Uninstall (back to the grid); `onStudio` opens a fork in the editor.
+ * `onChanged` re-reads them; `onInstalled` after Add API; `onUninstalled` after Uninstall (back to its collection, or the grid); `onStudio` opens a fork in the editor.
  */
 export function AppView(p: {
-  ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; installed: ContractView[]; market: Market; canAdd?: boolean; body?: ReactNode
+  ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; collection?: { title: string; onOpen(): void }; installed: ContractView[]; market: Market; canAdd?: boolean; body?: ReactNode
   onBack(): void; onOpen(alias: string): void; onChanged(): void; rereadAccess?(): Promise<void>; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void
 }) {
   const { ws, chain, c } = p
@@ -105,7 +105,7 @@ export function AppView(p: {
   return (
     <div style={{ maxWidth: 880, margin: '0 auto', padding: '20px 24px 64px', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <nav aria-label="Breadcrumb" style={{ fontSize: 13, color: C.muted }}>
-        <button type="button" onClick={p.onBack} style={link}>Contracts</button> / {panel && own
+        <button type="button" onClick={p.onBack} style={link}>Contracts</button> / {p.collection && <><button type="button" onClick={p.collection.onOpen} style={link}>{p.collection.title}</button> / </>}{panel && own
           ? <><button type="button" onClick={() => setPanel(undefined)} style={link}>{c.name}</button> / {panel}</>
           : <span>{c.name}</span>}
       </nav>
