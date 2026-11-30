@@ -175,3 +175,24 @@ Read & write.
 
 The icon set's exact members, card summary wording, the Install dialog's layout, file layout under `apps/`, and how
 ContractDetail's sections are split into panels.
+
+## Addendum: one app per kind; deep links (plan 41b — Aaron, 2026-11-30, approved)
+
+Aaron: "instead of 'admins', it's really 'Key Groups', with 'admins' as an instance"; selecting a row opens that
+instance; navigation should use URL query parameters so views can be deep-linked. Applies to **every multi-instance
+kind** (Aaron's choice over Key groups only).
+
+- **One card per kind.** A single kind (Key entries, Policy, Profile, Sessions) opens its contract, as before. A
+  multi-instance kind (Key group, Token, HTTP API, each marketplace kind) is one card named for the kind — `Key groups`,
+  `Tokens`, `APIs` (the market entry's name, pluralised as `<name>s` unless it already ends in s) — with a count
+  (`3 groups`, `2 tokens`, `1 API`). Installed entries whose recipe matches no kind are one `Other contracts` app.
+- **Available** per kind: a multi-instance kind stays available after one is installed (`+ Install` adds another).
+- **A collection app** opens on a table of its instances: Name, Address, the kind's summary, and a `New <kind name>`
+  action (the Install dialog). Selecting a row opens the instance's view, breadcrumb `Contracts / Key groups / admins`.
+  The gear menu belongs to instance views only.
+- **Deep links.** Navigation state lives in the URL query: `s` (section: `contracts`, `chains`, `wallets`,
+  `contacts`), `on` (chain id), `app` (kind id for a collection, e.g. `key-group`; the alias for a single; `other` for
+  Other contracts), `item` (instance alias), `panel` (gear panel: `permissions`, `read`, `events`, `abi`, `explorer`,
+  `apis`). Clicks push history entries; Back/Forward restore. A link to a chain, app or item that doesn't exist falls
+  back to the nearest level that does. `chain`, `code`, `approve` and `auto` keep their existing meanings (hence `on`).
+- Plan 42's labels, icons and positions are per instance (e.g. rename `admins`); a collection card's look is its kind's.
