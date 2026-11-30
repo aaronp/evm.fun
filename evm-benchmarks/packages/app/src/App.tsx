@@ -85,7 +85,7 @@ export function Shell(p: {
 }
 
 /** The Contracts pane a URL's navigation opens: an app (and item, panel) on chain `on`. */
-const paneOf = (n: NavState) => (n.s === 'contracts' && n.on && n.app ? { id: n.on, kind: 'detail' as const, app: n.app, item: n.item, panel: n.panel } : undefined)
+const paneOf = (n: NavState) => (n.s === 'contracts' && n.on && n.app ? { id: n.on, kind: 'detail' as const, app: n.app, item: n.item, panel: n.panel, sel: n.sel } : undefined)
 
 export function App() {
   const s = useApp()
@@ -260,7 +260,7 @@ export function App() {
   // the Contracts pane (the apps grid when unset), for the chain it was opened on: Create your own, a draft in the
   // editor, or an app (a single's alias, a collection's kind id or `other`) and, in a collection, an instance's alias
   // (an instance's or single's gear panel: `panel`)
-  const [pane, setPane] = useState<{ id: string; kind: 'create' } | { id: string; kind: 'editor'; draft: Draft } | { id: string; kind: 'detail'; app: string; item?: string; panel?: Panel }
+  const [pane, setPane] = useState<{ id: string; kind: 'create' } | { id: string; kind: 'editor'; draft: Draft } | { id: string; kind: 'detail'; app: string; item?: string; panel?: Panel; sel?: string }
     | undefined>(() => paneOf(start))
   const shown = pane && pane.id === chain?.id ? pane : undefined
   // the open app and, in a collection, the open instance (a missing app or item: the level above)
@@ -350,7 +350,7 @@ export function App() {
   const createGroup = async (name: string) => created({ kind: 'group', id: (await ws!.saveGroup({ name, members: [] })).id })
   // the URL: clicks push an entry; the first write (load) and a dropped missing level replace it
   const pane_ = pane?.kind === 'detail' && pane.id === selected ? pane : undefined
-  const nav: NavState = { s: section, on: selected, ...(section === 'contracts' ? { app: pane_?.app, item: pane_?.item, panel: pane_?.panel }
+  const nav: NavState = { s: section, on: selected, ...(section === 'contracts' ? { app: pane_?.app, item: pane_?.item, panel: pane_?.panel, sel: pane_?.sel }
     : section === 'wallets' ? { app: walletSel } : section === 'contacts' && contactSel ? { app: refApp(contactSel) } : {}) }
   const navKey = formatNav(nav, '')
   const how = useRef<'push' | 'replace'>('replace')
@@ -531,7 +531,9 @@ export function App() {
               onCreate={() => setPane({ id: chain!.id, kind: 'create' })} onMarket={() => setMarketOpen(true)} />
           : <AppView key={`${chain!.id}/${openContract.name}`} ws={ws!} chain={chain!} c={openContract} kind={kindOf(openContract, market)} installed={listed?.list ?? []}
               collection={openApp && 'collection' in openApp ? { title: openApp.title, onOpen: () => setPane({ id: chain!.id, kind: 'detail', app: openApp.app }) } : undefined}
-              market={market} canAdd={canInstall} panel={detail?.panel} onPanel={(panel) => setPane({ ...detail!, panel })}
+              market={market} canAdd={canInstall} panel={detail?.panel} onPanel={(panel) => setPane({ ...detail!, panel, sel: undefined })}
+              // the view's drawer: opening pushes, a selection that's gone is dropped with replace (the view knows when its rows are read)
+              sel={detail?.sel} onSel={(sel, replace) => { if (replace) how.current = 'replace'; setPane((q) => (q?.kind === 'detail' ? { ...q, sel } : q)) }}
               // root's Onboarding (found by recipe) and an HTTP API open on their pages, which need this app's state
               body={chain!.id === 'root' && kindOf(openContract, market)?.id === 'onboarding'
                 ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />

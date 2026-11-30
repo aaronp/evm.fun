@@ -10,6 +10,13 @@ describe('navigation in the URL', () => {
       expect(parseNav(formatNav({ panel }, '')).panel).toBe(panel)
   })
 
+  test('sel: the selected row, lowercase, after panel', () => {
+    const n: Nav = { s: 'contracts', on: 'root', app: 'keys', sel: '0x00000000000000000000000000000000000000aa' }
+    expect(formatNav({ ...n, panel: 'ABI' }, '?auto=1')).toBe('?s=contracts&on=root&app=keys&panel=abi&sel=0x00000000000000000000000000000000000000aa&auto=1')
+    expect(parseNav(formatNav(n, ''))).toEqual(n)
+    expect(parseNav('?sel=0xAB').sel).toBe('0xab')
+  })
+
   test('keeps chain, code, approve and auto, after its own params', () => {
     expect(formatNav({ s: 'chains', on: 'c1' }, '?code=x&chain=y&auto=1')).toBe('?s=chains&on=c1&code=x&chain=y&auto=1')
     expect(formatNav({ s: 'wallets' }, '?app=old&item=gone&panel=abi&approve')).toBe('?s=wallets&approve=')

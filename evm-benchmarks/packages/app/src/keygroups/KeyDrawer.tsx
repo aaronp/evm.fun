@@ -1,0 +1,45 @@
+import type { ReactNode } from 'react'
+import type { KeyEntryView, KeyView } from '@evmb/workspace'
+import { Drawer } from '../shell/Drawer'
+import { C, FONT, S } from '../theme'
+
+const copy = (t: string) => void navigator.clipboard?.writeText(t).catch(() => {})
+const added = (at: number) => (at ? new Date(at * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—')
+const link = { border: 0, padding: 0, background: 'transparent', font: 'inherit', color: C.accent, cursor: 'pointer' } as const
+
+function Field(p: { label: string; children: ReactNode }) {
+  return <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+    <span style={{ fontSize: 12, fontWeight: 600, color: C.muted }}>{p.label}</span>
+    <div style={{ fontSize: 14, color: C.text, display: 'flex', alignItems: 'flex-start', gap: 8 }}>{p.children}</div>
+  </div>
+}
+
+/** A hex value in full, with a Copy button named `label`. */
+const Hex = (p: { value: string; label: string }) => <>
+  <code style={{ fontFamily: FONT.mono, fontSize: 12, overflowWrap: 'anywhere', flex: 1 }}>{p.value}</code>
+  <button type="button" aria-label={p.label} onClick={() => copy(p.value)} className="hov" style={{ ...S.secondary(true), minHeight: 32, padding: '0 10px', fontSize: 12, flex: 'none' }}>Copy</button>
+</>
+
+/**
+ * A key's detail drawer (`entry`: a key group member, or a Key entry, whose public key shows when known): name, full address,
+ * public key, wallet (`wallet`: its label), algorithm, added, the key groups it's in (`groups`, each opening that group's app
+ * by alias), then `actions`. Named `entry`, not `key`: React keeps `key` for itself.
+ */
+export function KeyDrawer(p: { entry: KeyView | KeyEntryView; wallet: string; groups: { name: string; alias: string }[]; actions: ReactNode; onOpenGroup(alias: string): void; onClose(): void }) {
+  const k = p.entry
+  const pub = 'publicKey' in k ? k.publicKey : ''
+  return (
+    <Drawer title={k.name || 'Key'} onClose={p.onClose}>
+      <Field label="Name">{k.name || '—'}</Field>
+      <Field label="Address"><Hex value={k.key} label="Copy address" /></Field>
+      {pub && <Field label="Public key"><Hex value={pub} label="Copy public key" /></Field>}
+      <Field label="Wallet">{p.wallet}</Field>
+      <Field label="Algorithm">{k.algorithm || '—'}</Field>
+      <Field label="Added">{added(k.addedAt)}</Field>
+      <Field label="In key groups">{p.groups.length
+        ? <span style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{p.groups.map((g) => <button key={g.alias} type="button" onClick={() => p.onOpenGroup(g.alias)} style={link}>{g.name}</button>)}</span>
+        : '—'}</Field>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{p.actions}</div>
+    </Drawer>
+  )
+}

@@ -66,16 +66,43 @@ describe('rereadIdent', () => {
 })
 
 describe('Key group app', () => {
-  test('the kind has a View; a group shows its members, unregistered muted, Add key, no Remove group', async () => {
+  const html = (el: Parameters<typeof import('react-dom/server').renderToString>[0]) => require('react-dom/server').renderToString(el).replaceAll('<!-- -->', '') as string
+  const K1 = key(1, 'this-browser'), K2 = { ...key(2, ''), registered: false }
+  const g = group('ops', [K1, K2])
+  const PUB = '0x04' + 'ab'.repeat(64)
+  const entries = [{ key: K1.key, publicKey: PUB as `0x${string}`, algorithm: 'secp256k1', name: 'k1', walletId: 'this-browser', addedAt: 0, groups: ['me', 'ops'] }]
+  const members = async (o: Record<string, unknown> = {}) => {
+    const { KeyGroupMembers } = await import('../src/keygroups/KeyGroupView')
+    return html(createElement(KeyGroupMembers, { chain: 'root', group: g, entries, wallets: LABELS, signers: LABELS, walletLabel: (k: KeyView) => k.walletId || '—',
+      onKeys: async () => [], onAdd: async () => {}, onRemove: async () => {}, onEdit: async () => {}, onSel: () => {}, onOpenGroup: () => {}, ...o }))
+  }
+  test('the kind has a View; members as a table (Name, Key, Wallet, Added), unregistered muted, ＋ Add key, no Remove group', async () => {
     const { kinds } = await import('../src/apps/kinds')
     expect(kinds().find((k) => k.id === 'key-group')?.View).toBeDefined()
-    const { renderToString } = await import('react-dom/server')
-    const { ChainKeysCard } = await import('../src/identity/IdentityCard')
-    const g = group('ops', [key(1, 'this-browser'), { ...key(2, ''), registered: false }])
-    const h = renderToString(createElement(ChainKeysCard, { chain: 'root', group: g, wallets: LABELS, onKeys: async () => [], onAdd: async () => {}, onRemove: async () => {} })).replaceAll('<!-- -->', '')
-    expect(h).toContain('Key group ops'); expect(h).toContain('k1'); expect(h).toContain('k2'); expect(h).toContain('Add key'); expect(h).not.toContain('Remove group')
-    // the unregistered key's name is muted (the registered one's is bold)
+    const h = await members()
+    for (const t of ['Name', 'Key', 'Wallet', 'Added']) expect(h).toContain(`>${t}</th>`)
+    expect(h).toMatch(/<button[^>]*aria-label="Add key"/)
+    expect(h).not.toContain('Remove group')
+    expect(h).not.toContain('role="dialog"')
     expect(h).toMatch(/color:#475467[^>]*>k2</); expect(h).toMatch(/font-weight:600[^>]*>k1</)
+  })
+  test('＋: disabled Sign in to add while signed out; absent with no signer', async () => {
+    expect(await members({ signers: [], signedOut: true })).toContain('title="Sign in to add"')
+    expect(await members({ signers: [] })).not.toContain('aria-label="Add key"')
+  })
+  test('sel opens the drawer: full address and copy, public key, groups as links, Remove from group; Edit name only when allowed', async () => {
+    const h = await members({ sel: K1.key.toLowerCase(), canEditName: true })
+    expect(h).toContain('role="dialog"'); expect(h).toContain(K1.key); expect(h).toContain(PUB)
+    expect(h).toMatch(/aria-label="Copy address"/); expect(h).toMatch(/aria-label="Copy public key"/)
+    expect(h).toMatch(/<button[^>]*>me<\/button>/); expect(h).toMatch(/<button[^>]*>ops<\/button>/)
+    expect(h).toContain('>Remove from group<'); expect(h).toContain('>Edit name<')
+    expect(await members({ sel: K1.key.toLowerCase() })).not.toContain('>Edit name<')
+    // an unregistered key: no public key, no Edit name
+    const u = await members({ sel: K2.key.toLowerCase(), canEditName: true })
+    expect(u).not.toContain('Copy public key'); expect(u).not.toContain('>Edit name<')
+  })
+  test('KeyGroupBody states', async () => {
+    const { renderToString } = await import('react-dom/server')
     const { KeyGroupBody } = await import('../src/keygroups/KeyGroupView')
     const body = (error?: string, grp?: typeof g) => renderToString(createElement(KeyGroupBody, { group: grp, error }, 'MEMBERS')).replaceAll('<!-- -->', '')
     expect(body()).toContain('Reading'); expect(body()).not.toContain('MEMBERS')

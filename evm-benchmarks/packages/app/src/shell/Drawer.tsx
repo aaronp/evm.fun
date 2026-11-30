@@ -1,16 +1,21 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { C, R, SHADOW } from '../theme'
 
-/** A right-side detail panel: title, ✕, Escape closes, focus moves in on open. */
+/** A right-side detail panel: title, ✕, Escape closes (unless something inside already handled it), focus moves in on open and back where it was on close. */
 export function Drawer(p: { title: string; onClose(): void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   const close = useRef(p.onClose)
   close.current = p.onClose
   useEffect(() => {
+    const from = document.activeElement as HTMLElement | null
     ref.current?.focus()
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) close.current() }
     document.addEventListener('keydown', key)
-    return () => document.removeEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('keydown', key)
+      // the row that opened it (gone after a remove: focus stays where the browser puts it)
+      if (from?.isConnected) from.focus()
+    }
   }, [])
   return (
     <div ref={ref} role="dialog" aria-label={p.title} tabIndex={-1}

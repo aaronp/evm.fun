@@ -48,16 +48,16 @@ export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof f
  * App `c` on `chain`: `Contracts / <name>` (an instance: `Contracts / <collection> / <name>`, the collection a link), its icon and label, the gear; below, its own view (`body`, else its kind's
  * View, else Read & write) or the panel chosen from the gear. `installed`: the chain's contracts (names, APIs, the policy);
  * `onChanged` re-reads them; `onInstalled` after Add API; `onUninstalled` after Uninstall (back to its collection, or the grid); `onStudio` opens a fork in the editor.
- * `panel`: the gear's panel shown (none: its own view, else Read & write), chosen with `onPanel` (App keeps it in the URL).
+ * `panel`: the gear's panel shown (none: its own view, else Read & write), chosen with `onPanel` (App keeps it in the URL); `sel`/`onSel`: its view's selected row (also in the URL).
  */
 export function AppView(p: {
-  ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; collection?: { title: string; onOpen(): void }; installed: ContractView[]; market: Market; canAdd?: boolean; body?: ReactNode; panel?: Panel
-  onBack(): void; onOpen(alias: string): void; onChanged(): void; rereadAccess?(): Promise<void>; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void; onPanel?(p?: Panel): void
+  ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; collection?: { title: string; onOpen(): void }; installed: ContractView[]; market: Market; canAdd?: boolean; body?: ReactNode; panel?: Panel; sel?: string
+  onBack(): void; onOpen(alias: string): void; onChanged(): void; rereadAccess?(): Promise<void>; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void; onPanel?(p?: Panel): void; onSel?(sel?: string, replace?: boolean): void
 }) {
   const { ws, chain, c } = p
   const signins = useContext(Ctx)?.signins
   const View = p.kind?.View
-  const own = p.body ?? (View && <View ws={ws} chain={chain} c={c} open={p.onOpen} refresh={p.onChanged} rereadAccess={p.rereadAccess} />)
+  const own = p.body ?? (View && <View ws={ws} chain={chain} c={c} open={p.onOpen} refresh={p.onChanged} rereadAccess={p.rereadAccess} sel={p.sel} onSel={p.onSel} />)
   const panel = p.panel ?? (own ? undefined : 'Read & write')
   const setPanel = (x?: Panel) => p.onPanel?.(urlPanel(x, !!own))
   const [menu, setMenu] = useState(false)

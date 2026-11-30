@@ -10,7 +10,7 @@ const newLabel = (name: string) => `New ${/^.[A-Z]/.test(name) ? name : name[0]!
 
 /**
  * `Contracts / <title>`, then its instances: Name, Address and the kind's summary (`summaries`, by alias); a row opens
- * that instance. a round ＋ `New <kind name>` (Deploy permission and a known kind only; disabled `Sign in to add` while signed out) opens the Install dialog. No gear here.
+ * that instance. A round ＋ `New <kind name>` (Deploy permission and a known kind only; disabled `Sign in to add` while signed out) opens the Install dialog. No gear here.
  */
 export function CollectionView(p: { entry: Collection; summaries?: Record<string, string>; canInstall?: boolean; signedOut?: boolean; onBack(): void; onOpen(alias: string): void; onNew(): void }) {
   const { entry: e } = p

@@ -23,7 +23,9 @@ export type KindCtx = { chain: ChainRecord; installed: ContractView[]; me?: Addr
 /** The Install form's answers: the alias name and each param's value by name; `target`: the contract a `pick` chose, and `abi` resolves its ABI. */
 export type InstallInput = { name: string; values: Record<string, string>; target?: ContractView; abi?(): Promise<Resolved> }
 /** An app's own view: `open` another app by alias; `refresh` re-reads the chain's installed list (after the view installs something). */
-export type AppViewProps = { ws: Workspace; chain: ChainRecord; c: ContractView; open(alias: string): void; refresh(): void; /** re-read the chain's access (after this device's own key left `me`) */ rereadAccess?(): Promise<void> }
+export type AppViewProps = { ws: Workspace; chain: ChainRecord; c: ContractView; open(alias: string): void; refresh(): void; /** re-read the chain's access (after this device's own key left `me`) */ rereadAccess?(): Promise<void>
+  /** the selected row's address (lowercase; the URL's `sel`), opened and closed with `onSel` (`replace`: drop it without a history entry) */
+  sel?: string; onSel?(sel?: string, replace?: boolean): void }
 
 /** `routes`, or when blank the default mapping of the target's ABI (`abi` resolves it). */
 export async function routesOr(routes: string, abi: () => Promise<Resolved>): Promise<string> {
