@@ -1387,6 +1387,23 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: Copy and paste wallet removed
+- id: t-199
+- parent: t-151
+- tags: wallets, web, size-S
+- history:
+  - Doing @ 2026-11-30T18:00:00Z by Claude
+
+```md
+Check in a real browser that the Copy and paste wallet is gone and pasting an address still adds a key. Plan 38d; ADR-0037; [design](docs/superpowers/specs/2026-11-30-remove-copy-paste-wallet-design.md).
+```
+
+```dod
+- [ ] Wallets lists This browser and Simple wallet only
+- [ ] Add key with a pasted address adds it; its wallet shows —
+- [ ] A key recorded under the old `manual` wallet still lists and signs through the default wallet
+```
+
 ### Browser check: Sign in
 - id: t-197
 - parent: t-151
