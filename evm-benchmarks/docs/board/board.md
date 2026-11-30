@@ -1355,6 +1355,23 @@ Contacts' "You" comes from the selected chain's Profile, which points at an Iden
 
 ## Doing
 
+### Browser check: Generate split button
+- id: t-196
+- parent: t-151
+- tags: keys, wallets, size-S
+- history:
+  - Doing @ 2026-11-30T09:15:25Z by Claude
+
+```md
+Check in a real browser that Wallets → This browser's Generate split button works: the algorithm shows as a label, the main part generates with the shown protection, the menu picks Passkey, Passphrase or Nothing (remembered), and a cancelled passphrase or passkey sheet shows Cancelled. Plan 38b.
+```
+
+```dod
+- [ ] Generate with each protection adds a key; the key list shows its icon and label
+- [ ] Cancelling the passphrase prompt or passkey sheet shows Cancelled. and the button works again
+- [ ] The menu closes on choose, Escape and an outside click
+```
+
 ### Onboarding codes: deploys gated by root
 - id: t-156
 - parent: t-151
