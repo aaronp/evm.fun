@@ -1404,6 +1404,7 @@ Check in a real browser that opening the app never asks for a key, and that read
 - [ ] An idle lock while the app is open brings Sign in back to the app bar; nothing prompts until a click
 - [ ] A "You" protected with nothing is never signed out and shows no Sign in button
 - [ ] Live updates after an idle lock stop quietly with Sign in shown, with no prompt or error loop
+- [ ] The approval popup (`?approve`) with a passkey or passphrase "You" shows Sign in, then approves after signing in
 ```
 
 ### Onboarding codes: deploys gated by root
