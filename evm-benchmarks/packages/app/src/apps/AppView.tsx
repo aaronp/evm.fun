@@ -48,12 +48,12 @@ export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof f
  */
 export function AppView(p: {
   ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; installed: ContractView[]; market: Market; canAdd?: boolean; body?: ReactNode
-  onBack(): void; onOpen(alias: string): void; onChanged(): void; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void
+  onBack(): void; onOpen(alias: string): void; onChanged(): void; rereadAccess?(): Promise<void>; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void
 }) {
   const { ws, chain, c } = p
   const signins = useContext(Ctx)?.signins
   const View = p.kind?.View
-  const own = p.body ?? (View && <View ws={ws} chain={chain} c={c} open={p.onOpen} refresh={p.onChanged} />)
+  const own = p.body ?? (View && <View ws={ws} chain={chain} c={c} open={p.onOpen} refresh={p.onChanged} rereadAccess={p.rereadAccess} />)
   const [panel, setPanel] = useState<Panel | undefined>(own ? undefined : 'Read & write')
   const [menu, setMenu] = useState(false)
   const [error, setError] = useState('')

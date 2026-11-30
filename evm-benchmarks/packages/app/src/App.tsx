@@ -468,7 +468,7 @@ export function App() {
                 ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />
                 : isApi(openContract) ? <ApiPage ws={ws!} chain={chain!} contract={openContract} origin={s.workerUrl} me={s.me} contacts={people?.contacts} groups={people?.groups} held={s.held} />
                 : undefined}
-              onBack={() => setPane(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} onInstalled={(name) => installedKind(chain!, name)}
+              onBack={() => setPane(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} rereadAccess={() => rereadAccess(ws!, chain!.id)} onInstalled={(name) => installedKind(chain!, name)}
               onUninstalled={(name) => uninstalled(chain!, name)} onChanged={() => setReread((r) => ({ ...r, contracts: r.contracts + 1 }))}
               onStudio={(d) => newDraft(chain!.id)(d).catch((e) => s.setNotice({ text: text(e), kind: 'warn' }))} />)}
       </Shell>

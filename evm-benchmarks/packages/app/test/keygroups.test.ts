@@ -1,6 +1,6 @@
 import { createElement } from 'react'
 import { describe, expect, test } from 'bun:test'
-import type { KeyGroupView, KeyView } from '@evmb/workspace'
+import { PREDATES, type KeyGroupView, type KeyView } from '@evmb/workspace'
 import { keyGroupError, walletMix, walletRows } from '../src/keygroups/view'
 import { losesAccess, rereadIdent } from '../src/identity/view'
 
@@ -74,5 +74,13 @@ describe('Key group app', () => {
     const g = group('ops', [key(1, 'this-browser'), { ...key(2, ''), registered: false }])
     const h = renderToString(createElement(ChainKeysCard, { chain: 'root', group: g, wallets: LABELS, onKeys: async () => [], onAdd: async () => {}, onRemove: async () => {} })).replaceAll('<!-- -->', '')
     expect(h).toContain('Key group ops'); expect(h).toContain('k1'); expect(h).toContain('k2'); expect(h).toContain('Add key'); expect(h).not.toContain('Remove group')
+    // the unregistered key's name is muted (the registered one's is bold)
+    expect(h).toMatch(/color:#475467[^>]*>k2</); expect(h).toMatch(/font-weight:600[^>]*>k1</)
+    const { KeyGroupBody } = await import('../src/keygroups/KeyGroupView')
+    const body = (error?: string, grp?: typeof g) => renderToString(createElement(KeyGroupBody, { group: grp, error }, 'MEMBERS')).replaceAll('<!-- -->', '')
+    expect(body()).toContain('Reading'); expect(body()).not.toContain('MEMBERS')
+    expect(body('boom')).toContain('boom'); expect(body('boom')).not.toContain('MEMBERS')
+    expect(body('boom', g)).toMatch(/boom.*MEMBERS/)
+    expect(body(PREDATES)).toContain(PREDATES)
   })
 })
