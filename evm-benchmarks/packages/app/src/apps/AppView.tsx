@@ -26,6 +26,9 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
  * For `c` on chain `id`, the key group its WRITE rule in the chain's `policy` resolves to (zero: no rule yet); null when not
  * guarded: no policy installed, `c` has no `policy()`, or another one. Other read errors throw.
  */
+// the default panel (an own view's body, else Read & write) is the URL without `panel`
+export const urlPanel = (x: Panel | undefined, own: boolean): Panel | undefined => (x === (own ? undefined : 'Read & write') ? undefined : x)
+
 export async function writeRule(ws: Workspace, id: string, c: ContractView, policy?: ContractView): Promise<Address | null> {
   if (!policy) return null
   const at = await ws.read(id, c.address, KeyEntries.abi as Abi, 'policy', []).catch((e) => { if (absent(e)) return undefined; throw e })
@@ -56,7 +59,7 @@ export function AppView(p: {
   const View = p.kind?.View
   const own = p.body ?? (View && <View ws={ws} chain={chain} c={c} open={p.onOpen} refresh={p.onChanged} rereadAccess={p.rereadAccess} />)
   const panel = p.panel ?? (own ? undefined : 'Read & write')
-  const setPanel = (x?: Panel) => p.onPanel?.(x)
+  const setPanel = (x?: Panel) => p.onPanel?.(urlPanel(x, !!own))
   const [menu, setMenu] = useState(false)
   const [error, setError] = useState('')
   // the ABI, my routes (a draft's or market entry's) and the source to fork, read once

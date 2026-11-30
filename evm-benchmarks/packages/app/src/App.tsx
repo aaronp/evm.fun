@@ -275,11 +275,13 @@ export function App() {
   const [toOnboarding, setToOnboarding] = useState(false)
   const onSection = (x: Section) => { setSection(x); setPane(undefined); setToOnboarding(false) }
   useEffect(() => {
-    if (!toOnboarding || chain?.id !== 'root' || !listed?.list) return
+    if (!toOnboarding || chain?.id !== 'root') return
+    if (listed?.error) return setToOnboarding(false)
+    if (!listed?.list) return
     setToOnboarding(false)
     const c = listed.list.find((x) => kindOf(x, market)?.id === 'onboarding')
     if (c) setPane({ id: 'root', kind: 'detail', ...place(listed.list, c.name, market) })
-  }, [toOnboarding, chain?.id, listed?.list])
+  }, [toOnboarding, chain?.id, listed?.list, listed?.error])
   // this browser's drafts, read each time Create your own opens
   const [drafts, setDrafts] = useState<Draft[]>([])
   useEffect(() => { if (ws && shown?.kind === 'create') ws.drafts().then(setDrafts, () => setDrafts([])) }, [ws, shown?.kind])
@@ -360,6 +362,7 @@ export function App() {
   // Back/Forward: the entry's navigation (already in the URL, so nothing is written)
   useEffect(() => {
     const restore = () => {
+      how.current = 'replace'
       const n = parseNav(location.search)
       setSection(n.s ?? 'chains'); setSelected(n.on); setPane(paneOf(n)); setToOnboarding(false)
       if (n.s === 'wallets') setWalletSel(n.app || THIS_BROWSER)
@@ -376,6 +379,7 @@ export function App() {
         ? (!openApp ? () => setPane(undefined)
           : !openContract && (detail.item || detail.panel) ? () => setPane({ id: detail.id, kind: 'detail', app: detail.app }) : undefined)
       : section === 'contacts' && contactSel && people && !found ? () => setContactSel(undefined)
+      : section === 'wallets' && !s.wallets.list().some((x) => x.id === walletSel) ? () => setWalletSel(THIS_BROWSER)
       : undefined
     if (!drop) return
     how.current = 'replace'
@@ -454,7 +458,7 @@ export function App() {
         query={contactQuery} onQuery={setContactQuery}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)} signedIn={s.signedIn} onSignIn={() => void s.signIn()}
         ribbon={walking && <Ribbon walkthroughs={[rootMovesToAWallet, keyGroupsAcrossWallets]} ws={ws} wallets={s.wallets} me={s.me} onGo={go} onExit={() => setWalking(false)} />}
-        heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setPane(undefined) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
+        heading={<ChainPicker chains={chains} selected={chain} me={s.me} role={shared?.view?.me} onPick={(id) => { setSelected(id); setPane(undefined); setToOnboarding(false) }} onNew={openNew} onClear={() => setSelected(undefined)} />}
         aside={section === 'contacts'
           ? <ContactsList sections={contactRows(people?.contacts ?? [], people?.groups ?? [], s.held, contactQuery)} selected={sel}
               onPick={setContactSel} onNewContact={() => setAdding('contact')} onNewGroup={() => setAdding('group')} />

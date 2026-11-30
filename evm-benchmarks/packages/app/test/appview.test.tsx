@@ -4,7 +4,7 @@ import { zeroAddress } from 'viem'
 import type { ChainRecord, ContractView, Workspace } from '@evmb/workspace'
 import { ActivityPanel } from '../src/apps/ActivityPanel'
 import { EventsPanel } from '../src/contracts/ContractDetail'
-import { AppView, writeRule } from '../src/apps/AppView'
+import { AppView, urlPanel, writeRule } from '../src/apps/AppView'
 import { GearMenu } from '../src/apps/GearMenu'
 import { PermissionsPanel } from '../src/apps/PermissionsPanel'
 import type { Kind } from '../src/apps/kinds'
@@ -117,5 +117,14 @@ describe('writeRule', () => {
   test('no policy(): not guarded; any other read error throws', async () => {
     expect(await writeRule(stub(() => { throw new Error('execution reverted') }), 'root', kv, policy)).toBeNull()
     await expect(writeRule(stub(() => { throw new Error('network down') }), 'root', kv, policy)).rejects.toThrow('network down')
+  })
+})
+
+describe('urlPanel', () => {
+  test('the default panel is not written to the URL', () => {
+    expect(urlPanel('Read & write', false)).toBeUndefined()
+    expect(urlPanel(undefined, true)).toBeUndefined()
+    expect(urlPanel('Read & write', true)).toBe('Read & write')
+    expect(urlPanel('Events', false)).toBe('Events')
   })
 })

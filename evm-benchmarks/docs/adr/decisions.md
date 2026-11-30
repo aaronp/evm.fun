@@ -2137,12 +2137,11 @@ Pros:
 
 Cons:
 - Create your own and the editor aren't in the URL (a draft isn't a place to link to)
-- A missing wallet id stays in the URL and shows Nothing selected rather than falling back
 
 ## Decision
-app-per-kind-deep-links. Claude's calls: `on` for the chain id (`chain` is the shared-chain link); a market kind's app is `market:<id>` so it can't clash with a built-in id or an alias; `s` is always written; a missing app or item is dropped only once the chain's contracts and the marketplace index are read; the default Read & write panel isn't written.
+app-per-kind-deep-links. Claude's calls: `on` for the chain id (`chain` is the shared-chain link); a market kind's app is `market:<id>` so it can't clash with a built-in id or an alias; `s` is always written; a missing app or item is dropped only once the chain's contracts and the marketplace index are read; the default panel (Read & write, or an own view's body) is not written to the URL, so choosing it adds no history entry; a missing wallet id falls back to This browser.
 
 ## Consequences
 - Plan 42's labels, icons and positions are per instance; a collection card looks like its kind.
 - Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md` (Addendum: one app per kind; deep links), plan `docs/superpowers/plans/2026-11-30-plan41b-app-per-kind-deep-links.md`.
-- approver: Aaron
+- approver: Aaron, for the spec addendum (one app per kind; deep links). The calls listed as Claude's above are Claude's, not approved by Aaron.
