@@ -30,7 +30,7 @@ beforeAll(async () => {
   wallets.register('teamw', team.wallet, 'Team wallet')
   ws = await Workspace.open({ workerUrl: w.url, keys, me: A.address, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
   id = (await ws.deploy((await ws.createChain('kg', '')).id, { code: await w.issue() })).id
-  await ws.setupIdentity(id, 'Laptop')
+  await ws.setupIdentity(id)
 }, 120_000)
 afterAll(() => w.stop())
 
@@ -96,6 +96,8 @@ test('a name or address that is not a key group is refused, nothing sent', async
 
 test('remove a group', async () => {
   await expect(ws.removeKeyGroup(id, 'me')).rejects.toThrow('me can\'t be removed')
+  // the chain rule's group: unlisting it would leave Set up this chain unable to repair the bootstrap
+  await expect(ws.removeKeyGroup(id, 'admins')).rejects.toThrow('admins can\'t be removed')
   await ws.removeKeyGroup(id, 'team')
   expect((await ws.keyGroups(id)).map((g) => g.name)).toEqual(['me', 'admins'])
 })

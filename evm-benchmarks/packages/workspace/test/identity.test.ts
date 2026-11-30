@@ -45,7 +45,7 @@ describe('identity', () => {
     expect(await a.identity(id)).toBeNull()
     keys.lock()
     prompts = 0
-    const v = await a.setupIdentity(id, 'Laptop')
+    const v = await a.setupIdentity(id)
     expect(prompts).toBe(1)
     expect(v.on).toBe(true)
     expect(v.keys).toEqual([{ key: A.a.address, algorithm: 'secp256k1', name: 'This browser', signingUrl: 'this-browser', walletId: 'this-browser', addedAt: expect.any(Number), registered: true }])
@@ -53,7 +53,7 @@ describe('identity', () => {
     expect((await a.contracts(id)).map((c) => c.name)).toEqual([...BUNDLE, 'me', 'profile', 'sessions'])
     expect(cs.map((c) => [c.address, c.recipe.split(';')[0]])).toEqual([[v.keyGroup, 'builtin:key-group'], [v.profile, 'builtin:profile'], [v.sessions, 'builtin:sessions']])
     expect(await a.identity(id)).toEqual(v)
-    expect(await a.setupIdentity(id, 'Other')).toEqual(v)
+    expect(await a.setupIdentity(id)).toEqual(v)
     expect((await a.contracts(id)).length).toBe(BUNDLE.length + 3)
   })
 
@@ -63,10 +63,10 @@ describe('identity', () => {
     const install = a.install.bind(a)
     let n = 0
     a.install = async (id: string, c: Install) => { if (n++ === 1) throw new Error('interrupted'); return install(id, c) }
-    await expect(a.setupIdentity(other, 'Laptop')).rejects.toThrow('interrupted')
+    await expect(a.setupIdentity(other)).rejects.toThrow('interrupted')
     const me = (await a.contracts(other)).slice(BUNDLE.length).map((c) => c.address)
     expect(me).toHaveLength(1)
-    const v = await a.setupIdentity(other, 'Laptop')
+    const v = await a.setupIdentity(other)
     expect(v.keyGroup).toBe(me[0]!)
     expect(v.on).toBe(true)
     expect((await a.contracts(other)).map((c) => c.name)).toEqual([...BUNDLE, 'me', 'profile', 'sessions'])
@@ -74,7 +74,7 @@ describe('identity', () => {
 
   test('a local chain is refused', async () => {
     const a = await open(A.a.address)
-    await expect(a.setupIdentity((await a.createChain('local', '')).id, 'Laptop')).rejects.toThrow('Identity needs a cloud chain.')
+    await expect(a.setupIdentity((await a.createChain('local', '')).id)).rejects.toThrow('Identity needs a cloud chain.')
   })
 
   test('addKey: listed and B can write; removeKey: B can\'t', async () => {
@@ -121,7 +121,7 @@ describe('identity', () => {
     const b = await open(A.a.address, new MemoryWorkspaceStorage())
     await b.openShared(old)
     expect(await b.identity(old)).toBe('unsupported')
-    await expect(b.setupIdentity(old, 'Laptop')).rejects.toThrow(OLD_CHAIN)
+    await expect(b.setupIdentity(old)).rejects.toThrow(OLD_CHAIN)
     expect(await b.contracts(old)).toEqual([])
   })
 })

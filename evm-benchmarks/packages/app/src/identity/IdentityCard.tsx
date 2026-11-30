@@ -34,14 +34,13 @@ export function useRun(copy: (e: unknown) => string = text) {
 /**
  * A chain's identity (its `me` keys, profile and sessions): `identity` undefined while read, null when not set up,
  * `'unsupported'` on a chain whose ChainAccess predates sessions. Its
- * admin sets it up with this device's name; `onSetup` rejects with the message to show.
+ * admin sets it up (a key's name is edited in Key entries); `onSetup` rejects with the message to show.
  */
-export function IdentityCard(p: { local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; admin: boolean; onSetup(deviceName: string): Promise<void> }) {
-  const [name, setName] = useState('This browser')
+export function IdentityCard(p: { local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; admin: boolean; onSetup(): Promise<void> }) {
   const { busy, error, run } = useRun()
   const v = p.identity === 'unsupported' ? undefined : p.identity
   const on = v?.on
-  const ok = p.admin && !busy && name.trim() !== ''
+  const ok = p.admin && !busy
   return (
     <section aria-label="Identity" style={card}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -57,10 +56,7 @@ export function IdentityCard(p: { local?: boolean; identity?: IdentityView | nul
             <span style={{ fontSize: 15, fontWeight: 600, color: '#054F31' }}>Identity set up</span>
             <span style={{ fontSize: 13, color: C.text }}>{plural(v!.keys.length, 'key', 'keys')}</span>
           </div>
-        : <form onSubmit={(e) => { e.preventDefault(); if (ok) run(() => p.onSetup(name.trim())) }} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-            {p.admin && <label style={{ ...S.label, flex: '1 1 260px' }}>This device’s name
-              <input type="text" value={name} disabled={busy} onChange={(e) => setName(e.target.value)} style={S.input} />
-            </label>}
+        : <form onSubmit={(e) => { e.preventDefault(); if (ok) run(p.onSetup) }} style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <button type="submit" disabled={!ok} aria-busy={busy} style={S.primary(ok)}>Set up identity</button>
             {!p.admin && <span style={{ fontSize: 13, color: C.muted }}>Only the chain’s admin can set up identity.</span>}
           </form>}

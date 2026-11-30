@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
-import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type KeyEntryView, type KeyGroupView, type KeyView, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
+import { SELF_ID, parseRecipe, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type KeyEntryView, type KeyGroupView, type KeyView, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
 import { compileInWorker } from '@evmb/solc'
 import { routesOr } from './apis/view'
 import { AppBar } from './shell/AppBar'
@@ -214,7 +214,7 @@ export function App() {
     return () => { live = false }
   }, [ws, contractsId, reread.contracts])
   // the selected chain's bootstrap (chainSetup) and Key entries, with the wallets that may sign for its `keys`
-  type Entries = { setup?: 'ready' | 'missing' | 'old'; list?: KeyEntryView[]; signers?: WalletOption[]; error?: string }
+  type Entries = { setup?: 'ready' | 'missing' | 'old'; list?: KeyEntryView[]; error?: string }
   const [entries, setEntries] = useState<{ id: string; ws: Workspace } & Entries>()
   useEffect(() => {
     if (!ws || !contractsId) return
@@ -224,11 +224,18 @@ export function App() {
       set({ setup, error: undefined })
       if (setup === 'old') return
       set({ setup, list: await ws.keyEntries(contractsId) })
-      const keys = (await ws.contracts(contractsId)).find((c) => c.name === 'keys')
-      if (keys) set({ signers: await ws.signers(contractsId, keys.address).catch(() => []) })
     }).catch((e) => { if (!cancelled(e)) set({ error: openRefusalCopy(text(e)) }) })
     return () => { live = false }
   }, [ws, contractsId, reread.entries])
+  // the wallets that may sign for its `keys` (KeyEntries, found in the contracts read above, as the workspace does)
+  const keysAt = contracts?.id === contractsId ? contracts?.list?.find((c) => c.name === 'keys' && parseRecipe(c.recipe)?.id === 'key-entries')?.address : undefined
+  const [entrySigners, setEntrySigners] = useState<{ id: string; at: Address; ws: Workspace; list: WalletOption[] }>()
+  useEffect(() => {
+    if (!ws || !contractsId || !keysAt) return
+    let live = true
+    ws.signers(contractsId, keysAt).catch(() => []).then((list) => { if (live) setEntrySigners({ id: contractsId, at: keysAt, ws, list }) })
+    return () => { live = false }
+  }, [ws, contractsId, keysAt, reread.entries])
   const shownEntries = chain && entries?.id === chain.id && entries.ws === ws ? entries : undefined
   // a Key entries change, signed through `by` (primed first, in the click); then re-read them (and, after a setup, the contracts)
   const entriesChange = (id: string, by: string | undefined, fn: (w: Workspace) => Promise<void>, contracts = false) => {
@@ -418,7 +425,7 @@ export function App() {
               role={shared?.view?.me} readable={shared?.readable} error={shared?.error} onForget={() => forget(chain.id)}
               access={shared?.view} onAccess={changeAccessOf(chain.id)}
               contacts={people?.contacts} groups={people?.groups} held={s.held} onGrant={grantOf(chain.id)}
-              identity={identOf(chain.id)} onSetupIdentity={(name) => identityChange(chain.id)((w) => w.setupIdentity(chain.id, name))}
+              identity={identOf(chain.id)} onSetupIdentity={() => identityChange(chain.id)((w) => w.setupIdentity(chain.id))}
               onRevokeSession={keyActions(chain.id, identityChange(chain.id), s.prime).revoke}
               keyGroups={<>
                 <WalletsCard rows={walletRows(s.wallets.list(), identOf(chain.id)?.groupsError ? [] : identOf(chain.id)?.groups, shownWallet)} onKeys={keysOf} onOpen={openWallet} />
@@ -449,7 +456,7 @@ export function App() {
           : !openContract
           ? <ContractsPage chain={chain} list={listed?.list} error={listed?.error} market={market} onOpen={(alias) => setOpened({ id: chain!.id, alias })}
               keyEntries={chain && <KeyEntriesCard key={chain.id} chain={chain.name} setup={shownEntries?.setup} canSetup={canInstall} entries={shownEntries?.list} error={shownEntries?.error}
-                wallets={s.wallets.list()} signers={shownEntries?.signers} onKeys={keysOf}
+                wallets={s.wallets.list()} signers={entrySigners?.id === chain.id && entrySigners.at === keysAt && entrySigners.ws === ws ? entrySigners?.list : undefined} onKeys={keysOf}
                 onSetup={() => entriesChange(chain.id, undefined, (w) => w.setupChain(chain.id), true)}
                 onRegister={(raw, name, wallet, by) => entriesChange(chain.id, by, (w) => w.registerKey(chain.id, raw, name, wallet, by))}
                 onEdit={(key, name, wallet, by) => entriesChange(chain.id, by, (w) => w.updateKeyEntry(chain.id, key, name, wallet, by))}

@@ -122,6 +122,8 @@ const isKeyGroup = (c: ContractView) => parseRecipe(c.recipe)?.id === 'key-group
 const named = (cs: ContractView[], name: string, recipe: string) => cs.find((c) => c.name === name && parseRecipe(c.recipe)?.id === recipe)?.address
 /** The chain's Key Entries (Aliases `keys`, recipe `key-entries`), if any. */
 const entriesOf = (cs: ContractView[]) => named(cs, 'keys', 'key-entries')
+/** Aliases removeKeyGroup won't unlist: `me` (identity) and the bootstrap's governing group. */
+const KEPT = ['me', 'admins', 'policy', 'keys']
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 /** Built-in contract `k` to install as `name`, its recipe `builtin:<id>`. */
 const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string, args: unknown[]): Promise<Install> =>
@@ -247,10 +249,12 @@ export class Workspace {
       call<Address>(f, me, policy, Policy.abi, 'ruleOf', [zeroAddress, WRITE]),
       call<boolean>(f, me, entries, KeyEntries.abi, 'has', [me]),
     ]))
-    if (BigInt(rule) === 0n) await this.calls(id, 'Set the chain rule', [ruleCall(policy, admins)])
-    if (registered) return
-    const publicKey = await (await this.o.keys.resolve(me, 'Register this browser')).withSigner(async (a) => a.publicKey ?? '0x')
-    await this.calls(id, 'Register this browser', [registerMe(entries, me, publicKey)])
+    const unruled = BigInt(rule) === 0n
+    // the rule and my registration in one submit, so an interrupted setup can't leave the chain `ready` with my key unregistered
+    const publicKey = registered ? undefined : await (await this.o.keys.resolve(me, 'Register this browser')).withSigner(async (a) => a.publicKey ?? '0x')
+    const txs = [...(unruled ? [ruleCall(policy, admins)] : []), ...(publicKey ? [registerMe(entries, me, publicKey)] : [])]
+    // the register is allowed only once the rule is set, so with the rule only the rule is simulated first
+    if (txs.length) await this.calls(id, 'Set up this chain', txs, unruled ? 1 : txs.length)
   }
 
   /** Rename a chain: metadata on this device only (no network call). */
@@ -524,10 +528,10 @@ export class Workspace {
   async identity(id: string): Promise<IdentityView | null | 'unsupported'> { const r = await this.lookup(id); return r === 'unsupported' ? r : r?.v ?? null }
 
   /**
-   * Set up identity on cloud chain `id` (the admin's): install a `me` KeyGroup with my key (`deviceName` unused until it goes to Key Entries), a Profile of it
+   * Set up identity on cloud chain `id` (the admin's): install a `me` KeyGroup with my key (its name is edited in Key entries), a Profile of it
    * and a Session of that (each skipped when its alias is there, so an interrupted setup resumes), then point ChainAccess at the Session.
    */
-  async setupIdentity(id: string, deviceName: string): Promise<IdentityView> {
+  async setupIdentity(id: string): Promise<IdentityView> {
     if ((await this.lookup(id, true)) === 'unsupported') throw new Error(OLD_CHAIN)
     const cs = await this.contracts(id)
     const at = async (name: string, k: { abi: Abi; bytecode: Hex }, recipe: string, args: unknown[]) => cs.find((c) => c.name === name)?.address
@@ -560,9 +564,9 @@ export class Workspace {
     return { name, address: c.address, keys: await this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, c.address, entries)) }
   }
 
-  /** Unlist key group `name` from chain `id`'s Aliases, as the chain admin (the contract stays); `me` is refused. */
+  /** Unlist key group `name` from chain `id`'s Aliases, as the chain admin (the contract stays); `me` and the bootstrap's are refused. */
   async removeKeyGroup(id: string, name: string): Promise<void> {
-    if (name === 'me') throw new Error('me can\'t be removed')
+    if (KEPT.includes(name)) throw new Error(`${name} can't be removed`)
     if (!(await this.contracts(id)).some((c) => c.name === name && isKeyGroup(c))) throw new Error('no such key group')
     const { aliases } = await cloud(this.client(`Read ${id}`).info(id))
     await this.calls(id, `Remove ${name}`, [{ to: aliases, abi: Aliases.abi as Abi, fn: 'remove', args: [name] }])
@@ -580,7 +584,7 @@ export class Workspace {
       if (!(await call<Address>(f, me, contract, KeyEntries.abi, 'policy').then((p) => same(p, policy), () => false))) return
       const rule = await call<Address>(f, me, policy, Policy.abi, 'ruleOf', [contract, /^0x[0-9a-fA-F]{8}$/.test(action) ? action : WRITE])
       const g = cs.find((c) => same(c.address, rule) && isKeyGroup(c))
-      return g && keysOf(f, me, g.address, entriesOf(cs))
+      return g ? keysOf(f, me, g.address, entriesOf(cs)) : []
     })
     if (ruled) return ruled
     const g = cs.find((c) => same(c.address, contract) && isKeyGroup(c))
@@ -848,24 +852,25 @@ export class Workspace {
   }
 
   /**
-   * `calls` from `me` to chain `id`, after the txs on `id` before it; each simulated first, so a revert throws its reason before
-   * signing. Cloud: one submit. Local: applied to the dump in one block, then saved.
+   * `calls` from `me` to chain `id`, after the txs on `id` before it; the first `sim` (all by default) simulated first, so a
+   * revert throws its reason before signing (later ones may depend on earlier ones' effects). Cloud: one submit. Local:
+   * applied to the dump in one block, then saved.
    */
-  private calls(id: string, purpose: string, calls: Call[]): Promise<void> {
+  private calls(id: string, purpose: string, calls: Call[], sim = calls.length): Promise<void> {
     return this.serial(async () => {
       const txs = calls.map((x) => ({ to: x.to, data: encode(x), abi: x.abi }))
       const r = await this.record(id)
-      if (r?.status === 'local') return this.localTxs(r, purpose, txs)
-      await this.onChain(r, async (f) => { for (const x of txs) await simulate(f, this.o.me, x.to, x.data, x.abi) })
+      if (r?.status === 'local') return this.localTxs(r, purpose, txs, sim)
+      await this.onChain(r, async (f) => { for (const x of txs.slice(0, sim)) await simulate(f, this.o.me, x.to, x.data, x.abi) })
       await this.submitTxs(id, purpose, txs)
     }, id)
   }
 
-  /** `txs` from `me` on local chain `r`'s dump, each simulated first, then in one block; the dump saved. Inside serial(…, r.id). */
-  private localTxs(r: ChainRecord, purpose: string, txs: { to: Address; data: Hex; abi?: Abi }[]): Promise<void> {
+  /** `txs` from `me` on local chain `r`'s dump, the first `sim` simulated first, then in one block; the dump saved. Inside serial(…, r.id). */
+  private localTxs(r: ChainRecord, purpose: string, txs: { to: Address; data: Hex; abi?: Abi }[], sim = txs.length): Promise<void> {
     const { keys, me, wasm } = this.o
     return withNode(wasm, r.dump, async (n) => {
-      for (const x of txs) await simulate(reader(n), me, x.to, x.data, x.abi)
+      for (const x of txs.slice(0, sim)) await simulate(reader(n), me, x.to, x.data, x.abi)
       const nonce = await nonceOf(n, me)
       const signed = await (await keys.resolve(me, `${purpose} on ${r.name}`)).withSigner((a) =>
         Promise.all(txs.map((x, i) => a.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: x.data, gas: 10_000_000n }))))

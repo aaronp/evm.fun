@@ -71,6 +71,12 @@ test('setupChain resumes', async () => {
   const g = await ws.install(id, await builtin('admins', KeyGroup, 'key-group', [A.address, salt()]))
   await ws.install(id, await builtin('policy', Policy, 'policy', [A.address, salt()]))
   expect(await ws.chainSetup(id)).toBe('missing')
+  // a cancelled unlock sends nothing: the rule goes with my registration, so the chain isn't `ready` without it
+  const cancelling = Object.assign(Object.create(keys), {
+    resolve: (a: Hex, why: string) => (why === 'Register this browser' ? Promise.reject(new Error('cancelled')) : keys.resolve(a, why)),
+  }) as KeyVault
+  await expect((await open(cancelling)).setupChain(id)).rejects.toThrow('cancelled')
+  expect(await ws.chainSetup(id)).toBe('missing')
   await ws.setupChain(id)
   const cs = await ws.contracts(id)
   expect(cs.map((c) => c.name)).toEqual(['admins', 'policy', 'keys'])
@@ -169,6 +175,10 @@ test('who may sign for keys follows the policy: admins, not a key only in me', a
   expect((await ws.eligible(id, cs.find((c) => c.name === 'policy')!.address, '')).map((k) => k.key)).toEqual([A.address])
   // a key group still governs itself
   expect((await ws.eligible(id, team.address, '')).map((k) => k.key)).toEqual([Y.address])
+  // a rule that resolves to no listed group: nobody, never me's keys
+  const [policy, keysAt] = ['policy', 'keys'].map((n) => cs.find((c) => c.name === n)!.address)
+  await ws.write(id, policy!, Policy.abi, 'setRule', [keysAt, keccak256(toHex('mychain.write')).slice(0, 10), X])
+  expect(await ws.eligible(id, keysAt!, '')).toEqual([])
 })
 
 test('adding a key or creating a group registers a key with no entry', async () => {

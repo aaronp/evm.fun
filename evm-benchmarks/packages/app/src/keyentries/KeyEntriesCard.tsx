@@ -7,7 +7,7 @@ import { Table } from '../keygroups/Table'
 import { FONT, S, short } from '../theme'
 import { SignWith, chosen, type WalletOption } from '../wallets/SignWith'
 import { EditKeyModal, RegisterKeyModal } from './RegisterKeyModal'
-import { entryRows, keyEntryError } from './view'
+import { entryRows, keyEntryError, type EntryRow } from './view'
 
 /**
  * Chain `chain`'s Key entries (`entries`: undefined while read): Key, Name, Algorithm, Wallet, Added, In key groups, with
@@ -54,10 +54,10 @@ export function KeyEntriesCard(p: {
                 { title: 'Wallet', cell: (r) => r.wallet },
                 { title: 'Added', cell: (r) => r.added },
                 { title: 'In key groups', cell: (r) => r.groups },
-                { title: '', cell: (r) => <span style={{ display: 'flex', gap: 8 }}>
+                ...(p.setup === 'ready' ? [{ title: '', cell: (r: EntryRow) => <span style={{ display: 'flex', gap: 8 }}>
                   <button type="button" disabled={busy} onClick={() => setOpen(entry(r.key))} aria-label={`Edit ${r.name}`} className="hov" style={small(!busy)}>Edit</button>
                   <button type="button" disabled={busy} onClick={() => run(() => p.onRemove(r.key, signWith))} aria-label={`Remove ${r.name}`} className="hov" style={small(!busy)}>Remove</button>
-                </span> },
+                </span> }] : []),
               ]} />
             )}
           </>}

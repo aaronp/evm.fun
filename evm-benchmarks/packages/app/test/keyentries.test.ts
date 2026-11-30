@@ -43,11 +43,14 @@ describe('KeyEntriesCard', () => {
   const html = (o: Partial<Parameters<typeof KeyEntriesCard>[0]>) => renderToStaticMarkup(createElement(KeyEntriesCard, {
     chain: 'root', wallets: [], onKeys: async () => [], onSetup: async () => {}, onRegister: async () => {}, onEdit: async () => {}, onRemove: async () => {}, ...o,
   }))
-  test('a chain without the bundle: Set up this chain for admins only, no Register key', () => {
+  test('a chain without the bundle: Set up this chain for admins only, no Register key, Edit or Remove', () => {
     expect(html({ setup: 'missing', canSetup: true, entries: [] })).toContain('Set up this chain')
-    const other = html({ setup: 'missing', canSetup: false, entries: [] })
+    const other = html({ setup: 'missing', canSetup: false, entries: [entry({})] })
     expect(other).not.toContain('Set up this chain')
     expect(other).not.toContain('Register key')
+    expect(other).not.toContain('>Edit<')
+    expect(other).not.toContain('>Remove<')
+    expect(html({ setup: 'ready', entries: [entry({})] })).toContain('>Edit<')
   })
   test('ready: the table with Register key; old: why instead', () => {
     const h = html({ setup: 'ready', canSetup: true, entries: [entry({})] })

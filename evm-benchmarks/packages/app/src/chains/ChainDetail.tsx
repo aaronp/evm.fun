@@ -40,7 +40,7 @@ export function ChainDetail(p: {
   access?: AccessView; onAccess?(address: string, role?: 'read' | 'write'): Promise<void>
   contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>
   identity?: { v?: IdentityView | null | 'unsupported'; sessions?: SessionView[]; signers?: { sessions?: WalletOption[] }; error?: string }
-  onSetupIdentity?(deviceName: string): Promise<void>; onRevokeSession?(key: Address, signWith?: string): Promise<void>
+  onSetupIdentity?(): Promise<void>; onRevokeSession?(key: Address, signWith?: string): Promise<void>
   keyGroups?: ReactNode
 }) {
   const c = p.chain

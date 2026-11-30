@@ -55,7 +55,7 @@ export function KeyGroupsCard(p: {
       {g && <ChainKeysCard key={g.address} chain={p.chain} group={g} me={p.me} walletLabel={label}
         signers={signers?.at === g.address ? signers.list : undefined} wallets={p.wallets} onKeys={p.onKeys}
         onAdd={(raw, name, keyWallet, by) => p.onAdd(g.address, raw, name, keyWallet, by)} onRemove={(key, by) => p.onRemove(g.address, key, by)}
-        onRemoveGroup={g.name === 'me' ? undefined : () => p.onRemoveGroup(g.name).then(() => setOpen(undefined))} />}
+        onRemoveGroup={g.name === 'me' || g.name === 'admins' ? undefined : () => p.onRemoveGroup(g.name).then(() => setOpen(undefined))} />}
       {creating && <NewKeyGroupModal chain={p.chain} wallets={p.wallets} onKeys={p.onKeys} onClose={() => setCreating(false)}
         onCreate={async (name, first) => { await p.onCreate(name, first); setCreating(false); setOpen(name) }} />}
     </>

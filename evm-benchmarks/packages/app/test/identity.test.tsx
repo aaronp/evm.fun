@@ -36,7 +36,7 @@ describe('identity card', () => {
   test('no identity: the admin can set it up; a non-admin sees it disabled with the reason', () => {
     const admin = html(<IdentityCard identity={null} admin onSetup={done} />)
     expect(admin).toContain('Set up identity')
-    expect(admin).toContain('This device’s name')
+    expect(admin).not.toContain('This device’s name')
     expect(admin).not.toMatch(/<button[^>]*disabled[^>]*>Set up identity/)
     const other = html(<IdentityCard identity={null} admin={false} onSetup={done} />)
     expect(other).toMatch(/<button[^>]*disabled[^>]*>Set up identity/)
