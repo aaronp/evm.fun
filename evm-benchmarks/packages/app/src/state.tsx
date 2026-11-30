@@ -221,13 +221,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [me])
 
-  // reads root as me on open and after each Sign in (never prompts: false while signed out); unreachable or refused → not an issuer
+  // reads root as me on open, after each Sign in, and when an action's unlock signs in (never prompts: false while signed
+  // out); unreachable or refused → not an issuer
   useEffect(() => {
     if (!workspace) return
     let live = true
     workspace.isIssuer().then((i) => { if (live) setIssuer(i) }, () => {})
     return () => { live = false }
-  }, [workspace, signins])
+  }, [workspace, signedIn, signins])
 
   const value: AppState = {
     workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
