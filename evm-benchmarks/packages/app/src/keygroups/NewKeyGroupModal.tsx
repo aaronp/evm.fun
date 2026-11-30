@@ -25,7 +25,7 @@ export function NewKeyGroupModal(p: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const first = useKeyPicker(p.wallets, p.onKeys, [], () => setError(''))
-  const ok = !busy && name.trim() !== '' && !!first.wallet && first.name !== '' && first.raw !== ''
+  const ok = !busy && name.trim() !== '' && first.wallet !== undefined && first.name !== '' && first.raw !== ''
   const create = () => {
     setBusy(true)
     setError('')

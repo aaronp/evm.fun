@@ -30,7 +30,7 @@ export function RegisterKeyModal(p: {
 }) {
   const { error, setError, busy, run } = useSubmit()
   const k = useKeyPicker(p.wallets, p.onKeys, p.entries, () => setError(''))
-  const ok = !busy && !!k.wallet && k.name !== '' && k.raw !== ''
+  const ok = !busy && k.wallet !== undefined && k.name !== '' && k.raw !== ''
   const register = () => run(() => p.onRegister(k.raw, k.name, k.wallet!))
   return (
     <Modal title="Register key" intro={`Name a key on ${p.chain} and the wallet that holds it.`} error={error}

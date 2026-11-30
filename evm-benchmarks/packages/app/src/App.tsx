@@ -26,7 +26,6 @@ import { WalletsCard } from './keygroups/WalletsCard'
 import { walletRows } from './keygroups/view'
 import { keyActions, losesAccess, offersChainKeys, rereadIdent, stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
-import { WalletPrompt } from './wallets/WalletPrompt'
 import { WalletList, WalletPage } from './wallets/WalletsPage'
 import { THIS_BROWSER } from './wallets/wallets'
 import type { WalletOption } from './wallets/SignWith'
@@ -189,11 +188,6 @@ export function App() {
   const shownWallet = (k: KeyView) => (k.registered === false ? '—' : ws!.walletOf(k))
   // ...by its label, else its id
   const walletLabel = (k: KeyView) => { const id = shownWallet(k); return s.wallets.list().find((x) => x.id === id)?.label ?? id }
-  // the copy-and-paste chooser names the chain's keys from its identity, when read
-  const keyName = (a: string) => {
-    const v = s.walletAsk?.kind === 'choose' ? identOf(s.walletAsk.r.chain)?.v : undefined
-    return v && typeof v === 'object' ? v.keys.find((k) => k.key.toLowerCase() === a.toLowerCase())?.name : undefined
-  }
   // set up identity, add or remove a key, revoke a session (signed through the wallet chosen in Sign with, primed first
   // thing in the click: a popup wallet opens then, not after the awaits): then re-read it all
   // (rejects with the message to show) (only while that chain and key are still selected: a slow write mustn't reset the newly selected chain's identity)
@@ -498,7 +492,6 @@ export function App() {
       {adding === 'contact' && <NewContactModal contacts={people?.contacts ?? []} onCreate={ws && people && createContact} onClose={() => setAdding(undefined)} />}
       {adding === 'group' && <NewGroupModal groups={people?.groups ?? []} onCreate={ws && people && createGroup} onClose={() => setAdding(undefined)} />}
       {s.importAsk && <ImportKeyDialog onClose={() => void s.importAsk!.answer(null)} onImport={(key, m) => s.importAsk!.answer({ key, m })} />}
-      <WalletPrompt ask={s.walletAsk} name={keyName} />
       {s.prompt && <UnlockDialog key={s.prompt.seq} {...s.prompt} onSubmit={s.submitPassphrase} onCancel={s.cancelPassphrase} />}
     </>
   )

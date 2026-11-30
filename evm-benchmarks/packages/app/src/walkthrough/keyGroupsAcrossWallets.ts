@@ -1,4 +1,4 @@
-// "Key groups across wallets": a key group on root starts with a This browser key, gains a Simple wallet key and a pasted one,
+// "Key groups across wallets": a key group on root starts with a This browser key, gains a Simple wallet key,
 // then loses the This browser key, signed through the Simple wallet. Every check reads root's key groups afresh;
 // `state.group` and `state.browserKey` (step 1) carry the group and the key later steps compare against.
 import type { KeyGroupView, Workspace } from '@evmb/workspace'
@@ -26,7 +26,7 @@ const holds = (wallet: string, label: string): Check => reading(async ({ ws, sta
 export const keyGroupsAcrossWallets: Walkthrough = {
   id: 'key-groups-across-wallets',
   title: 'Key groups across wallets',
-  summary: 'A key group on root starts with this browser’s key, adds the simple wallet’s and a pasted one, then the simple wallet removes this browser’s key.',
+  summary: 'A key group on root starts with this browser’s key, adds the simple wallet’s, then the simple wallet removes this browser’s key.',
   steps: [
     {
       id: 'create-group', title: 'Create a key group with a This browser key', go: 'key-groups',
@@ -50,11 +50,6 @@ export const keyGroupsAcrossWallets: Walkthrough = {
       id: 'add-simple-wallet-key', title: 'Add a Simple wallet key', go: 'key-groups',
       text: 'Open the simple wallet (localhost:5181). Open the group, Add key from Simple wallet, signed with This browser.',
       check: holds('simple-wallet', 'Simple wallet'),
-    },
-    {
-      id: 'add-pasted-key', title: 'Add a key by copy and paste', go: 'key-groups',
-      text: 'In the group, Add key from Copy and paste: paste an address or public key, signed with This browser.',
-      check: holds('manual', 'Copy and paste'),
     },
     {
       id: 'remove-browser-key', title: 'Remove the This browser key, signed through the Simple wallet', go: 'key-groups',

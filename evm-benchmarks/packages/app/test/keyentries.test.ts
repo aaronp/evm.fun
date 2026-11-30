@@ -23,6 +23,14 @@ describe('entryRows', () => {
   })
 })
 
+describe('a key recorded with the removed wallet', () => {
+  test('still lists, under its stored id', () => {
+    expect(entryRows([entry({ walletId: 'manual' })], label)[0]!.wallet).toBe('manual')
+    const groups: KeyGroupView[] = [{ name: 'me', address: A, keys: [{ key: A, algorithm: 'secp256k1', name: 'Pasted', signingUrl: 'manual', walletId: 'manual', addedAt: 0, registered: true }] }]
+    expect(keyRows([{ address: A }], groups)[0]).toMatchObject({ address: A, groups: 'me' })
+  })
+})
+
 describe('keyEntryError', () => {
   test('maps the contract refusals', () => {
     expect(keyEntryError(new Error('execution reverted: not allowed'))).toBe('Only admins can change key entries.')

@@ -126,7 +126,7 @@ export function AddKeyForm(p: KeyFields & { canAdd: boolean; onAdd(): void; bare
 
 /**
  * The state behind AddKeyForm's fields: the first of `wallets` preselected, a wallet's keys read by `onKeys` in the click
- * that chose it, those already in `onChain` left out. `raw`: the pasted address, else the picked key ('' = none);
+ * that chose it, those already in `onChain` left out. `raw`: the pasted address, else the picked key ('' = none), with its `wallet` ('' for a pasted one);
  * `onEdit` runs on each name or paste edit.
  */
 export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) => Promise<KeyInfo[]>, onChain: { key: Address }[], onEdit = () => {}) {
@@ -153,8 +153,11 @@ export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) =
     onName: (n) => { setName(n); onEdit() }, onWallet: (id) => { setWallet(id); load(id) }, onPick: setPicked,
     onPaste: (r) => { setPaste(r); onEdit() },
   }
-  return { fields, wallet, name: name.trim(), raw: paste.trim() || picked, reset: () => { setName(''); setPaste('') } }
+  return { fields, name: name.trim(), ...pickedKey(paste, picked, wallet), reset: () => { setName(''); setPaste('') } }
 }
+
+/** The key to add: a pasted address (recorded under no wallet, `''`) else the picked key under `wallet`. */
+export const pickedKey = (paste: string, picked: string, wallet?: string) => paste.trim() ? { raw: paste.trim(), wallet: '' } : { raw: picked, wallet }
 
 /** A bad pasted key's refusal as copy, else `copy(e)`. */
 export const addKeyError = (e: unknown, copy: (e: unknown) => string = text) => (text(e) === 'bad key' ? 'That isn’t an address or public key.' : copy(e))
@@ -184,7 +187,7 @@ export function ChainKeysCard(p: {
   const keys = g?.keys ?? ((p.identity !== 'unsupported' && p.identity?.keys) || [])
   const pickKey = useKeyPicker(p.wallets, p.onKeys, keys, () => setError(''))
   const mine = (a: string) => a.toLowerCase() === p.me?.toLowerCase()
-  const canAdd = !busy && !!pickKey.wallet && pickKey.name !== '' && pickKey.raw !== ''
+  const canAdd = !busy && pickKey.wallet !== undefined && pickKey.name !== '' && pickKey.raw !== ''
   const add = () => run(() => p.onAdd(pickKey.raw, pickKey.name, pickKey.wallet!, signWith), pickKey.reset)
   const remove = (key: Address) => p.onRemove(key, signWith)
   const title = g ? `Key group ${g.name}` : `Your keys on ${p.chain}`

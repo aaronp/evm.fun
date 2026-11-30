@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server'
 import { OLD_CHAIN, siteHash, type AccessView, type ChainRecord, type IdentityView, type SessionView, type Workspace } from '@evmb/workspace'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
-import { AddKeyForm, ChainKeysCard, addable, IdentityCard, loseAccess, noKeys, ownKeyConfirm, stopsApproving } from '../src/identity/IdentityCard'
+import { AddKeyForm, pickedKey, ChainKeysCard, addable, IdentityCard, loseAccess, noKeys, ownKeyConfirm, stopsApproving } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
 import { approvedSites, keyActions, offersChainKeys, rememberSite, siteFor, stillSelected } from '../src/identity/view'
 import { SignWith, chosen } from '../src/wallets/SignWith'
@@ -16,8 +16,8 @@ const PHONE = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' as const
 const KEY = '0xcccccccccccccccccccccccccccccccccccccccc' as const
 const KV = '0xdddddddddddddddddddddddddddddddddddddddd' as const
 const NOW = 1_800_000_000_000
-const WALLETS = [{ id: 'this-browser', label: 'This browser' }, { id: 'manual', label: 'Copy and paste' }, { id: 'simple-wallet', label: 'Simple wallet' }]
-const SIGNERS = [WALLETS[0]!, WALLETS[2]!]
+const WALLETS = [{ id: 'this-browser', label: 'This browser' }, { id: 'simple-wallet', label: 'Simple wallet' }]
+const SIGNERS = [WALLETS[0]!, WALLETS[1]!]
 const W = { wallets: WALLETS, onKeys: async () => [] }
 const options = (h: string) => [...h.matchAll(/<option value="([^"]+)"[^>]*>([^<]+)</g)].map((m) => [m[1], m[2]])
 const ident = (keys = [ME, PHONE]): IdentityView => ({
@@ -31,6 +31,14 @@ const session = (o: Partial<SessionView> = {}): SessionView => ({
 const chain = (o: Partial<ChainRecord> = {}): ChainRecord =>
   ({ id: '4b9a2c1e-7d3f-4e8a-9b0c-1d2e3f4a5b6c', name: 'Ledger', desc: '', createdAt: 0, status: 'deployed', deployedAt: 0, ...o })
 const access = (me: AccessView['me'] = 'admin'): AccessView => ({ admin: ME, members: [], me })
+
+describe('pickedKey', () => {
+  test('a pasted address records wallet "", whatever the select shows; a picked key keeps its wallet', () => {
+    expect(pickedKey(' 0xabc ', KEY, 'this-browser')).toEqual({ raw: '0xabc', wallet: '' })
+    expect(pickedKey('', KEY, 'this-browser')).toEqual({ raw: KEY, wallet: 'this-browser' })
+    expect(pickedKey('', '', undefined)).toEqual({ raw: '', wallet: undefined })
+  })
+})
 
 describe('identity card', () => {
   test('no identity: the admin can set it up; a non-admin sees it disabled with the reason', () => {

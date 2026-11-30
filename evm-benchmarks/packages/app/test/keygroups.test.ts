@@ -3,7 +3,7 @@ import type { KeyGroupView, KeyView } from '@evmb/workspace'
 import { keyGroupError, walletMix, walletRows } from '../src/keygroups/view'
 import { losesAccess, rereadIdent } from '../src/identity/view'
 
-const LABELS = [{ id: 'this-browser', label: 'This browser' }, { id: 'manual', label: 'Copy and paste' }, { id: 'simple-wallet', label: 'Simple wallet' }]
+const LABELS = [{ id: 'this-browser', label: 'This browser' }, { id: 'simple-wallet', label: 'Simple wallet' }]
 const key = (n: number, walletId: string): KeyView => ({ key: `0x${String(n).repeat(40)}` as KeyView['key'], algorithm: 'secp256k1', name: `k${n}`, signingUrl: walletId, walletId, addedAt: 0, registered: true })
 // '' is the app's default wallet
 const walletOf = (k: KeyView) => k.walletId || 'this-browser'
@@ -22,12 +22,11 @@ describe('walletRows', () => {
     const groups = [group('me', [key(1, ''), key(2, 'simple-wallet')]), group('ops', [key(2, 'simple-wallet'), key(3, 'simple-wallet')])]
     expect(walletRows(LABELS, groups, walletOf)).toEqual([
       { id: 'this-browser', label: 'This browser', onChain: 1 },
-      { id: 'manual', label: 'Copy and paste', onChain: 0 },
       { id: 'simple-wallet', label: 'Simple wallet', onChain: 2 },
     ])
   })
   test('groups not read yet: no counts', () => {
-    expect(walletRows(LABELS, undefined, walletOf).map((r) => r.onChain)).toEqual([undefined, undefined, undefined])
+    expect(walletRows(LABELS, undefined, walletOf).map((r) => r.onChain)).toEqual([undefined, undefined])
   })
 })
 

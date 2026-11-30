@@ -174,10 +174,10 @@ describe('Key groups across wallets', () => {
     return { o, state, check }
   }
 
-  test('four steps in order, each opening the Key groups card', () => {
+  test('three steps in order, each opening the Key groups card', () => {
     expect(kg.id).toBe('key-groups-across-wallets')
     expect(kg.title).toBe('Key groups across wallets')
-    expect(kg.steps.map((s) => s.id)).toEqual(['create-group', 'add-simple-wallet-key', 'add-pasted-key', 'remove-browser-key'])
+    expect(kg.steps.map((s) => s.id)).toEqual(['create-group', 'add-simple-wallet-key', 'remove-browser-key'])
     expect(kg.steps.every((s) => s.go === 'key-groups')).toBe(true)
   })
 
@@ -205,22 +205,13 @@ describe('Key groups across wallets', () => {
     expect((await check('add-simple-wallet-key')).pass).toBe(true)
   })
 
-  test('3: passes once that group has a pasted (manual) key', async () => {
-    const { o, state, check } = groups()
-    state.group = G
-    o.groups.push({ name: 'team', address: G, keys: [key(MINE), key(SIMPLE, 'simple-wallet')] })
-    expect((await check('add-pasted-key')).pass).toBe(false)
-    o.groups[1]!.keys.push(key(PASTED, 'manual'))
-    expect((await check('add-pasted-key')).pass).toBe(true)
-  })
-
-  test('4: fails while step 1’s key is still in the group (read fresh); passes once it is gone', async () => {
+  test('3: fails while step 1’s key is still in the group (read fresh); passes once it is gone', async () => {
     const { o, state, check } = groups()
     state.group = G
     state.browserKey = MINE
     o.groups.push({ name: 'team', address: G, keys: [key(MINE, 'this-browser'), key(SIMPLE, 'simple-wallet')] })
     expect((await check('remove-browser-key')).pass).toBe(false)
-    o.groups[1]!.keys = [key(SIMPLE, 'simple-wallet'), key(PASTED, 'manual')]
+    o.groups[1]!.keys = [key(SIMPLE, 'simple-wallet'), key(PASTED, '')]
     expect((await check('remove-browser-key')).pass).toBe(true)
     delete state.browserKey
     expect((await check('remove-browser-key')).pass).toBe(false)

@@ -9,8 +9,7 @@ import { WalletError, type Wallets } from '@mychain/signer'
 import { openRefusalCopy } from './chains/view'
 import type { UnlockPrompt } from './keys/UnlockDialog'
 import { loadProtection, protectionLabel, saveProtection } from './keys/protection'
-import type { WalletAsk } from './wallets/WalletPrompt'
-import { THIS_BROWSER, appWallets, type ManualUi } from './wallets/wallets'
+import { THIS_BROWSER, appWallets } from './wallets/wallets'
 
 export const WORKER_URL: string = import.meta.env.VITE_WORKER_URL ?? 'http://127.0.0.1:8799'
 const ME_KEY = 'evmb-app-me'
@@ -47,7 +46,6 @@ export type AppState = {
   /** This browser's Import screen, open: answer with the pasted key and its protection (rejects: stays open), or null when closed */
   importAsk?: { answer(a: { key: Hex; m: Mechanism } | null): Promise<void> }
   /** what the copy-and-paste wallet is waiting on */
-  walletAsk?: WalletAsk
   notice?: Notice
   setNotice(n: Notice | undefined): void
   choose(a: Address): void
@@ -97,7 +95,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [signins, setSignins] = useState(0)
   const [notice, setNotice] = useState<Notice>()
   const answer = useRef<(p: string | null) => void>(undefined)
-  const [walletAsk, setWalletAsk] = useState<WalletAsk>()
   const [protection, setProtectionState] = useState<Mechanism>(loadProtection)
   const protectionNow = useRef(protection)
   protectionNow.current = protection
@@ -153,14 +150,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return { withSigner: (fn) => unlocked(() => scope.withSigner(fn)) }
       },
     }
-    // the copy-and-paste wallet's dialogs, one at a time (App renders them)
-    let asks = 0
-    const ask = <A,>(o: (answer: (a?: A) => void) => WalletAsk) => new Promise<A | undefined>((res) =>
-      setWalletAsk(o((a) => { setWalletAsk(undefined); res(a) })))
-    const manual: ManualUi = {
-      choose: (r) => ask((answer) => ({ id: ++asks, kind: 'choose', r, answer })),
-      paste: (key, payload, purpose) => ask((answer) => ({ id: ++asks, kind: 'paste', key, payload, purpose, answer })),
-    }
     // This browser's own Import screen (App renders it): open until closed (null) or `make` succeeds; a
     // failure (a cancelled passphrase or passkey sheet among them) goes back to the screen, which stays open
     type Ask<A> = { answer(a: A | null): Promise<void> }
@@ -178,7 +167,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       import: screen<{ key: Hex; m: Mechanism }>(setImportAsk, (a) => store.importKey(a.key, a.m)),
       label: (a: Address) => store.mechanismOf(a).then(protectionLabel),
     }
-    return { store, keys, unlocked, check, manual, local, storage: new IndexedDbWorkspaceStorage() }
+    return { store, keys, unlocked, check, local, storage: new IndexedDbWorkspaceStorage() }
   }, [])
   const take = () => { const a = answer.current; answer.current = undefined; return a }
   const warn = (e: unknown) => { if (!cancelled(e)) setNotice({ text: text(e), kind: 'warn' }) }
@@ -188,7 +177,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // the wallets, built once (so a connected popup wallet survives a switch of `me`); this browser reads `me` at each grant
   // (the Workspace, reopened per `me`, caches grants per wallet)
   const { wallets, prime, connects } = useMemo(() => appWallets({
-    keys: core.keys, me: () => meNow.current, manual: core.manual, simpleUrl: SIMPLE_WALLET_URL, onAdded: (a) => void added(a),
+    keys: core.keys, me: () => meNow.current, simpleUrl: SIMPLE_WALLET_URL, onAdded: (a) => void added(a),
     local: core.local,
   }), [])
 
@@ -232,7 +221,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value: AppState = {
     workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
-    wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, walletAsk, protection, setProtection, importAsk,
+    wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, protection, setProtection, importAsk,
     choose: use, signedIn, signins,
     signIn: async () => {
       if (!me) return

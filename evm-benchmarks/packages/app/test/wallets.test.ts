@@ -5,7 +5,7 @@ import { WalletError, type GrantRequest } from '@mychain/signer'
 import { conformance } from '@mychain/signer/conformance'
 import { cancelled, text } from '../src/state'
 import type { KeyGroupView, KeyView } from '@evmb/workspace'
-import { appWallets, browserWallet, manualWallet } from '../src/wallets/wallets'
+import { appWallets, browserWallet } from '../src/wallets/wallets'
 import { keyRows, walletError } from '../src/wallets/view'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -68,29 +68,26 @@ describe('this browser', () => {
 
 describe('appWallets', () => {
   const a = privateKeyToAccount(generatePrivateKey())
-  const ui = { choose: async () => undefined, paste: async () => undefined }
-  const deps = { keys: store(a), me: () => undefined, manual: ui, simpleUrl: 'http://localhost:5181' }
-  test('registers this browser, copy and paste, and the simple wallet, by id with their labels', async () => {
+  const deps = { keys: store(a), me: () => undefined, simpleUrl: 'http://localhost:5181' }
+  test('registers this browser and the simple wallet, by id with their labels', async () => {
     const { wallets } = appWallets(deps)
     expect(wallets.list()).toEqual([
-      { id: 'this-browser', label: 'This browser' }, { id: 'manual', label: 'Copy and paste' }, { id: 'simple-wallet', label: 'Simple wallet' }])
+      { id: 'this-browser', label: 'This browser' }, { id: 'simple-wallet', label: 'Simple wallet' }])
     const browser = wallets.get('this-browser')
     expect(browser.ok && await browser.wallet.keys()).toEqual([{ address: a.address }])
-    const manual = wallets.get('manual')
-    expect(manual.ok && (await manual.wallet.grant(request([a.address])).catch((e) => e)).code).toBe('denied')
+    expect(wallets.get('manual').ok).toBe(false)
   })
 
-  test('what each wallet offers: this browser and the simple wallet generate secp256k1 and import; copy and paste neither', () => {
+  test('what each wallet offers: this browser and the simple wallet generate secp256k1 and import', () => {
     const { wallets } = appWallets({ ...deps, local: { generate: async () => a.address, import: async () => null } })
     const offers = (id: string) => { const f = wallets.get(id); return f.ok ? [f.wallet.generator?.algorithms, !!f.wallet.store] : [] }
     expect(offers('this-browser')).toEqual([['secp256k1'], true])
     expect(offers('simple-wallet')).toEqual([['secp256k1'], true])
-    expect(offers('manual')).toEqual([undefined, false])
   })
 
   test('connects: the wallets primed in the click (a popup), from registration', () => {
     const { connects } = appWallets(deps)
-    expect(['this-browser', 'manual', 'simple-wallet', 'metamask'].map(connects)).toEqual([false, false, true, false])
+    expect(['this-browser', 'simple-wallet', 'metamask'].map(connects)).toEqual([false, true, false])
   })
 
   test('prime opens the simple wallet’s popup once, in the click; this browser and unknown ids: nothing', () => {
@@ -101,24 +98,11 @@ describe('appWallets', () => {
     try {
       const { prime } = appWallets(deps)
       prime('this-browser')
-      prime('manual')
       prime('metamask')
       expect(opened).toBe(0)
       prime('simple-wallet')
       expect(opened).toBe(1)
     } finally { g.window = was }
-  })
-})
-
-describe('copy and paste', () => {
-  test('a chosen key outside the request is not-found; a closed paste is denied, nothing signed', async () => {
-    const a = privateKeyToAccount(generatePrivateKey())
-    const outside = manualWallet({ choose: async () => privateKeyToAccount(generatePrivateKey()).address, paste: async () => undefined })
-    expect((await outside.grant(request([a.address])).catch((e) => e)).code).toBe('not-found')
-    const w = manualWallet({ choose: async (r) => r.keys[0], paste: async () => undefined })
-    const g = await w.grant(request([a.address]))
-    const p = { kind: 'typed' as const, typedData: { domain: { chainId: 31337, verifyingContract: g.scope.contract }, types: { Action: [{ name: 'data', type: 'bytes' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint64' }] }, primaryType: 'Action', message: { data: '0x12345678', nonce: `0x${'00'.repeat(32)}`, deadline: 0 } } }
-    expect((await g.signer().sign(p, 'Add a key').catch((e) => e)).code).toBe('denied')
   })
 })
 
@@ -142,21 +126,6 @@ test('a wallet refusal with only its code shows as copy; one with its own messag
   const e = await none.grant(request([privateKeyToAccount(generatePrivateKey()).address])).catch((e) => e)
   expect(cancelled(e)).toBe(false)
   expect(text(e)).toBe('This wallet doesn\'t hold a key this chain allows.')
-})
-
-conformance('manual', async () => {
-  const acct = privateKeyToAccount(generatePrivateKey())
-  let next: 'approve' | 'deny' = 'approve'
-  return {
-    held: acct.address,
-    answer: (a) => { next = a },
-    wallet: manualWallet({
-      keys: async () => [{ address: acct.address }],
-      // the user picks the held key (outside the request: the wallet refuses it), or closes the chooser
-      choose: async () => (next === 'approve' ? acct.address : undefined),
-      paste: async (_key, p) => acct.signTypedData(p.typedData as never),
-    }),
-  }
 })
 
 conformance('browser', async () => {
