@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
 import { PREDATES, type KeyEntryView, type KeyGroupView as Group, type KeyView } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
@@ -6,6 +6,7 @@ import type { AppViewProps } from '../apps/kinds'
 import { AddKeyForm, addKeyError, alert, card, muted, ownKeyConfirm, small, useKeyPicker, useRun } from '../identity/IdentityCard'
 import { keyActions, losesAccess } from '../identity/view'
 import { EditKeyModal } from '../keyentries/RegisterKeyModal'
+import { stillSel } from '../shell/guards'
 import { Modal } from '../shell/Modal'
 import { cancelled, readError, useApp } from '../state'
 import { C, FONT, addedOn, short } from '../theme'
@@ -25,6 +26,7 @@ const chip = { marginLeft: 8, padding: '2px 7px', borderRadius: 6, background: '
  */
 export function KeyGroupView({ ws, chain, c, open, refresh, rereadAccess, sel, onSel }: AppViewProps) {
   const s = useApp()
+  const selRef = useRef(sel); selRef.current = sel
   const [n, setN] = useState(0)
   const [got, setGot] = useState<{ group?: Group; error?: string; signers?: WalletOption[]; entries?: KeyEntryView[]; entrySigners?: WalletOption[] }>({})
   useEffect(() => {
@@ -51,7 +53,7 @@ export function KeyGroupView({ ws, chain, c, open, refresh, rereadAccess, sel, o
   const label = (k: KeyView) => { const id = shown(k); return s.wallets.list().find((w) => w.id === id)?.label ?? id }
   return <KeyGroupBody group={got.group} error={got.error}>{got.group && <KeyGroupMembers key={got.group.address} chain={chain.name} group={got.group} entries={got.entries}
     me={s.me} walletLabel={label} signers={got.signers} signedOut={!s.signedIn} wallets={s.wallets.list()} onKeys={keysOf}
-    canEditName={!!got.entrySigners?.length} sel={sel} onSel={(x, replace) => onSel?.(x, replace)} onOpenGroup={open}
+    canEditName={!!got.entrySigners?.length} sel={sel} onSel={(x, replace, ifSel) => { if (!ifSel || stillSel(selRef.current, ifSel)) onSel?.(x, replace) }} onOpenGroup={open}
     onAdd={(raw, name, kw, by) => act.add(raw, name, kw, by, c.address as Address)}
     onEdit={async (key, name, wallet, by) => {
       const w = chosen(got.entrySigners ?? [], by)
@@ -98,7 +100,7 @@ export function KeyGroupMembers(p: {
   signers?: WalletOption[]; signedOut?: boolean; wallets: WalletOption[]; onKeys(wallet: string): Promise<KeyInfo[]>; canEditName?: boolean
   onAdd(raw: string, name: string, keyWallet: string, signWith?: string): Promise<void>; onRemove(key: Address, signWith?: string): Promise<void>
   onEdit(key: Address, name: string, wallet: string, signWith?: string): Promise<void>
-  sel?: string; onSel(sel?: string, replace?: boolean): void; onOpenGroup(alias: string): void
+  sel?: string; onSel(sel?: string, replace?: boolean, ifSel?: string): void; onOpenGroup(alias: string): void
 }) {
   const [by, setBy] = useState<string>()
   const [adding, setAdding] = useState(false)
@@ -136,14 +138,14 @@ export function KeyGroupMembers(p: {
  */
 export function MemberDetail(p: {
   chain: string; group: Group; k: KeyView; entry?: KeyEntryView; me?: Address; wallet: string; wallets: WalletOption[]; canEditName?: boolean
-  onRemove(): Promise<void>; onEdit(name: string, wallet: string): Promise<void>; onSel(sel?: string, replace?: boolean): void; onOpenGroup(alias: string): void
+  onRemove(): Promise<void>; onEdit(name: string, wallet: string): Promise<void>; onSel(sel?: string, replace?: boolean, ifSel?: string): void; onOpenGroup(alias: string): void
   dialog?: 'confirm' | 'edit'
 }) {
   const [dialog, setDialog] = useState(p.dialog)
   const { busy, error, run } = useRun(keyGroupError)
   const { k, entry, group: g } = p
   const done = () => setDialog(undefined)
-  const remove = () => p.onRemove().then(() => { done(); p.onSel(undefined, true) })
+  const remove = () => p.onRemove().then(() => { done(); p.onSel(undefined, true, k.key) })
   const last = g.keys.length === 1
   const canRemove = !busy && !last
   return <>

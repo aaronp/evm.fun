@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Address } from 'viem'
 import { PREDATES, type KeyEntryView, type Workspace } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
 import type { AppViewProps } from '../apps/kinds'
 import { alert, card, h3, muted, small, useRun } from '../identity/IdentityCard'
+import { stillSel } from '../shell/guards'
 import { cancelled, readError, useApp } from '../state'
 import { KeyDrawer } from '../keygroups/KeyDrawer'
 import { Table } from '../keygroups/Table'
@@ -24,7 +25,7 @@ export function KeyEntriesCard(p: {
   wallets: WalletOption[]; signers?: WalletOption[]; onKeys(wallet: string): Promise<KeyInfo[]>; onSetup(): Promise<void>
   onRegister(raw: string, name: string, wallet: string, signWith?: string): Promise<void>
   onEdit(key: Address, name: string, wallet: string, signWith?: string): Promise<void>; onRemove(key: Address, signWith?: string): Promise<void>
-  sel?: string; onSel?(sel?: string, replace?: boolean): void; onOpenGroup?(alias: string): void
+  sel?: string; onSel?(sel?: string, replace?: boolean, ifSel?: string): void; onOpenGroup?(alias: string): void
 }) {
   const [by, setBy] = useState<string>()
   const [registering, setRegistering] = useState(false)
@@ -34,7 +35,8 @@ export function KeyEntriesCard(p: {
   const label = (id: string) => p.wallets.find((w) => w.id === id)?.label ?? id
   const ready = p.setup === 'ready'
   const picked = p.sel ? p.entries?.find((e) => e.key.toLowerCase() === p.sel) : undefined
-  const select = (sel?: string, replace?: boolean) => p.onSel?.(sel, replace)
+  const selRef = useRef(p.sel); selRef.current = p.sel
+  const select = (sel?: string, replace?: boolean, ifSel?: string) => { if (!ifSel || stillSel(selRef.current, ifSel)) p.onSel?.(sel, replace) }
   return (
     <section aria-label="Key entries" style={card}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -80,7 +82,7 @@ export function KeyEntriesCard(p: {
  */
 export function EntryDetail(p: {
   entry: KeyEntryView; wallet: string; wallets: WalletOption[]; canChange: boolean; dialog?: 'edit'
-  onEdit(name: string, wallet: string): Promise<void>; onRemove(): Promise<void>; onSel(sel?: string, replace?: boolean): void; onOpenGroup(alias: string): void
+  onEdit(name: string, wallet: string): Promise<void>; onRemove(): Promise<void>; onSel(sel?: string, replace?: boolean, ifSel?: string): void; onOpenGroup(alias: string): void
 }) {
   const [dialog, setDialog] = useState(p.dialog)
   const { busy, error, run } = useRun(keyEntryError)
@@ -89,7 +91,7 @@ export function EntryDetail(p: {
     <KeyDrawer entry={p.entry} wallet={p.wallet} groups={p.entry.groups.map((name) => ({ name, alias: name }))}
       onOpenGroup={p.onOpenGroup} onClose={() => p.onSel(undefined)} actions={p.canChange && <>
         <button type="button" disabled={busy} onClick={() => setDialog('edit')} className="hov" style={small(!busy)}>Edit</button>
-        <button type="button" disabled={busy} onClick={() => run(p.onRemove, () => p.onSel(undefined, true))} className="hov" style={small(!busy)}>Remove</button>
+        <button type="button" disabled={busy} onClick={() => run(p.onRemove, () => p.onSel(undefined, true, p.entry.key))} className="hov" style={small(!busy)}>Remove</button>
         {alert(error)}
       </>} />
     {dialog === 'edit' && <EditKeyModal entry={p.entry} wallets={p.wallets} onClose={done}

@@ -13,8 +13,8 @@ export function Drawer(p: { title: string; onClose(): void; children: ReactNode 
     document.addEventListener('keydown', key)
     return () => {
       document.removeEventListener('keydown', key)
-      // the row that opened it (gone after a remove: focus stays where the browser puts it)
-      if (from?.isConnected) from.focus()
+      // the row that opened it, unless focus already went somewhere better (a newly clicked row)
+      if (from?.isConnected && (!document.activeElement || document.activeElement === document.body)) from.focus()
     }
   }, [])
   return (

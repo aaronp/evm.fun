@@ -13,7 +13,7 @@ export function GearMenu(p: { open: boolean; name: string; studio: boolean; admi
   useEffect(() => {
     if (!p.open) return
     const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) p.onToggle() }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onToggle() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); p.onToggle() } }
     document.addEventListener('mousedown', away); document.addEventListener('keydown', esc)
     return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
   }, [p.open])
