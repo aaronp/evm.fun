@@ -10,7 +10,7 @@ import { keyRows, walletError } from '../src/wallets/view'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { GenerateButton } from '../src/keys/GenerateButton'
-import { WalletPage, keyCell } from '../src/wallets/WalletsPage'
+import { WalletPage, keyCell, protectionCell } from '../src/wallets/WalletsPage'
 import { PROTECTIONS, protectionLabel, loadProtection, saveProtection } from '../src/keys/protection'
 
 /** A key store holding `accounts`, signing without a passphrase. */
@@ -160,12 +160,16 @@ describe('the Wallets section', () => {
     expect(keyRows([], groups)).toEqual([])
   })
 
-  test('a key’s label (its protection) rides along and shows after the address, muted', () => {
+  test('a key’s label (its protection) rides along in its own column; the key has a copy button', () => {
     expect(keyRows([{ address: A, label: 'Passkey' }], undefined)).toEqual([{ address: A, label: 'Passkey', algorithm: '', name: '', groups: '' }])
     expect(keyRows([{ address: C, label: 'No protection' }], groups)[0]!.label).toBe('No protection')
-    const h = renderToStaticMarkup(keyCell({ address: A, label: 'Passphrase', algorithm: '', name: '', groups: '' }))
-    expect(h).toMatch(/0x0000…00aa<\/span>.*color:#[0-9A-Fa-f]+[^>]*>(<svg.*<\/svg>)?Passphrase</)
-    expect(renderToStaticMarkup(keyCell({ address: A, algorithm: '', name: '', groups: '' }))).not.toContain('Passphrase')
+    const row = { address: A, label: 'Passphrase', algorithm: '', name: '', groups: '' }
+    const k = renderToStaticMarkup(keyCell(row))
+    expect(k).toContain('0x0000…00aa')
+    expect(k).toContain(`aria-label="Copy ${A}"`)
+    expect(k).not.toContain('Passphrase')
+    expect(renderToStaticMarkup(protectionCell(row))).toMatch(/(<svg.*<\/svg>)?Passphrase/)
+    expect(renderToStaticMarkup(protectionCell({ ...row, label: undefined }))).toBe('')
   })
 
   test('protection: the radio’s choices, and each mechanism’s label', () => {

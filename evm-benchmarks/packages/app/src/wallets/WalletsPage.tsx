@@ -15,12 +15,29 @@ import { keyRows, walletError, type KeyRow } from './view'
 
 type Listed = { id: string; label: string }
 
-/** A key row's Key cell: the short address, then the wallet's label for it (This browser: its protection), muted. */
-export const keyCell = (r: KeyRow) => <span style={{ display: 'inline-flex', gap: 8, alignItems: 'baseline' }}>
+/** Copies `value`; a tick for a moment after. */
+function CopyButton(p: { value: string }) {
+  const [done, setDone] = useState(false)
+  const copy = () => void navigator.clipboard?.writeText(p.value).then(() => { setDone(true); setTimeout(() => setDone(false), 1500) }, () => {})
+  return (
+    <button type="button" onClick={copy} aria-label={`Copy ${p.value}`} title={done ? 'Copied' : 'Copy'} className="hov"
+      style={{ display: 'inline-grid', placeItems: 'center', width: 26, height: 26, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: done ? C.text : C.muted, cursor: 'pointer' }}>
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {done ? <path d="M20 6 9 17l-5-5" /> : <><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" /></>}
+      </svg>
+    </button>
+  )
+}
+
+/** A key row's Key cell: the short address and a copy button for the full one. */
+export const keyCell = (r: KeyRow) => <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
   <span title={r.address} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.address)}</span>
-  {r.label && <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 13, color: C.muted }}>
-    {mechanismOfLabel(r.label) && <ProtectionIcon m={mechanismOfLabel(r.label)!} size={14} />}{r.label}</span>}
+  <CopyButton value={r.address} />
 </span>
+
+/** The wallet's label for a key (This browser: its protection), with its icon; empty when the wallet gives none. */
+export const protectionCell = (r: KeyRow) => r.label ? <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 13, color: C.muted }}>
+  {mechanismOfLabel(r.label) && <ProtectionIcon m={mechanismOfLabel(r.label)!} size={14} />}{r.label}</span> : null
 
 /** The second tier for Wallets: the wallets the app registers, `selected` marked. */
 export function WalletList(p: { wallets: Listed[]; selected: string; onPick(id: string): void }) {
@@ -75,6 +92,8 @@ export function WalletPage(p: {
   const ready = !p.connects || keys !== undefined
   const rows = keyRows(keys ?? [], p.groups)
   const key = { title: 'Key', cell: keyCell }
+  // only when the wallet labels its keys (This browser: how each is protected)
+  const protection = rows.some((r) => r.label) ? [{ title: 'Protection', cell: protectionCell }] : []
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: '28px 24px 64px', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <section style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
@@ -113,11 +132,11 @@ export function WalletPage(p: {
           : p.chain && !p.groups && p.onLoadGroups && <div><button type="button" onClick={p.onLoadGroups} className="hov" style={S.secondary()}>Show key groups</button></div>}
         {!ready ? muted(`Connect to read ${p.label}’s keys.`)
           : keys === undefined ? muted('Reading the wallet’s keys…')
-          : <Table rows={rows} empty={`${p.label} holds no keys it can list.`} columns={p.groups ? [key,
-              { title: 'Algorithm', cell: (r) => r.algorithm },
-              { title: 'Name', cell: (r) => r.name === 'unregistered' ? <span style={{ color: C.muted }}>{r.name}</span> : r.name },
-              { title: `In key groups (${p.chain})`, cell: (r) => r.groups },
-            ] : [key]} />}
+          : <Table rows={rows} empty={`${p.label} holds no keys it can list.`} columns={[key, ...protection, ...(p.groups ? [
+              { title: 'Algorithm', cell: (r: KeyRow) => r.algorithm },
+              { title: 'Name', cell: (r: KeyRow) => r.name === 'unregistered' ? <span style={{ color: C.muted }}>{r.name}</span> : r.name },
+              { title: `In key groups (${p.chain})`, cell: (r: KeyRow) => r.groups },
+            ] : [])]} />}
       </section>
     </div>
   )
