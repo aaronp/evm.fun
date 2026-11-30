@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server'
 import type { ContractView } from '@evmb/workspace'
 import { Shell } from '../src/App'
 import { contractCard } from '../src/contracts/view'
-import { ContractDetail } from '../src/contracts/ContractDetail'
+import { AbiPanel } from '../src/contracts/ContractDetail'
 import { OnboardingPage } from '../src/onboarding/OnboardingPage'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -46,10 +46,9 @@ describe('contracts', () => {
     expect(h).not.toContain('Issue code')
   })
 
-  test('another contract\'s detail shows name, address, recipe and params', () => {
-    const h = html(<ContractDetail contract={ledger} chainName="Household" />)
+  test('another contract\'s ABI panel shows name, address, recipe and params', () => {
+    const h = html(<AbiPanel contract={ledger} />)
     expect(h).toContain('>ledger<')
-    expect(h).toContain('Custom · Household')
     expect(h).toContain('0x9999000000000000000000000000000000005678')
     expect(h).toContain('kv@1')
     expect(h).toContain('{&quot;owner&quot;:&quot;me&quot;}')

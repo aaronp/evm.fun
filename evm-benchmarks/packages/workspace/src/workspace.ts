@@ -129,7 +129,7 @@ const named = (cs: ContractView[], name: string, recipe: string) => cs.find((c) 
 /** The chain's Key Entries (Aliases `keys`, recipe `key-entries`), if any. */
 const entriesOf = (cs: ContractView[]) => named(cs, 'keys', 'key-entries')
 /** Aliases uninstall (and removeKeyGroup) won't unlist: `me`, the bootstrap's governing group, and the chain's single contracts (policy, keys, profile, sessions). */
-const KEPT = ['me', 'admins', 'policy', 'keys', 'profile', 'sessions']
+export const KEPT = ['me', 'admins', 'policy', 'keys', 'profile', 'sessions']
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 /** Built-in contract `k` to install as `name`, its recipe `builtin:<id>`. */
 const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string, args: unknown[]): Promise<Install> =>

@@ -1,0 +1,40 @@
+// The app view's gear (⚙): the rest of an app, in ProfileMenu's style.
+import { useEffect, useRef } from 'react'
+import { KEPT } from '@evmb/workspace'
+import { C, S } from '../theme'
+
+export const PANELS = ['Permissions', 'Read & write', 'Events', 'ABI', 'Block explorer', 'APIs'] as const
+export type Panel = (typeof PANELS)[number]
+export type GearItem = Panel | 'Open in Studio' | 'Uninstall'
+
+/** The panels, Open in Studio (disabled unless `studio`), then Uninstall (not for kept names); closes on choose, Escape or a click outside. */
+export function GearMenu(p: { open: boolean; name: string; studio: boolean; onToggle(): void; onChoose(i: GearItem): void }) {
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!p.open) return
+    const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) p.onToggle() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onToggle() }
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
+  }, [p.open])
+  const item = (i: GearItem, enabled = true, color?: string) => (
+    <button key={i} type="button" role="menuitem" className="hov" disabled={!enabled} onClick={() => { p.onToggle(); p.onChoose(i) }}
+      style={{ ...S.menuItem, minHeight: 36, fontSize: 13, ...(color && { color }), ...(!enabled && { color: C.faint, cursor: 'default' }) }}>{i}</button>
+  )
+  return (
+    <div ref={root} style={{ position: 'relative' }}>
+      <button type="button" onClick={p.onToggle} aria-haspopup="menu" aria-expanded={p.open} aria-label="App menu" className="hov"
+        style={{ width: 34, height: 34, border: `1px solid ${C.field}`, borderRadius: 10, display: 'grid', placeItems: 'center', fontSize: 16, background: '#FFFFFF', cursor: 'pointer' }}>⚙</button>
+      {p.open && (
+        <div role="menu" aria-label="App" style={{ ...S.menu, top: 40, width: 210, zIndex: 2 }}>
+          {PANELS.map((x) => item(x))}
+          {item('Open in Studio', p.studio)}
+          {!KEPT.includes(p.name) && <>
+            <div role="separator" style={{ height: 1, background: C.divider, margin: '4px 0' }} />
+            {item('Uninstall', true, C.error)}
+          </>}
+        </div>
+      )}
+    </div>
+  )
+}

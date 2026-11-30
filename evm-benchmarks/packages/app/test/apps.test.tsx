@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
-import { hexToBytes, type Abi } from 'viem'
+import type { Abi } from 'viem'
 import { MintableToken } from '@evmb/contracts'
-import { defaultMapping, mappingText, sha256Hex, type ChainRecord, type ContractView, type Workspace } from '@evmb/workspace'
+import { defaultMapping, mappingText, type ChainRecord, type ContractView, type Workspace } from '@evmb/workspace'
 import { AppsPage, savedView } from '../src/apps/AppsPage'
 import { InstallDialog } from '../src/apps/InstallDialog'
 import { available, kinds } from '../src/apps/kinds'
@@ -100,17 +100,21 @@ describe('each built-in kind installs through its workspace call', () => {
     test(`${id} → ${call}`, async () => {
       calls.length = 0
       const k = kinds().find((x) => x.id === id)!
-      await k.install!(ws, root, { name: 'x', values: { target_: '0x0000000000000000000000000000000000000001', routes_: 'r: get()' } })
+      await k.install!(ws, root, { name: 'x', values: { target_: installed[0]!.address, routes_: 'r: get()' }, target: installed[0] })
       expect(calls).toEqual([call])
     })
   }
   test('HTTP API with blank routes: the default mapping of its target\'s ABI', async () => {
     const tok = builtin('tok', 'token', 7)
-    tok.recipe = `builtin:token;sha256=${await sha256Hex(hexToBytes(MintableToken.bytecode))}`
     let got: { routes?: string } = {}
-    const w = { contracts: async () => [tok], drafts: async () => [], addApi: async (_: string, a: { routes: string }) => { got = a } } as unknown as Workspace
-    await kinds().find((x) => x.id === 'http-api')!.install!(w, root, { name: 'tok-api', values: { target_: tok.address, routes_: '' } })
+    const w = { addApi: async (_: string, a: { routes: string }) => { got = a } } as unknown as Workspace
+    const k = kinds().find((x) => x.id === 'http-api')!
+    await k.install!(w, root, { name: 'tok-api', values: { target_: tok.address, routes_: '' }, target: tok, abi: async () => ({ abi: MintableToken.abi as Abi }) })
     expect(got.routes).toBe(mappingText(defaultMapping(MintableToken.abi as Abi)))
+    // no contract chosen: refused, nothing added
+    got = {}
+    expect(k.install!(w, root, { name: 'x', values: { routes_: '' } })).rejects.toThrow('Choose a contract.')
+    expect(got).toEqual({})
   })
 })
 

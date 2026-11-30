@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import { parseAbi } from 'viem'
 import type { ChainRecord, ContractView } from '@evmb/workspace'
-import { ContractDetail } from '../src/contracts/ContractDetail'
+import { AbiPanel, EventsPanel, ReadWritePanel } from '../src/contracts/ContractDetail'
 import { contractCard } from '../src/contracts/view'
 import { ChainDetail } from '../src/chains/ChainDetail'
 
@@ -27,11 +27,13 @@ const abi = parseAbi([
 ])
 const kv: ContractView = { name: 'kv', address: '0x9999000000000000000000000000000000005678', recipe: `market:${URL_}#kv@v0.1;contract=KeyValueStore;sha256=${SHA}`, params: '', access: me }
 const market = { url: URL_, entries: [{ id: 'kv', name: 'Key–value store', type: 'Storage', version: 'v0.1', roles: [], desc: '', source: 'KeyValueStore.sol' }] }
-const page = (o: Partial<Parameters<typeof ContractDetail>[0]> = {}) => html(<ContractDetail contract={kv} chainName="Household" market={market} {...o} />)
+type Got = { resolved?: Parameters<typeof ReadWritePanel>[0]['resolved']; events?: Parameters<typeof EventsPanel>[0]['events'] }
+// the app view's Read & write, Events and ABI panels together
+const page = (o: Got = {}) => html(<><ReadWritePanel resolved={o.resolved} />{o.resolved && 'abi' in o.resolved && <EventsPanel events={o.events} />}<AbiPanel contract={kv} market={market} resolved={o.resolved} /></>)
 const section = (h: string, name: string) => new RegExp(`<section aria-label="${name}"[\\s\\S]*?</section>`).exec(h)?.[0] ?? ''
 const fns = (s: string) => [...s.matchAll(/<h4[^>]*>([^<]*)</g)].map((m) => m[1])
 
-describe('contract page', () => {
+describe('contract panels', () => {
   test('Read lists the view functions and Write the nonpayable ones; payable ones aren\'t listed', () => {
     const h = page({ resolved: { abi }, events: [] })
     expect(fns(section(h, 'Read'))).toEqual(['get', 'keys', 'writers'])
@@ -43,10 +45,10 @@ describe('contract page', () => {
     expect(section(h, 'Read')).toMatch(/key <span[^>]*>string</)
   })
 
-  test('the header keeps name, address, params and the recipe, with the market source as a link', () => {
+  test('ABI keeps name, address, params and the recipe, with the market source as a link; then the ABI', () => {
     const h = page({ resolved: { abi } })
     expect(h).toContain('>kv<')
-    expect(h).toContain('Storage · Household')
+    expect(h).toContain('&quot;name&quot;: &quot;writers&quot;')
     expect(h).toContain('0x9999000000000000000000000000000000005678')
     expect(h).toContain(kv.recipe)
     expect(h).toContain('href="https://m.test/market/KeyValueStore.sol"')
@@ -79,6 +81,7 @@ describe('contract page', () => {
     expect(failed).not.toContain('aria-label="Write"')
     const none = page({ resolved: { none: true } })
     expect(none).not.toContain('aria-label="Read"')
+    expect(none).toContain('This contract has no recipe, so its functions can’t be shown.')
     expect(none).toContain(kv.recipe)
   })
 

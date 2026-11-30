@@ -1,8 +1,7 @@
 import type { AbiParameter, Address } from 'viem'
-import { defaultMapping, inputName, mappingText, parseRecipe, type ApiView, type ContractView, type Draft } from '@evmb/workspace'
+import { inputName, parseRecipe, type ApiView, type ContractView, type Draft } from '@evmb/workspace'
 import { defaultName } from '../studio/catalogue'
 import { loadIndex, loadRoutes } from '../studio/market'
-import type { Resolved } from '../studio/resolve'
 
 /** Is `c` the built-in HTTP API (recipe `builtin:http-api`)? */
 export const isApi = (c: ContractView) => { const r = parseRecipe(c.recipe); return r?.kind === 'builtin' && r.id === 'http-api' }
@@ -34,13 +33,7 @@ export function apisFor(target: Address, contracts: ContractView[]): ContractVie
   })
 }
 
-/** `routes`, or when blank the default mapping of the target's ABI (`abi` resolves it). */
-export async function routesOr(routes: string, abi: () => Promise<Resolved>): Promise<string> {
-  if (routes.trim()) return routes
-  const r = await abi()
-  if (!('abi' in r)) throw new Error('This contract’s functions can’t be read in this browser, so write its routes.')
-  return mappingText(defaultMapping(r.abi))
-}
+export { routesOr } from '../apps/kinds'
 
 /**
  * The Routes file `c`'s recipe points at: its draft's routes, or its marketplace entry's file when `marketUrl` is

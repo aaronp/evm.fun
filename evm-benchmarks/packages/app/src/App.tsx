@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
 import { SELF_ID, type AccessView, type ChainRecord, type CodeSource, type Contact, type ContractView, type Draft, type Group, type IdentityView, type Install, type KeyGroupView, type KeyView, type Ref, type SessionView, type Workspace } from '@evmb/workspace'
-import { compileInWorker } from '@evmb/solc'
-import { routesOr } from './apis/view'
+import { isApi } from './apis/view'
+import { ApiPage } from './apis/ApiPage'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
 import { Empty } from './shell/Empty'
@@ -31,14 +31,13 @@ import type { WalletOption } from './wallets/SignWith'
 import { NewGroupModal } from './contacts/NewGroupModal'
 import { accessOf, grantRef } from './contacts/access'
 import { contactRows } from './contacts/view'
-import { ContractPage } from './contracts/ContractDetail'
+import { AppView } from './apps/AppView'
 import { AppsPage, useSummaries } from './apps/AppsPage'
 import { InstallDialog } from './apps/InstallDialog'
 import { kindOf, type Kind } from './apps/kinds'
 import { OnboardingPage } from './onboarding/OnboardingPage'
 import { CreatePage, MarketDialog, useMarket } from './studio/DeployPage'
 import { EditorPage } from './studio/EditorPage'
-import { resolveAbi } from './studio/resolve'
 import type { NewDraft } from './studio/CreateTab'
 import type { Plain } from './onboarding/view'
 import { STATUS, afterCreate, afterDeployError, chainFromSearch, checkChainName, codeFromSearch, linkDialog, refusalCopy } from './chains/view'
@@ -226,7 +225,8 @@ export function App() {
     if (!ws || !contractsId) return
     let live = true
     const set = (o: { list?: ContractView[]; error?: string }) => { if (live) setContracts({ id: contractsId, ...o }) }
-    set({})
+    // a re-read of the same chain keeps the list shown (an open app stays open) until the new one lands
+    setContracts((x) => (x?.id === contractsId ? x : { id: contractsId }))
     ws.contracts(contractsId).then((list) => set({ list }), (e) => set({ error: cancelled(e) ? undefined : readError(e, nameOf(ws, contractsId)) }))
     return () => { live = false }
   }, [ws, contractsId, reread.contracts])
@@ -260,11 +260,11 @@ export function App() {
   useEffect(() => { if (ws && shown?.kind === 'create') ws.drafts().then(setDrafts, () => setDrafts([])) }, [ws, shown?.kind])
   const newDraft = (id: string) => async (d: NewDraft) => setPane({ id, kind: 'editor', draft: await ws!.saveDraft(d) })
   const deleteDraft = (id: string) => ws!.deleteDraft(id).then(() => setDrafts((l) => l.filter((d) => d.id !== id)), (e) => s.setNotice({ text: text(e), kind: 'warn' }))
-  // install, then add it to the list as the chain now has it, say so and open it (an API also from its target's page)
-  const installed = (c: ChainRecord, v: ContractView, fromDetail = false) => {
+  // install, then add it to the list as the chain now has it, say so and open it
+  const installed = (c: ChainRecord, v: ContractView) => {
     setContracts((l) => (l?.id === c.id && l.list ? { ...l, list: [...l.list, v] } : l))
     s.setNotice({ text: `Deployed “${v.name}” to ${c.name}.`, kind: 'ok' })
-    setPane((q) => (q?.id === c.id && (fromDetail || q.kind !== 'detail') ? { id: c.id, kind: 'detail', alias: v.name } : q))
+    setPane((q) => (q?.id === c.id && q.kind !== 'detail' ? { id: c.id, kind: 'detail', alias: v.name } : q))
   }
   const installOn = (c: ChainRecord) => async (x: Install) => installed(c, await ws!.install(c.id, x))
   // the Install dialog's install (one or more contracts, e.g. Policy's whole bundle): re-read the list, say so and open it
@@ -273,12 +273,6 @@ export function App() {
     if (selectedNow.current.id === c.id) setReread((r) => ({ ...r, contracts: r.contracts + 1 }))
     s.setNotice({ text: `Deployed “${name}” to ${c.name}.`, kind: 'ok' })
     setPane((q) => (q === undefined || q.id === c.id ? { id: c.id, kind: 'detail', alias: name } : q))
-  }
-  // an HTTP API over `target`; blank routes: the default mapping of the target's ABI
-  const addApiOn = (c: ChainRecord) => async (a: { name: string; target: ContractView; routes: string }) => {
-    const w = ws!
-    const routes = await routesOr(a.routes, async () => resolveAbi(a.target, { drafts: await w.drafts(), compile: compileInWorker, marketUrl: market.url }))
-    installed(c, await w.addApi(c.id, { name: a.name, target: a.target.address, routes }), true)
   }
   // Who has access: add or remove, then show the fresh access (and my role) if that chain and key are still the ones read
   const changeAccessOf = (id: string) => async (address: string, role?: 'read' | 'write') => {
@@ -456,12 +450,16 @@ export function App() {
           ? <AppsPage chain={chain} installed={listed?.list} error={listed?.error} market={market} canInstall={canInstall} summaries={summaries}
               onOpen={(alias) => setOpened({ id: chain!.id, alias })} onInstall={(kind) => setInstalling({ id: chain!.id, kind })}
               onCreate={() => setPane({ id: chain!.id, kind: 'create' })} onMarket={() => setMarketOpen(true)} />
-          // Onboarding's page works on root's: only root's opens it (found by recipe)
-          : chain!.id === 'root' && kindOf(openContract, market)?.id === 'onboarding'
-            ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />
-            : <ContractPage key={openContract.name} ws={ws!} chain={chain!} contract={openContract} market={market}
-                contracts={listed?.list} canAddApi={canInstall} origin={s.workerUrl} me={s.me} contacts={people?.contacts} groups={people?.groups} held={s.held}
-                onOpen={(alias) => setOpened({ id: chain!.id, alias })} onAddApi={(a) => addApiOn(chain!)({ ...a, target: openContract })} />)}
+          : <AppView key={`${chain!.id}/${openContract.name}`} ws={ws!} chain={chain!} c={openContract} kind={kindOf(openContract, market)} installed={listed?.list ?? []}
+              market={market} canAdd={canInstall}
+              // root's Onboarding (found by recipe) and an HTTP API open on their pages, which need this app's state
+              body={chain!.id === 'root' && kindOf(openContract, market)?.id === 'onboarding'
+                ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />
+                : isApi(openContract) ? <ApiPage ws={ws!} chain={chain!} contract={openContract} origin={s.workerUrl} me={s.me} contacts={people?.contacts} groups={people?.groups} held={s.held} />
+                : undefined}
+              onBack={() => setPane(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} onInstalled={(name) => installedKind(chain!, name)}
+              onChanged={() => setReread((r) => ({ ...r, contracts: r.contracts + 1 }))}
+              onStudio={(d) => newDraft(chain!.id)(d).catch((e) => s.setNotice({ text: text(e), kind: 'warn' }))} />)}
       </Shell>
       {dialog?.kind === 'new' && <NewChainModal chains={chains} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
       {dialog?.kind === 'open' && <OpenChainModal initialId={dialog.id} onOpen={ws && open} onClose={() => setDialog(undefined)} />}

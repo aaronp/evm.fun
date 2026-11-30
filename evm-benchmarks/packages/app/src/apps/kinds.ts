@@ -1,13 +1,13 @@
 // The app's one list of contract kinds: what can be installed on a chain as an app, and how an installed one looks.
 import type { ReactNode } from 'react'
 import { hexToBytes, toHex, type Abi, type Address } from 'viem'
-import { compileInWorker } from '@evmb/solc'
 import { HttpApi, KeyEntries, KeyGroup, MintableToken, Onboarding, Policy, Profile, Session, type Contract } from '@evmb/contracts'
-import { formatRecipe, parseMapping, parseRecipe, sha256Hex, type ChainRecord, type ContractView, type Workspace } from '@evmb/workspace'
+import { defaultMapping, formatRecipe, mappingText, parseMapping, parseRecipe, sha256Hex, type ChainRecord, type ContractView, type Workspace } from '@evmb/workspace'
 import { plural } from '../chains/view'
 import { typeOf, type ContractType } from '../contracts/view'
 import { KeyEntriesView } from '../keyentries/KeyEntriesCard'
 import type { MarketEntry } from '../studio/market'
+import type { Resolved } from '../studio/resolve'
 
 /** The prototype's Onboarding template description. */
 export const ONBOARDING_DESC = 'Issues access codes that let someone deploy a chain of their own. Set how long each code lasts and how many deployments it allows.'
@@ -18,9 +18,18 @@ export type Market = { url: string; entries: MarketEntry[] }
 export type Param = { name: string; label: string; value: string; pick?: (c: ContractView) => boolean; rows?: number; hint?: string }
 /** What a kind's `params` defaults read: the chain, its installed contracts, and me. */
 export type KindCtx = { chain: ChainRecord; installed: ContractView[]; me?: Address }
-/** The Install form's answers: the alias name and each param's value by name; `marketUrl`: the current marketplace (to resolve a target's ABI). */
-export type InstallInput = { name: string; values: Record<string, string>; marketUrl?: string }
-export type AppViewProps = { ws: Workspace; chain: ChainRecord; c: ContractView; open(alias: string): void }
+/** The Install form's answers: the alias name and each param's value by name; `target`: the contract a `pick` chose, and `abi` resolves its ABI. */
+export type InstallInput = { name: string; values: Record<string, string>; target?: ContractView; abi?(): Promise<Resolved> }
+/** An app's own view: `open` another app by alias; `refresh` re-reads the chain's installed list (after the view installs something). */
+export type AppViewProps = { ws: Workspace; chain: ChainRecord; c: ContractView; open(alias: string): void; refresh(): void }
+
+/** `routes`, or when blank the default mapping of the target's ABI (`abi` resolves it). */
+export async function routesOr(routes: string, abi: () => Promise<Resolved>): Promise<string> {
+  if (routes.trim()) return routes
+  const r = await abi()
+  if (!('abi' in r)) throw new Error('This contract’s functions can’t be read in this browser, so write its routes.')
+  return mappingText(defaultMapping(r.abi))
+}
 
 export type Kind = {
   id: string; name: string; type: ContractType; desc: string; source: 'builtin' | 'market'
@@ -78,14 +87,9 @@ const BUILTINS: Kind[] = [
     desc: 'Serves a contract’s data over HTTP routes, to the people you choose.', note: 'Choose who can edit its routes and who can call it from its page.',
     params: () => [{ name: 'target_', label: 'Contract', value: '', pick: (c) => parseRecipe(c.recipe)?.id !== 'http-api' }, { name: 'routes_', label: 'Routes', value: '', rows: 6, hint: 'Blank: every view function of the contract, at its name' }],
     install: async (ws, chain, i) => {
-      const target = (i.values.target_ ?? '') as Address
-      // blank routes: the default mapping of the target's ABI (imported here: resolve and apis/view import the catalogue, which imports kinds)
-      const [{ routesOr }, { resolveAbi }] = await Promise.all([import('../apis/view'), import('../studio/resolve')])
-      const routes = await routesOr(i.values.routes_ ?? '', async () => {
-        const c = (await ws.contracts(chain.id)).find((x) => x.address.toLowerCase() === target.toLowerCase())
-        return c ? resolveAbi(c, { drafts: await ws.drafts(), compile: compileInWorker, marketUrl: i.marketUrl ?? '' }) : { none: true }
-      })
-      await ws.addApi(chain.id, { name: i.name, target, routes })
+      if (!i.target) throw new Error('Choose a contract.')
+      const routes = await routesOr(i.values.routes_ ?? '', i.abi ?? (async () => ({ none: true })))
+      await ws.addApi(chain.id, { name: i.name, target: i.target.address, routes })
     },
     summary: async (ws, chain, c) => plural(parseMapping((await ws.api(chain.id, c.name)).routes).routes.length, 'route', 'routes') },
 ]

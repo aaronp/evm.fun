@@ -1,0 +1,80 @@
+import { describe, expect, test } from 'bun:test'
+import { renderToString } from 'react-dom/server'
+import { zeroAddress } from 'viem'
+import type { ChainRecord, ContractView, Workspace } from '@evmb/workspace'
+import { ActivityPanel } from '../src/apps/ActivityPanel'
+import { AppView } from '../src/apps/AppView'
+import { GearMenu } from '../src/apps/GearMenu'
+import { PermissionsPanel } from '../src/apps/PermissionsPanel'
+import type { Kind } from '../src/apps/kinds'
+import { Ctx, type AppState } from '../src/state'
+
+const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'").replaceAll('&amp;', '&')
+const noop = () => {}
+const SHA = 'ab'.repeat(32)
+const root: ChainRecord = { id: 'root', name: 'Root', desc: '', createdAt: 0, status: 'shared' }
+const view = (name: string, recipe: string, n: number, access: string = zeroAddress): ContractView =>
+  ({ name, address: `0x${String(n).padStart(40, '0')}`, recipe, params: '', access: access as ContractView['address'] })
+const kv = view('kv', '', 9)
+const admins = view('admins', `builtin:key-group;sha256=${SHA}`, 2)
+const state = { signins: 0, me: undefined, held: [], workerUrl: '', wallets: { list: () => [] } } as unknown as AppState
+const ws = new Proxy({}, { get: () => () => new Promise(noop) }) as unknown as Workspace
+const app = (o: Partial<Parameters<typeof AppView>[0]> = {}) => html(<Ctx.Provider value={state}>
+  <AppView ws={ws} chain={root} c={kv} installed={[kv, admins]} market={{ url: '', entries: [] }} onBack={noop} onOpen={noop} onChanged={noop} onInstalled={noop} onStudio={noop} {...o} />
+</Ctx.Provider>)
+const items = (h: string) => [...h.matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map((m) => m[1])
+
+describe('the app view', () => {
+  test('the header: Contracts / <name> and a gear that opens a menu', () => {
+    const h = app()
+    expect(h).toMatch(/>Contracts<\/button>\s*\/\s*<[^>]*>kv</)
+    expect(h).toMatch(/<button[^>]*aria-haspopup="menu"/)
+  })
+
+  test('a kind with a View renders it as the body; one without opens on Read & write', () => {
+    const own: Kind = { id: 'x', name: 'X', type: 'Custom', desc: '', source: 'builtin', View: () => <p>own view</p> }
+    expect(app({ kind: own })).toContain('own view')
+    expect(app({ kind: own })).not.toContain('aria-label="Read & write"')
+    expect(app()).toContain('aria-label="Read & write"')
+  })
+
+  test('the gear menu lists its items in order, with a separator before Uninstall', () => {
+    const h = html(<GearMenu open name="kv" studio onToggle={noop} onChoose={noop} />)
+    expect(items(h)).toEqual(['Permissions', 'Read & write', 'Events', 'ABI', 'Block explorer', 'APIs', 'Open in Studio', 'Uninstall'])
+    expect(h).toMatch(/Open in Studio<\/button><[^>]*role="separator"/)
+  })
+
+  test('Open in Studio is disabled when the source can\'t be resolved', () => {
+    expect(html(<GearMenu open name="kv" studio={false} onToggle={noop} onChoose={noop} />)).toMatch(/disabled=""[^>]*>Open in Studio/)
+    expect(html(<GearMenu open name="kv" studio onToggle={noop} onChoose={noop} />)).not.toMatch(/disabled=""[^>]*>Open in Studio/)
+  })
+
+  test('kept names don\'t offer Uninstall', () => {
+    for (const name of ['keys', 'me', 'admins', 'policy', 'profile', 'sessions']) {
+      expect(items(html(<GearMenu open name={name} studio onToggle={noop} onChoose={noop} />))).not.toContain('Uninstall')
+    }
+  })
+})
+
+describe('Block explorer', () => {
+  test('each row: event name, short tx hash, block; newest first as given', () => {
+    const tx = `0x${'12'.repeat(32)}` as const
+    const h = html(<ActivityPanel events={[{ name: 'Set', args: {}, block: 7, tx }, { name: 'Writer', args: {}, block: 3, tx }]} />)
+    expect(h).toContain('>Set<')
+    expect(h).toContain('0x1212…1212')
+    expect(h).toContain('Block 7')
+    expect(h.indexOf('>Set<')).toBeLessThan(h.indexOf('>Writer<'))
+    expect(html(<ActivityPanel events={[]} />)).toContain('No activity yet')
+  })
+})
+
+describe('Permissions', () => {
+  test('the Aliases entry\'s access, and for a policy-guarded contract the governing group\'s name', () => {
+    const h = html(<PermissionsPanel c={kv} installed={[kv, admins]} rule={admins.address} />)
+    expect(h).toContain('The chain’s access list')
+    expect(h).toContain('>admins<')
+    const own = html(<PermissionsPanel c={view('kv', '', 9, admins.address)} installed={[kv, admins]} rule={null} />)
+    expect(own).toContain('>admins<')
+    expect(own).toContain('Not guarded by the chain’s policy')
+  })
+})

@@ -76,7 +76,7 @@ export function KeyEntriesCard(p: {
  * The Key entries app (the `key-entries` kind's View): `c` is the chain's `keys`. Reads the chain's bootstrap, its entries,
  * the wallets that may sign for `c` and whether I may set it up, then shows KeyEntriesCard; each change re-reads.
  */
-export function KeyEntriesView({ ws, chain, c }: AppViewProps) {
+export function KeyEntriesView({ ws, chain, c, refresh }: AppViewProps) {
   const s = useApp()
   const [n, setN] = useState(0)
   const [got, setGot] = useState<{ setup?: 'ready' | 'missing' | 'old'; list?: KeyEntryView[]; error?: string; signers?: WalletOption[]; can?: boolean }>({})
@@ -95,7 +95,7 @@ export function KeyEntriesView({ ws, chain, c }: AppViewProps) {
   const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
   return <KeyEntriesCard chain={chain.name} setup={got.setup} canSetup={got.can} entries={got.list} error={got.error}
     wallets={s.wallets.list()} signers={got.signers} onKeys={keysOf}
-    onSetup={() => change(undefined, (w) => w.setupChain(chain.id))}
+    onSetup={() => change(undefined, (w) => w.setupChain(chain.id)).then(refresh)}
     onRegister={(raw, name, wallet, by) => change(by, (w) => w.registerKey(chain.id, raw, name, wallet, by))}
     onEdit={(key, name, wallet, by) => change(by, (w) => w.updateKeyEntry(chain.id, key, name, wallet, by))}
     onRemove={(key, by) => change(by, (w) => w.removeKeyEntry(chain.id, key, by))} />
