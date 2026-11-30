@@ -523,7 +523,7 @@ export function App() {
           ? <EditorPage key={shown.draft.id} chain={chain!} installed={listed?.list ?? []} canInstall={canInstall} draft={shown.draft}
               onSave={(d) => ws!.saveDraft(d)} onInstall={installOn(chain!)} onBack={() => setPane({ id: chain!.id, kind: 'create' })} />
           : openApp && 'collection' in openApp && !openContract
-          ? <CollectionView key={`${chain!.id}/${openApp.app}`} entry={openApp} summaries={summaries} canInstall={canInstall} onBack={() => setPane(undefined)}
+          ? <CollectionView key={`${chain!.id}/${openApp.app}`} entry={openApp} summaries={summaries} canInstall={canInstall} signedOut={!s.signedIn} onBack={() => setPane(undefined)}
               onOpen={(item) => setPane({ id: chain!.id, kind: 'detail', app: openApp.app, item })} onNew={() => openApp.kind && setInstalling({ id: chain!.id, kind: openApp.kind })} />
           : !openContract
           ? <AppsPage chain={chain} installed={listed?.list} error={listed?.error} market={market} canInstall={canInstall} summaries={summaries}

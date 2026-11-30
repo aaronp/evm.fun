@@ -179,7 +179,7 @@ describe('a collection', () => {
     expect(h).toContain('>ops<')
     expect(h).toContain('2 members')
     expect(h).toContain(groups[1]!.address)
-    expect(h).toContain('>New key group<')
+    expect(h).toMatch(/<button[^>]*aria-label="New key group"/)
     expect(h).not.toContain('aria-haspopup="menu"')
   })
 
@@ -190,8 +190,14 @@ describe('a collection', () => {
     expect(other).not.toContain('>New ')
   })
 
+  test('signed out: the ＋ is disabled with Sign in to add', () => {
+    const h = coll({ canInstall: false, signedOut: true })
+    expect(h).toContain('title="Sign in to add"')
+    expect(h).toMatch(/<button[^>]*disabled/)
+  })
+
   test('HTTP API keeps its acronym: New HTTP API', () => {
-    expect(coll({ entry: groupApps([builtin('a', 'http-api', 5)])[0] as Collection })).toContain('>New HTTP API<')
+    expect(coll({ entry: groupApps([builtin('a', 'http-api', 5)])[0] as Collection })).toContain('aria-label="New HTTP API"')
   })
 })
 
