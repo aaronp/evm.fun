@@ -15,6 +15,12 @@ import { formatRecipe, parseRecipe, sha256Hex, validName } from './recipes'
 import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
 import { checkSignature, pendingAction, type ActionMessage } from './actions'
 
+/** A read on a cloud chain while "You" is locked: reads never unlock; sign in (or start an action) first. */
+export class SignInNeeded extends Error {
+  override name = 'SignInNeeded'
+  constructor() { super('Sign in to read.') }
+}
+
 export type CodeSource = { code: string } | { vouch: true }
 type RootInfo = { onboarding: Address; access: Address }
 export type Role = 'admin' | 'writer' | 'reader'
@@ -237,6 +243,7 @@ export class Workspace {
    * install `admins`, `policy`, `keys`; set the rule; register my key.
    */
   async setupChain(id: string): Promise<void> {
+    await this.unlock('Set up this chain', id)
     if (!(await this.canInstall(id))) throw new Error('admin only')
     if ((await this.chainSetup(id)) === 'old') throw new Error(PREDATES)
     const { me } = this.o
@@ -275,6 +282,7 @@ export class Workspace {
     if (id !== 'root' && !CHAIN_ID_RE.test(id)) throw new Error('bad chain id')
     const had = await this.latest(id)
     if (had && !this.othersShared(had)) return had
+    await this.unlock(`Open chain ${id}`)
     if (!(await this.canRead(id))) throw new Error('no access to this chain')
     // ponytail: read-then-save, so two keys adding one chain at the same instant can drop one; one key is active per tab
     const now = await this.latest(id)
@@ -315,6 +323,7 @@ export class Workspace {
       const c = await this.stored(id)
       if (c.status !== 'local') throw new Error(`chain ${id} is ${c.status}, not local`)
       if (this.byOther(c)) throw new Error('admin only') // another key installed on it
+      await this.unlock(`Deploy ${c.name}`)
       const root = await this.rootInfo()
       if (code) return this.send(id, { code, onboarding: root.onboarding })
       if (!(await this.issuerOn(root))) throw new Error('Only issuers can vouch')
@@ -333,6 +342,7 @@ export class Workspace {
       if (c.status !== 'unfinished' && !copy) throw new Error(`chain ${id} is ${c.status}, not unfinished`)
       // its grant is the deployer's: a retry by another key would be refused, and must not reset the record
       if (this.byOther(c)) throw new Error(`deployed by ${short(c.by!)}; switch to that key to retry`)
+      await this.unlock(`Deploy ${c.name}`)
       if (!copy) return this.send(id)
       return this.serial(async () => {
         const r = await this.stored(id)
@@ -352,14 +362,22 @@ export class Workspace {
     return Follower.open(this.client(`Follow ${c.name}`), id, this.o.wasm, { store: this.o.followerStore })
   }
 
-  /** Keep a deployed or shared chain's follower live (liveSync) until the returned stop; an open that fails reports `down`. */
-  follow(id: string, onState?: (s: LiveState) => void): () => void {
+  /**
+   * Keep a deployed or shared chain's follower live (liveSync) until the returned stop; an open that fails reports `down`.
+   * While `me` is locked (SignInNeeded on open, sync or resubscribe) it stops and reports `signed-out`: follow again after sign-in.
+   */
+  follow(id: string, onState?: (s: LiveState | 'signed-out') => void): () => void {
     let stopped = false, stopLive: (() => void) | undefined, f: Follower | undefined
+    const signedOut = <A>(p: Promise<A>) => p.catch((e) => {
+      if (e instanceof SignInNeeded && !stopped) { stopped = true; stopLive?.(); onState?.('signed-out') }
+      throw e
+    })
     // ponytail: a failed open isn't retried; reopen by calling follow again
-    this.follower(id).then((fl) => {
+    signedOut(this.follower(id)).then((fl) => {
       if (stopped) return void fl.dispose()
       f = fl
-      stopLive = liveSync(fl, () => this.client(`Follow ${this.get(id).name}`).subscribeUrl(id), { onState })
+      const synced = { sync: () => signedOut(fl.sync()), get head() { return fl.head } }
+      stopLive = liveSync(synced, () => signedOut(this.client(`Follow ${this.get(id).name}`).subscribeUrl(id)), { onState: (s) => { if (!stopped) onState?.(s) } })
     }, () => { if (!stopped) onState?.('down') })
     return () => { stopped = true; stopLive?.(); void f?.dispose() }
   }
@@ -376,6 +394,7 @@ export class Workspace {
   /** Let the address `raw` read or write chain `id` (refused before signing: bad address, already a reader / writer / the admin). */
   async grant(id: string, raw: string, role: 'read' | 'write'): Promise<void> {
     const a = address(raw)
+    await this.unlock(`Give ${short(a)} ${role} access`)
     const v = await this.access(id)
     const had = hasRole(v, a, role)
     if (had) throw new Error(had)
@@ -388,6 +407,7 @@ export class Workspace {
    * already have it (or are the admin) are skipped, duplicates count once, and a failed send is recorded and the rest still sent.
    */
   async grantMany(id: string, addresses: Address[], role: 'read' | 'write'): Promise<GrantResult> {
+    await this.unlock(`Give ${role} access`)
     const v = await this.access(id)
     if (v.me !== 'admin') throw new Error('admin only')
     const r: GrantResult = { granted: [], skipped: [], failed: [] }
@@ -415,6 +435,7 @@ export class Workspace {
   /** Take every role from the address `raw` on chain `id` (writer, then reader), so it can't read; never the admin or me. */
   async revoke(id: string, raw: string): Promise<void> {
     const a = address(raw)
+    await this.unlock(`Remove ${short(a)}`)
     const v = await this.access(id)
     if (same(a, v.admin)) throw new Error('can’t remove the admin')
     if (this.isMe(a)) throw new Error('can’t remove yourself')
@@ -447,6 +468,7 @@ export class Workspace {
     return this.serial(async () => {
       const c = await this.record(id)
       if (c?.status === 'local') return this.localTxs(c, fn, [{ to: address, data, abi }])
+      await this.unlock(`${fn} on ${c?.name ?? id}`)
       await this.onChain(c, (f) => simulate(f, me, address, data, abi))
       const client = this.client(`${fn} on ${c?.name ?? id}`)
       mined(await client.submit(id, [await tx(client.account!, await client.nonce(id))]))
@@ -476,11 +498,13 @@ export class Workspace {
   /** Replace API `name`'s routes (as `write`; refused before signing: the mapping's parse error, `editors only`). */
   async setApiRoutes(id: string, name: string, routes: string): Promise<void> {
     parseMapping(routes)
+    await this.unlock(`Edit ${name}`, id)
     await this.write(id, await this.apiAt(id, name), HttpApi.abi, 'setRoutes', [routes])
   }
 
   /** Make `who` an editor or caller of API `name`, or not (as `write`; refused before signing: `admin only`). */
   async setApiRole(id: string, name: string, who: Address, role: 'editor' | 'caller', on: boolean): Promise<void> {
+    await this.unlock(`Edit ${name}`, id)
     await this.write(id, await this.apiAt(id, name), HttpApi.abi, role === 'editor' ? 'setEditor' : 'setCaller', [who, on])
   }
 
@@ -532,6 +556,7 @@ export class Workspace {
    * and a Session of that (each skipped when its alias is there, so an interrupted setup resumes), then point ChainAccess at the Session.
    */
   async setupIdentity(id: string): Promise<IdentityView> {
+    await this.unlock('Set up identity', id)
     if ((await this.lookup(id, true)) === 'unsupported') throw new Error(OLD_CHAIN)
     const cs = await this.contracts(id)
     const at = async (name: string, k: { abi: Abi; bytecode: Hex }, recipe: string, args: unknown[]) => cs.find((c) => c.name === name)?.address
@@ -558,6 +583,7 @@ export class Workspace {
   async createKeyGroup(id: string, name: string, first: { raw: string; name: string; wallet: string }): Promise<KeyGroupView> {
     const key = keyAddress(first.raw)
     if (!key) throw new Error('bad key')
+    await this.unlock(`Create ${name}`, id)
     const pre = await this.registration(id, key, first.raw, first.name, first.wallet, this.o.me)
     const c = await this.install(id, await builtin(name, KeyGroup, 'key-group', [key, salt()]), pre ? [pre] : [])
     const entries = entriesOf(await this.contracts(id))
@@ -567,6 +593,7 @@ export class Workspace {
   /** Unlist key group `name` from chain `id`'s Aliases, as the chain admin (the contract stays); `me` and the bootstrap's are refused. */
   async removeKeyGroup(id: string, name: string): Promise<void> {
     if (KEPT.includes(name)) throw new Error(`${name} can't be removed`)
+    await this.unlock(`Remove ${name}`, id)
     if (!(await this.contracts(id)).some((c) => c.name === name && isKeyGroup(c))) throw new Error('no such key group')
     const { aliases } = await cloud(this.client(`Read ${id}`).info(id))
     await this.calls(id, `Remove ${name}`, [{ to: aliases, abi: Aliases.abi as Abi, fn: 'remove', args: [name] }])
@@ -610,6 +637,7 @@ export class Workspace {
   async addKey(id: string, raw: string, name: string, keyWallet: string, signWith?: string, group?: Address): Promise<void> {
     const key = keyAddress(raw)
     if (!key) throw new Error('bad key')
+    await this.unlock(`Add ${name}`, id)
     const t = await this.target(id, group)
     return this.act(id, `Add ${name} to ${t.label}`, { to: t.at, abi: KeyGroup.abi, fn: 'add', args: [key] },
       t.me && !(await this.groupAdmin(id, t.at)) ? { to: t.access, abi: ChainAccess.abi, fn: 'addDeployer', args: [key] } : undefined, signWith,
@@ -633,14 +661,17 @@ export class Workspace {
   async registerKey(id: string, raw: string, name: string, walletId: string, signWith?: string): Promise<void> {
     const key = keyAddress(raw)
     if (!key) throw new Error('bad key')
+    await this.unlock(`Register ${name}`, id)
     await this.act(id, `Register ${name}`, entryCall(await this.keysAt(id), key, publicKeyIn(raw), name, walletId), undefined, signWith)
   }
 
   async updateKeyEntry(id: string, key: Address, name: string, walletId: string, signWith?: string): Promise<void> {
+    await this.unlock(`Edit ${name}`, id)
     await this.act(id, `Edit ${name}`, { to: await this.keysAt(id), abi: KeyEntries.abi, fn: 'update', args: [key, name, walletId] }, undefined, signWith)
   }
 
   async removeKeyEntry(id: string, key: Address, signWith?: string): Promise<void> {
+    await this.unlock(`Remove the entry of ${short(key)}`, id)
     await this.act(id, `Remove the entry of ${short(key)}`, { to: await this.keysAt(id), abi: KeyEntries.abi, fn: 'remove', args: [key] }, undefined, signWith)
   }
 
@@ -661,6 +692,7 @@ export class Workspace {
 
   /** Remove `key` from key group `group` (default `me`), signed through wallet `signWith` (as addKey); from `me`, also take its writer (and deployer) role. */
   async removeKey(id: string, key: Address, signWith?: string, group?: Address): Promise<void> {
+    await this.unlock(`Remove ${short(key)}`, id)
     const t = await this.target(id, group)
     return this.act(id, `Remove ${short(key)} from ${t.label}`, { to: t.at, abi: KeyGroup.abi, fn: 'remove', args: [key] },
       t.me && !(await this.groupAdmin(id, t.at)) ? { to: t.access, abi: ChainAccess.abi, fn: 'removeWriter', args: [key] } : undefined, signWith)
@@ -695,11 +727,13 @@ export class Workspace {
 
   /** Approve session key `a.key` for the site `a.origin` until `a.expiry` (seconds), signed through wallet `signWith`; a revert throws its reason (`key belongs to another site`). */
   async approveSession(id: string, a: { key: Address; origin: string; expiry: number; chainWrite: boolean; grants: SessionGrant[] }, signWith?: string): Promise<void> {
+    await this.unlock(`Approve a session for ${a.origin}`, id)
     const { v } = await this.identityOf(id)
     return this.act(id, `Approve a session for ${a.origin}`, { to: v.sessions, abi: Session.abi, fn: 'approve', args: [a.key, siteHash(a.origin, a.key), BigInt(a.expiry), a.chainWrite, a.grants] }, undefined, signWith)
   }
 
   async revokeSession(id: string, key: Address, signWith?: string): Promise<void> {
+    await this.unlock(`Revoke session ${short(key)}`, id)
     const { v } = await this.identityOf(id)
     return this.act(id, `Revoke session ${short(key)}`, { to: v.sessions, abi: Session.abi, fn: 'revoke', args: [key] }, undefined, signWith)
   }
@@ -709,6 +743,7 @@ export class Workspace {
    * `me` as the site's session key, for SESSION_DAYS, reading and writing `contract` (that Session.approve signed through the grant).
    */
   async sessionGrant(id: string, contract: Address, purpose: string, origin: string, signWith?: string): Promise<Grant> {
+    await this.unlock(purpose, id)
     const { v } = await this.identityOf(id)
     const { wallet, keys } = await this.holder(id, contract, 'session', signWith)
     const { chainId, salt } = await this.domainOf(id, v.sessions)
@@ -967,6 +1002,7 @@ export class Workspace {
    */
   async install(id: string, c: Install, pre: Call[] = []): Promise<ContractView> {
     if (!validName(c.name)) throw new Error('bad name')
+    await this.unlock(`Install ${c.name} on ${id}`, id)
     await this.installable(id, c.name)
     const params = c.params ?? JSON.stringify(c.args, (_, v) => (typeof v === 'bigint' ? v.toString() : v))
     return this.serial(async () => {
@@ -1033,7 +1069,7 @@ export class Workspace {
 
   private async issuerOn(root: RootInfo): Promise<boolean> {
     try { return await this.onRoot((f) => isIssuerOn(f, root.onboarding, root.access, this.o.me)) } catch (e) {
-      if (e instanceof FollowerRemoved) return false
+      if (e instanceof FollowerRemoved || e instanceof SignInNeeded) return false
       throw e
     }
   }
@@ -1044,6 +1080,7 @@ export class Workspace {
     if (!isValidCode(code)) throw new Error('bad code')
     const seconds = VALID_FOR.find((v) => v.key === o.validFor)?.seconds
     if (!seconds) throw new Error(`bad validFor ${o.validFor}`)
+    await this.unlock(`Issue ${o.label}`)
     return { code: await this.issue((await this.rootInfo()).onboarding, code, o.label, seconds, o.uses, signWith) }
   }
 
@@ -1055,6 +1092,7 @@ export class Workspace {
 
   /** Stop further redeems of a code (its grants stay valid), signed through wallet `signWith`. */
   async revokeCode(hash: Hex, signWith?: string): Promise<void> {
+    await this.unlock('Revoke a code')
     const { onboarding } = await this.rootInfo()
     await this.act('root', 'Revoke a code', { to: onboarding, abi: Onboarding.abi, fn: 'revoke', args: [hash] }, undefined, signWith)
   }
@@ -1086,16 +1124,28 @@ export class Workspace {
     try { return await fn() } finally { this.deploying.delete(id) }
   }
 
-  /** A client signing as `me`: each signature asks the key store, so no decrypted key outlives its scope here. */
+  /**
+   * A client signing as `me`: each signature asks the key store, so no decrypted key outlives its scope here. It never
+   * unlocks: while `me` isn't open each signature throws SignInNeeded (actions `unlock` first; a vault without `isOpen` unlocks as before).
+   */
   private client(purpose: string): NodeClient {
     const { keys, me, workerUrl } = this.o
-    const sign = async <A>(fn: (s: LocalAccount) => Promise<A>) => (await keys.resolve(me, purpose)).withSigner(fn)
+    const sign = async <A>(fn: (s: LocalAccount) => Promise<A>) => {
+      if ((await keys.isOpen?.(me)) === false) throw new SignInNeeded()
+      return (await keys.resolve(me, purpose)).withSigner(fn)
+    }
     return new NodeClient(workerUrl, toAccount({
       address: me,
       signMessage: (a) => sign((s) => s.signMessage(a)),
       signTransaction: ((...a: Parameters<LocalAccount['signTransaction']>) => sign((s) => s.signTransaction(...a))) as LocalAccount['signTransaction'],
       signTypedData: ((a: Parameters<LocalAccount['signTypedData']>[0]) => sign((s) => s.signTypedData(a))) as LocalAccount['signTypedData'],
     }))
+  }
+
+  /** Unlock `me` for an action (its prompt, `purpose`), so its reads before signing don't stop with SignInNeeded; none for local chain `id` (its signing prompts). */
+  private async unlock(purpose: string, id?: string): Promise<void> {
+    if (id && (await this.record(id))?.status === 'local') return
+    await (await this.o.keys.resolve(this.o.me, purpose)).withSigner(async () => {})
   }
 
   /** Root's Onboarding and ChainAccess addresses (one unsigned GET /health per call path). */

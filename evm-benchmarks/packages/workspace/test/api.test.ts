@@ -96,6 +96,8 @@ describe('APIs on a cloud chain', () => {
   })
 
   test('callApi goes through the worker: bob (not a chain reader) gets the same 200', async () => {
+    // a cloud read: B and C sign in first (reads never unlock)
+    for (const k of [B, C]) await (await keys.resolve(k.a.address, 'Sign in')).withSigner(async () => {})
     const b = await open(B.a.address)
     expect(await b.callApi(id, 'kv-public', 'values/colour')).toEqual({ status: 200, body: { result: 'blue2' } })
     expect(await b.callApi(id, 'kv-public', 'values', 'key=colour')).toEqual({ status: 404, body: { error: 'no such route' } })

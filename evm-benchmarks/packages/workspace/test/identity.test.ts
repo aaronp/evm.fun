@@ -133,7 +133,10 @@ describe('root admin group', () => {
     const c = w.as(who.a), data = encodeFunctionData({ abi: Profile.abi as Abi, functionName: 'setMetadata', args: ['{}'] })
     mined(await c.submit('root', [await who.a.signTransaction({ type: 'eip1559', chainId: 31337, nonce: await c.nonce('root'), to: profile, data, gas: 500_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })]))
   }
-  beforeAll(async () => { await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [RB.a.address]) })
+  beforeAll(async () => {
+    await w.adminCall(w.me, KeyGroup.abi as Abi, 'add', [RB.a.address])
+    await (await keys.resolve(RB.a.address, 'Sign in')).withSigner(async () => {}) // reads on root need RB signed in
+  })
 
   test('access(root) for a key of me: admin, listed once, the KeyGroup address is no member', async () => {
     const v = await (await open(RB.a.address)).access('root')
