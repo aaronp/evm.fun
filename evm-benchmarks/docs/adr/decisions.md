@@ -1967,3 +1967,50 @@ key-entries-and-deploy-order-bootstrap. Claude's calls: adding a key to a group 
 - Plan 39 (t-194): Identity and rules on other contracts; plan 40 (t-195): Contacts from the chain.
 - Card t-193; design `docs/superpowers/specs/2026-11-30-key-entries-bootstrap-design.md`.
 - approver: Aaron
+
+---
+id: ADR-0036
+title: "Reads never prompt; an explicit Sign in"
+status: accepted
+date: 2026-11-30
+tags: app, keys, workspace
+decision: reads-never-prompt-explicit-sign-in
+---
+
+## Goal
+Open the app without a passkey sheet or passphrase prompt: a request for a key follows a click (Sign in, or an action).
+
+## Hypothesis
+If a signed read stops while "You" isn't open instead of unlocking, and the app offers Sign in in the app bar and in place of each stopped read, then opening the app never prompts and actions still prompt exactly as before.
+
+## People
+- Aaron, who gets the passkey sheet on every load
+- Anyone whose "You" is protected with a passkey or a passphrase
+
+## Criteria
+- opening the app, and an idle lock while it's open, never prompt
+- one prompt per Sign in, then the stopped reads run again
+- actions prompt as part of their click, as today
+- a key protected with nothing is never signed out
+
+## Solution: reads stop with SignInNeeded; Sign in unlocks once
+- `@evmb/keys`: `BrowserKeyVault.isOpen(a)` (a cached signer, or a `none` key; never prompts) and `onLock` (Lock and idle). `KeyVault.isOpen?` is optional; a vault without it behaves as before.
+- `@evmb/workspace`: a signed request whose key isn't open throws `SignInNeeded` (`Sign in to read.`); every action unlocks first, with its own purpose; `isIssuer` is false and `follow` reports `signed-out` and stops while signed out.
+- App: `signedIn` from `isOpen(me)` (on choose, after each unlock, on Lock); Sign in in the app bar and as `Sign in to read <chain>.`; Sign in unlocks with purpose `Sign in`, then the stopped reads, following and `isIssuer` run again.
+
+Pros:
+- The prompt always follows a click
+- Small: no worker change
+
+Cons:
+- Signed out, cloud chains show Sign in instead of their data
+- The real key still signs every read once signed in; idle lock still 15 minutes
+
+## Decision
+reads-never-prompt-explicit-sign-in. Claude's calls: `signedIn` starts true until checked (a `none` key never flashes Sign in); after any sign-in (Sign in, or an action's unlock) the app re-reads everything it shows; reads made inside a page (contract events, an API) show `Sign in to read.` and aren't re-run.
+
+## Consequences
+- Builds on ADR-0034 (key protection); supersedes nothing.
+- Backlog: Sign in approves a session key (the worker accepts session keys for reads).
+- Card t-197 (browser check); design `docs/superpowers/specs/2026-11-30-sign-in-design.md`.
+- approver: Aaron
