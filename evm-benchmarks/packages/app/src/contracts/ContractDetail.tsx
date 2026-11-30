@@ -53,7 +53,7 @@ function Fn(p: { f: AbiFunction; action: 'Call' | 'Send'; onRun(args: unknown[])
 
 const muted = (t: string) => <p style={{ margin: 0, fontSize: 14, color: C.muted }}>{t}</p>
 /** why `resolved` gives no functions (its copy), or nothing */
-const unresolved = (r?: Resolved) => r && ('changed' in r ? note('The source has changed since this contract was deployed, so its functions can’t be shown.')
+export const unresolved = (r?: Resolved) => r && ('changed' in r ? note('The source has changed since this contract was deployed, so its functions can’t be shown.')
   : 'missing' in r ? note('This contract’s source isn’t available in this browser.')
   : 'error' in r ? alert(r.error)
   : 'none' in r ? muted('This contract has no recipe, so its functions can’t be shown.') : undefined)
@@ -79,12 +79,12 @@ export function ReadWritePanel(p: { resolved?: Resolved; onRead?(fn: string, arg
   </>
 }
 
-/** Events: decoded name, args and block, newest first as given; `error` when the read stopped. */
-export function EventsPanel(p: { events?: EventView[]; error?: string }) {
+/** Events: decoded name, args and block, newest first as given; `error` when the read stopped; why not, when `resolved` has no ABI. */
+export function EventsPanel(p: { events?: EventView[]; error?: string; resolved?: Resolved }) {
   return (
     <section aria-label="Events" style={card}>
       {h3('Events')}
-      {p.error ? <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, overflowWrap: 'anywhere' }}><Stopped t={p.error} /></p> : p.events && (p.events.length
+      {p.resolved && !('abi' in p.resolved) ? unresolved(p.resolved) : p.error ? <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, overflowWrap: 'anywhere' }}><Stopped t={p.error} /></p> : p.events && (p.events.length
         ? <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column' }}>
             {p.events.map((e, i) => (
               <li key={`${e.tx}/${i}`} style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', padding: '10px 0', borderTop: i ? `1px solid ${C.divider}` : 0 }}>

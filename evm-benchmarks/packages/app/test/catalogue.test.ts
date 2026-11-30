@@ -4,7 +4,7 @@ import type { ContractView } from '@evmb/workspace'
 import { formatRecipe, sha256Hex } from '@evmb/workspace'
 import { MintableToken } from '@evmb/contracts'
 import { hexToBytes } from 'viem'
-import { builtins, defaultName, items } from '../src/studio/catalogue'
+import { defaultName, items } from '../src/studio/catalogue'
 import { loadIndex, loadRoutes, loadSource, parseIndex } from '../src/studio/market'
 import { resolveAbi } from '../src/studio/resolve'
 
@@ -51,11 +51,8 @@ describe('market', () => {
 
 describe('catalogue', () => {
   const es = parseIndex({ contracts: [...JSON.parse(indexText).contracts, { id: 'z', name: 'Z', type: 'Weird', source: 'z.sol' }] })
-  test('items: built-ins first, market as Community, unknown type is Custom', () => {
-    const all = items(es, URL_)
-    expect(all.slice(0, builtins.length)).toEqual(builtins)
-    expect(builtins[0]!.note).toBe('Owner starts as you; hand it over with transferOwnership.')
-    expect(all.slice(builtins.length).map((i) => [i.id, i.type, i.publisher])).toEqual([['kv', 'Storage', 'Community'], ['open-kv', 'Storage', 'Community'], ['z', 'Custom', 'Community']])
+  test('items: market entries as Community, unknown type is Custom', () => {
+    expect(items(es, URL_).map((i) => [i.id, i.type, i.publisher])).toEqual([['kv', 'Storage', 'Community'], ['open-kv', 'Storage', 'Community'], ['z', 'Custom', 'Community']])
   })
   test('defaultName', () => {
     expect(defaultName('kv', [])).toBe('kv')

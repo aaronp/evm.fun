@@ -53,7 +53,7 @@ const PLUS = 'M12 5v14M5 12h14'
  * shows All, Installed or Available.
  */
 export function AppsPage(p: {
-  chain?: ChainRecord; installed?: ContractView[]; error?: string; market: Market & { error?: string }; canInstall?: boolean
+  chain?: ChainRecord; installed?: ContractView[]; error?: string; market: Market; canInstall?: boolean
   summaries?: Record<string, string>
   onOpen(alias: string): void; onInstall(kind: Kind): void; onCreate(): void; onMarket(): void
 }) {

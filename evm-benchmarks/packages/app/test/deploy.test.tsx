@@ -5,7 +5,7 @@ import { MintableToken } from '@evmb/contracts'
 import { sha256Hex } from '@evmb/workspace'
 import { AbiForm, parseArgs } from '../src/studio/AbiForm'
 import { CreatePage, build } from '../src/studio/DeployPage'
-import { builtins, items } from '../src/studio/catalogue'
+import { items } from '../src/studio/catalogue'
 import type { MarketEntry } from '../src/studio/market'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -22,17 +22,17 @@ describe('studio', () => {
   })
 
   test('build: a built-in from the package; a market entry compiled from its source, with its recipe', async () => {
-    const t = await build(builtins[0]!, URL_)
+    const t = await build({ source: 'builtin', id: 'token' }, URL_)
     expect(t.bytecode).toBe(MintableToken.bytecode)
     expect(t.recipe).toBe(`builtin:token;sha256=${await sha256Hex(hexToBytes(MintableToken.bytecode))}`)
     const source = 'contract A {} contract KeyValueStore {}'
     const f = (async (u: string) => u === 'https://m.test/market/KeyValueStore.sol' ? new Response(source) : new Response('', { status: 404 })) as unknown as typeof fetch
     const abi = [{ type: 'constructor', inputs: [], stateMutability: 'nonpayable' }]
     const compile = async () => ({ contracts: [{ file: 'f', name: 'A', abi: [], bytecode: '0x01' as const }, { file: 'f', name: 'KeyValueStore', abi, bytecode: '0x02' as const }], errors: [] })
-    const m = await build(items([kv], URL_)[builtins.length]!, URL_, compile, f)
+    const m = await build(items([kv], URL_)[0]!, URL_, compile, f)
     expect(m).toEqual({ abi, bytecode: '0x02', recipe: `market:${URL_}#kv@v0.1;contract=KeyValueStore;sha256=${await sha256Hex(source)}` })
     const bad = async () => ({ contracts: [], errors: [{ severity: 'error' as const, message: 'ParserError: oops', line: 3 }] })
-    await expect(build(items([kv], URL_)[builtins.length]!, URL_, bad, f)).rejects.toThrow('ParserError: oops')
+    await expect(build(items([kv], URL_)[0]!, URL_, bad, f)).rejects.toThrow('ParserError: oops')
   })
 })
 

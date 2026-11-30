@@ -13,7 +13,7 @@ const URL_ = 'https://m.test/market/index.json'
 const root: ChainRecord = { id: 'root', name: 'Root', desc: '', createdAt: 0, status: 'shared' }
 const kv: MarketEntry = { id: 'kv', name: 'Key–value store', type: 'Storage', version: 'v0.1', roles: ['Writer'], desc: 'Shared keys.', source: 'KeyValueStore.sol', contract: 'KeyValueStore' }
 const draft: Draft = { id: 'd1', name: 'Revenue share', source: starterSource('Revenue share'), updatedAt: Date.now() }
-const market = items([kv], URL_).filter((i) => i.source === 'market')
+const market = items([kv], URL_)
 const deployButton = (h: string) => /<button[^>]*>Deploy to Root<\/button>/.exec(h)![0]
 const editor = (result?: CompileResult, d: Draft = draft) => html(
   <EditorPage chain={root} installed={[]} canInstall draft={d} initialResult={result} onSave={async (d) => ({ ...draft, ...d })} onInstall={async () => {}} onBack={noop} />,

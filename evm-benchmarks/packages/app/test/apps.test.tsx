@@ -4,7 +4,7 @@ import type { Abi } from 'viem'
 import { MintableToken } from '@evmb/contracts'
 import { defaultMapping, mappingText, type ChainRecord, type ContractView, type Workspace } from '@evmb/workspace'
 import { AppsPage, savedView } from '../src/apps/AppsPage'
-import { InstallDialog } from '../src/apps/InstallDialog'
+import { InstallDialog, nameRefusal } from '../src/apps/InstallDialog'
 import { available, kinds } from '../src/apps/kinds'
 import { MarketDialog } from '../src/studio/DeployPage'
 import type { MarketEntry } from '../src/studio/market'
@@ -123,6 +123,12 @@ describe('the Install dialog', () => {
   const dialog = (id: string) => html(<Ctx.Provider value={state}>
     <InstallDialog kind={kinds().find((k) => k.id === id)!} chain={root} installed={[...installed, builtin('kv-api', 'http-api', 4)]} market={market} onDone={noop} onClose={noop} />
   </Ctx.Provider>)
+
+  test('Token needs a name and a symbol; a taken name is refused before any prompt', () => {
+    expect(dialog('token')).toMatch(/<button type="submit" disabled/)
+    expect(nameRefusal(' keys ', ['keys', 'admins'])).toBe('That name is taken.')
+    expect(nameRefusal('tok', ['keys'])).toBe('')
+  })
 
   test('HTTP API: its target is a required pick of the chain\'s contracts (not an API); name from defaultName', () => {
     const h = dialog('http-api')

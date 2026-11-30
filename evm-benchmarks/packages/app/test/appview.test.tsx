@@ -3,7 +3,8 @@ import { renderToString } from 'react-dom/server'
 import { zeroAddress } from 'viem'
 import type { ChainRecord, ContractView, Workspace } from '@evmb/workspace'
 import { ActivityPanel } from '../src/apps/ActivityPanel'
-import { AppView } from '../src/apps/AppView'
+import { EventsPanel } from '../src/contracts/ContractDetail'
+import { AppView, writeRule } from '../src/apps/AppView'
 import { GearMenu } from '../src/apps/GearMenu'
 import { PermissionsPanel } from '../src/apps/PermissionsPanel'
 import type { Kind } from '../src/apps/kinds'
@@ -39,19 +40,23 @@ describe('the app view', () => {
   })
 
   test('the gear menu lists its items in order, with a separator before Uninstall', () => {
-    const h = html(<GearMenu open name="kv" studio onToggle={noop} onChoose={noop} />)
+    const h = html(<GearMenu open admin name="kv" studio onToggle={noop} onChoose={noop} />)
     expect(items(h)).toEqual(['Permissions', 'Read & write', 'Events', 'ABI', 'Block explorer', 'APIs', 'Open in Studio', 'Uninstall'])
     expect(h).toMatch(/Open in Studio<\/button><[^>]*role="separator"/)
   })
 
   test('Open in Studio is disabled when the source can\'t be resolved', () => {
-    expect(html(<GearMenu open name="kv" studio={false} onToggle={noop} onChoose={noop} />)).toMatch(/disabled=""[^>]*>Open in Studio/)
-    expect(html(<GearMenu open name="kv" studio onToggle={noop} onChoose={noop} />)).not.toMatch(/disabled=""[^>]*>Open in Studio/)
+    expect(html(<GearMenu open admin name="kv" studio={false} onToggle={noop} onChoose={noop} />)).toMatch(/disabled=""[^>]*>Open in Studio/)
+    expect(html(<GearMenu open admin name="kv" studio onToggle={noop} onChoose={noop} />)).not.toMatch(/disabled=""[^>]*>Open in Studio/)
+  })
+
+  test('Uninstall is for chain admins only', () => {
+    expect(items(html(<GearMenu open name="kv" studio onToggle={noop} onChoose={noop} />))).not.toContain('Uninstall')
   })
 
   test('kept names don\'t offer Uninstall', () => {
     for (const name of ['keys', 'me', 'admins', 'policy', 'profile', 'sessions']) {
-      expect(items(html(<GearMenu open name={name} studio onToggle={noop} onChoose={noop} />))).not.toContain('Uninstall')
+      expect(items(html(<GearMenu open admin name={name} studio onToggle={noop} onChoose={noop} />))).not.toContain('Uninstall')
     }
   })
 })
@@ -66,15 +71,38 @@ describe('Block explorer', () => {
     expect(h.indexOf('>Set<')).toBeLessThan(h.indexOf('>Writer<'))
     expect(html(<ActivityPanel events={[]} />)).toContain('No activity yet')
   })
+  test('Events and Block explorer say why when the ABI can\'t be resolved', () => {
+    for (const P of [EventsPanel, ActivityPanel]) {
+      expect(html(<P resolved={{ none: true }} />)).toContain('has no recipe')
+      expect(html(<P resolved={{ missing: true }} />)).toContain('source isn’t available')
+    }
+  })
 })
 
 describe('Permissions', () => {
   test('the Aliases entry\'s access, and for a policy-guarded contract the governing group\'s name', () => {
     const h = html(<PermissionsPanel c={kv} installed={[kv, admins]} rule={admins.address} />)
-    expect(h).toContain('The chain’s access list')
+    expect(h).toContain('managed by the chain’s access list')
     expect(h).toContain('>admins<')
     const own = html(<PermissionsPanel c={view('kv', '', 9, admins.address)} installed={[kv, admins]} rule={null} />)
     expect(own).toContain('>admins<')
     expect(own).toContain('Not guarded by the chain’s policy')
+  })
+  test('a zero rule reads as no rule yet', () => {
+    expect(html(<PermissionsPanel c={kv} installed={[kv]} rule={zeroAddress} />)).toContain('has no rule for it yet')
+  })
+})
+
+describe('writeRule', () => {
+  const policy = view('policy', `builtin:policy;sha256=${SHA}`, 5)
+  const stub = (on: (fn: string) => unknown) => ({ read: async (_: string, _a: string, _abi: unknown, fn: string) => on(fn) }) as unknown as Workspace
+  test('the rule\'s group when guarded by the chain\'s policy; null when not', async () => {
+    expect(await writeRule(stub((fn) => (fn === 'policy' ? policy.address : admins.address)), 'root', kv, policy)).toBe(admins.address)
+    expect(await writeRule(stub(() => admins.address), 'root', kv, policy)).toBeNull()
+    expect(await writeRule(stub(() => { throw new Error('x') }), 'root', kv)).toBeNull()
+  })
+  test('no policy(): not guarded; any other read error throws', async () => {
+    expect(await writeRule(stub(() => { throw new Error('execution reverted') }), 'root', kv, policy)).toBeNull()
+    await expect(writeRule(stub(() => { throw new Error('network down') }), 'root', kv, policy)).rejects.toThrow('network down')
   })
 })

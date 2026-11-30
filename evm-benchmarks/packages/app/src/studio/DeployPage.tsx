@@ -7,9 +7,9 @@ import { text } from '../state'
 import { C, S } from '../theme'
 import { builtinContract, items, type Item } from './catalogue'
 import { CreateTab, forkDraft, type NewDraft } from './CreateTab'
+import type { Market } from '../apps/kinds'
 import { loadIndex, loadSource, type MarketEntry } from './market'
 
-export type Market = { url: string; entries: MarketEntry[]; error?: string }
 export type Built = { abi: Abi; bytecode: Hex; recipe: string }
 
 const MARKET_KEY = 'evmb-app-market'
@@ -60,7 +60,7 @@ export function CreatePage(p: {
         <button type="button" onClick={p.onBack} className="hov" style={{ border: 0, padding: 0, background: 'transparent', font: 'inherit', color: C.muted, cursor: 'pointer' }}>Contracts</button>
         {' / Create your own'}
       </h2>
-      <CreateTab market={items(p.market.entries, p.market.url).filter((i) => i.source === 'market')} drafts={p.drafts} onCreate={p.onNewDraft}
+      <CreateTab market={items(p.market.entries, p.market.url)} drafts={p.drafts} onCreate={p.onNewDraft}
         onFork={async (i) => p.onNewDraft(await forkDraft(i, p.market.url))} onOpen={p.onOpenDraft} onDelete={p.onDeleteDraft} />
     </div>
   )

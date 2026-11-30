@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import type { ContractView } from '@evmb/workspace'
 import { Shell } from '../src/App'
-import { contractCard } from '../src/contracts/view'
 import { AbiPanel } from '../src/contracts/ContractDetail'
 import { OnboardingPage } from '../src/onboarding/OnboardingPage'
 
@@ -10,7 +9,6 @@ const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->
 const noop = () => {}
 const ONB = '0x5000000000000000000000000000000000000005'
 const me = '0x1234567890abcdef1234567890abcdef12345678' as const
-const onboarding: ContractView = { name: 'onboarding', address: '0xAbCdEf0000000000000000000000000000001234', recipe: 'onboarding', params: '', access: me }
 const ledger: ContractView = { name: 'ledger', address: '0x9999000000000000000000000000000000005678', recipe: 'kv@1', params: '{"owner":"me"}', access: me }
 const profile = { open: false, me, keys: [me], onToggle: noop, onChoose: noop, onLock: noop }
 const shell = (o: { section?: 'chains' | 'contracts'; contractCount?: number }) => html(
@@ -18,11 +16,6 @@ const shell = (o: { section?: 'chains' | 'contracts'; contractCount?: number }) 
 )
 
 describe('contracts', () => {
-  test('contractCard: the kind by recipe; an unknown or empty recipe (even named onboarding) has the Custom look', () => {
-    expect(contractCard(onboarding, 'Root')).toEqual({ name: 'onboarding', type: 'Custom', sub: 'Custom · Root', perm: 'Chain access', short: '0xAbCd…1234' })
-    expect(contractCard(ledger, 'Household')).toEqual({ name: 'ledger', type: 'Custom', sub: 'Custom · Household', perm: 'Chain access', short: '0x9999…5678' })
-  })
-
   test('nav shows Contracts under Chains with the selected chain\'s count, and no Onboarding item', () => {
     const h = shell({ section: 'contracts', contractCount: 3 })
     const labels = [...h.matchAll(/<nav[\s\S]*?<\/nav>/g)][0]![0]

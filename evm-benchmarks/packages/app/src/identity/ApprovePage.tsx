@@ -174,7 +174,7 @@ export function ApprovePage() {
   const chain = list?.find((c) => c.id === picked)?.id ?? list?.[0]?.id
 
   const market = useMarket(!!r?.want.market)
-  const item = r?.want.market === undefined ? undefined : items(market.entries, market.url).find((i) => i.source === 'market' && i.id === r.want.market)
+  const item = r?.want.market === undefined ? undefined : items(market.entries, market.url).find((i) => i.id === r.want.market)
   // the picked chain's contracts matching the request (by ABI hash), and whether the key is a member there
   const [loaded, setLoaded] = useState<Loaded & { id: string; ws: Workspace }>()
   useEffect(() => {

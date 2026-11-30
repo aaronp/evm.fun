@@ -13,6 +13,9 @@ import { resolveAbi } from '../studio/resolve'
 import { FONT, S } from '../theme'
 import type { Kind, Market } from './kinds'
 
+/** Why `name` can't be installed among `taken` (copy), or '' — checked before any prompt. */
+export const nameRefusal = (name: string, taken: string[]) => (taken.includes(name.trim()) ? 'That name is taken.' : '')
+
 /**
  * Install `kind` on `chain`: the name (a single's is fixed, so not asked), the kind's params (a `pick` is a required
  * choice of `installed`), and `kind.install`; a kind without one (a marketplace entry) is compiled and its constructor
@@ -38,7 +41,8 @@ export function InstallDialog(p: { kind: Kind; chain: ChainRecord; installed: Co
   }, [])
   const ready = built && 'abi' in built ? built : undefined
   const inputs: readonly AbiParameter[] = (ready?.abi.find((x) => x.type === 'constructor') as { inputs?: AbiParameter[] } | undefined)?.inputs ?? []
-  const ok = !busy && (!!k.alias || !!name.trim()) && params.every((x) => !x.pick || !!values[x.name]) && (!!k.install || !!ready)
+  const refused = k.alias ? '' : nameRefusal(name, taken)
+  const ok = !busy && (!!k.alias || (!!name.trim() && !refused)) && params.every((x) => !(x.pick || x.required) || !!values[x.name]?.trim()) && (!!k.install || !!ready)
 
   const submit = async () => {
     const ws = s.workspace!
@@ -69,7 +73,7 @@ export function InstallDialog(p: { kind: Kind; chain: ChainRecord; installed: Co
   }
 
   return (
-    <Modal title={`Install ${k.name}`} intro={k.desc} error={err || (built && 'error' in built ? built.error : '')}
+    <Modal title={`Install ${k.name}`} intro={k.desc} error={err || refused || (built && 'error' in built ? built.error : '')}
       confirmLabel={busy ? 'Installing…' : 'Install'} canConfirm={ok} onConfirm={submit} onClose={p.onClose} canClose={!busy}>
       {!k.alias && <label style={S.label}>Name on this chain
         <input type="text" value={name} disabled={busy} spellCheck={false} onChange={(e) => { setName(e.target.value); setNamed(true) }} style={S.input} />

@@ -267,12 +267,23 @@ export function App() {
     setPane((q) => (q?.id === c.id && q.kind !== 'detail' ? { id: c.id, kind: 'detail', alias: v.name } : q))
   }
   const installOn = (c: ChainRecord) => async (x: Install) => installed(c, await ws!.install(c.id, x))
-  // the Install dialog's install (one or more contracts, e.g. Policy's whole bundle): re-read the list, say so and open it
+  // the Install dialog's install (one or more contracts, e.g. Policy's whole bundle) and Add API: say so, re-read the list
+  // and open it once the list has it (until then the current view stays, so the grid doesn't flash)
   const installedKind = (c: ChainRecord, name: string) => {
+    const w = ws!
     setInstalling(undefined)
-    if (selectedNow.current.id === c.id) setReread((r) => ({ ...r, contracts: r.contracts + 1 }))
     s.setNotice({ text: `Deployed “${name}” to ${c.name}.`, kind: 'ok' })
-    setPane((q) => (q === undefined || q.id === c.id ? { id: c.id, kind: 'detail', alias: name } : q))
+    w.contracts(c.id).then((list) => {
+      if (w !== current.current) return
+      setContracts((l) => (l?.id === c.id ? { id: c.id, list } : l))
+      setPane((q) => (q === undefined || q.id === c.id ? { id: c.id, kind: 'detail', alias: name } : q))
+    }, (e) => { if (!cancelled(e)) s.setNotice({ text: readError(e, c.name), kind: 'warn' }) })
+  }
+  // Uninstall: drop it from the list shown now, back to the grid, then re-read
+  const uninstalled = (c: ChainRecord, name: string) => {
+    setContracts((l) => (l?.id === c.id && l.list ? { ...l, list: l.list.filter((x) => x.name !== name) } : l))
+    setPane(undefined)
+    setReread((r) => ({ ...r, contracts: r.contracts + 1 }))
   }
   // Who has access: add or remove, then show the fresh access (and my role) if that chain and key are still the ones read
   const changeAccessOf = (id: string) => async (address: string, role?: 'read' | 'write') => {
@@ -458,7 +469,7 @@ export function App() {
                 : isApi(openContract) ? <ApiPage ws={ws!} chain={chain!} contract={openContract} origin={s.workerUrl} me={s.me} contacts={people?.contacts} groups={people?.groups} held={s.held} />
                 : undefined}
               onBack={() => setPane(undefined)} onOpen={(alias) => setOpened({ id: chain!.id, alias })} onInstalled={(name) => installedKind(chain!, name)}
-              onChanged={() => setReread((r) => ({ ...r, contracts: r.contracts + 1 }))}
+              onUninstalled={(name) => uninstalled(chain!, name)} onChanged={() => setReread((r) => ({ ...r, contracts: r.contracts + 1 }))}
               onStudio={(d) => newDraft(chain!.id)(d).catch((e) => s.setNotice({ text: text(e), kind: 'warn' }))} />)}
       </Shell>
       {dialog?.kind === 'new' && <NewChainModal chains={chains} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}

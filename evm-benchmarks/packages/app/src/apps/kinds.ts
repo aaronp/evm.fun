@@ -12,10 +12,11 @@ import type { Resolved } from '../studio/resolve'
 /** The prototype's Onboarding template description. */
 export const ONBOARDING_DESC = 'Issues access codes that let someone deploy a chain of their own. Set how long each code lasts and how many deployments it allows.'
 
-export type Market = { url: string; entries: MarketEntry[] }
+/** The marketplace: its index url and entries (`error`: why the index didn't load). */
+export type Market = { url: string; entries: MarketEntry[]; error?: string }
 /** An Install form field: its constructor argument name, label and default; `pick`: a required choice of the installed contracts it allows
- * (value: the address); `rows`: a multi-line field; `hint`: its placeholder. */
-export type Param = { name: string; label: string; value: string; pick?: (c: ContractView) => boolean; rows?: number; hint?: string }
+ * (value: the address); `required`: not blank; `rows`: a multi-line field; `hint`: its placeholder. */
+export type Param = { name: string; label: string; value: string; pick?: (c: ContractView) => boolean; required?: boolean; rows?: number; hint?: string }
 /** What a kind's `params` defaults read: the chain, its installed contracts, and me. */
 export type KindCtx = { chain: ChainRecord; installed: ContractView[]; me?: Address }
 /** The Install form's answers: the alias name and each param's value by name; `target`: the contract a `pick` chose, and `abi` resolves its ABI. */
@@ -55,6 +56,8 @@ const deploy = (k: Contract, id: string, order: string[]) => async (ws: Workspac
   const recipe = formatRecipe({ kind: 'builtin', id, sha256: await sha256Hex(hexToBytes(k.bytecode)) })
   await ws.install(chain.id, { name: i.name, abi: k.abi as Abi, bytecode: k.bytecode, args: order.map((n) => i.values[n] ?? ''), recipe })
 }
+/** Profile and Sessions: identity lives on cloud chains only */
+const cloud = (chain: ChainRecord) => (chain.status === 'local' ? 'Identity needs a cloud chain.' : undefined)
 const count = (k: Contract, fn: string, one: string, many: string) => async (ws: Workspace, chain: ChainRecord, c: ContractView) =>
   plural(((await ws.read(chain.id, c.address, k.abi as Abi, fn, [])) as unknown[]).length, one, many)
 
@@ -72,12 +75,12 @@ const BUILTINS: Kind[] = [
     install: (ws, chain) => ws.setupChain(chain.id),
     summary: async (ws, chain) => plural((await ws.keyEntries(chain.id)).length, 'key', 'keys'), View: KeyEntriesView },
   { id: 'profile', name: 'Profile', type: 'Identity', source: 'builtin', contract: Profile, single: true, alias: 'profile',
-    desc: 'Who you are on this chain.', install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
+    desc: 'Who you are on this chain.', can: cloud, install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
   { id: 'sessions', name: 'Sessions', type: 'Identity', source: 'builtin', contract: Session, single: true, alias: 'sessions',
-    desc: 'Lets sites act for you for a while, within the grants you approve.', install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
+    desc: 'Lets sites act for you for a while, within the grants you approve.', can: cloud, install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
   { id: 'token', name: 'Token', type: 'Token', source: 'builtin', contract: MintableToken, roles: ['Owner'],
     desc: 'A fungible token the owner can mint.', note: 'Owner starts as you; hand it over with transferOwnership.',
-    params: () => [{ name: 'name_', label: 'Name', value: '' }, { name: 'symbol_', label: 'Symbol', value: '' }],
+    params: () => [{ name: 'name_', label: 'Name', value: '', required: true }, { name: 'symbol_', label: 'Symbol', value: '', required: true }],
     install: deploy(MintableToken, 'token', ['name_', 'symbol_']) },
   { id: 'onboarding', name: 'Onboarding', type: 'Access', source: 'builtin', contract: Onboarding, roles: ['Issuer'], desc: ONBOARDING_DESC,
     can: (chain) => (chain.id === 'root' ? undefined : 'Onboarding can only be installed on Root.'),

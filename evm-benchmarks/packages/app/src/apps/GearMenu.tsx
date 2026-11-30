@@ -7,8 +7,8 @@ export const PANELS = ['Permissions', 'Read & write', 'Events', 'ABI', 'Block ex
 export type Panel = (typeof PANELS)[number]
 export type GearItem = Panel | 'Open in Studio' | 'Uninstall'
 
-/** The panels, Open in Studio (disabled unless `studio`), then Uninstall (not for kept names); closes on choose, Escape or a click outside. */
-export function GearMenu(p: { open: boolean; name: string; studio: boolean; onToggle(): void; onChoose(i: GearItem): void }) {
+/** The panels, Open in Studio (disabled unless `studio`), then Uninstall (`admin` only, not for kept names); closes on choose, Escape or a click outside. */
+export function GearMenu(p: { open: boolean; name: string; studio: boolean; admin?: boolean; onToggle(): void; onChoose(i: GearItem): void }) {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!p.open) return
@@ -29,7 +29,7 @@ export function GearMenu(p: { open: boolean; name: string; studio: boolean; onTo
         <div role="menu" aria-label="App" style={{ ...S.menu, top: 40, width: 210, zIndex: 2 }}>
           {PANELS.map((x) => item(x))}
           {item('Open in Studio', p.studio)}
-          {!KEPT.includes(p.name) && <>
+          {p.admin && !KEPT.includes(p.name) && <>
             <div role="separator" style={{ height: 1, background: C.divider, margin: '4px 0' }} />
             {item('Uninstall', true, C.error)}
           </>}

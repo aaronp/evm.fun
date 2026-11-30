@@ -57,6 +57,13 @@ describe('available', () => {
     expect(kinds().find((k) => k.id === 'onboarding')!.can!(home)).toBe('Onboarding can only be installed on Root.')
     expect(kinds().find((k) => k.id === 'onboarding')!.can!(root)).toBeUndefined()
   })
+  test('local chains: no Profile or Sessions, and can() says why', () => {
+    for (const id of ['profile', 'sessions']) {
+      expect(available(home, []).map((k) => k.id)).not.toContain(id)
+      expect(kinds().find((k) => k.id === id)!.can!(home)).toBe('Identity needs a cloud chain.')
+      expect(kinds().find((k) => k.id === id)!.can!(root)).toBeUndefined()
+    }
+  })
   test('market entries are available too', () => {
     expect(available(home, [], market).at(-1)?.id).toBe('kv')
   })

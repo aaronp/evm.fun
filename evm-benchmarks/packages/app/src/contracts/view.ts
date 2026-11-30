@@ -1,6 +1,5 @@
 import type { ContractView } from '@evmb/workspace'
-import { ONBOARDING_DESC, kindOf, type Market } from '../apps/kinds'
-import { C, ICONS, short } from '../theme'
+import { C, ICONS } from '../theme'
 
 /** The prototype's TYPES, in its order (the second tier groups by it). */
 export const TYPES = {
@@ -17,15 +16,7 @@ export const TYPES = {
 } as const
 export type ContractType = keyof typeof TYPES
 
-export { ONBOARDING_DESC }
-
 export const typeOf = (t: string | undefined): ContractType => (t !== undefined && Object.hasOwn(TYPES, t) ? (t as ContractType) : 'Custom')
-
-/** An alias as the prototype's card: its type is its kind's (by recipe, see kindOf); no kind is the Custom look. */
-export function contractCard(c: ContractView, chainName: string, market?: Market) {
-  const type: ContractType = kindOf(c, market)?.type ?? 'Custom'
-  return { name: c.name, type, sub: `${type} · ${chainName}`, perm: 'Chain access', short: short(c.address) }
-}
 
 /** A contract page's card (Read, Write, Events, APIs …). */
 export const card = { margin: 0, padding: 24, display: 'flex', flexDirection: 'column', gap: 16, background: '#FFFFFF', border: `1px solid ${C.border}`, borderRadius: 14 } as const
@@ -33,10 +24,4 @@ export const card = { margin: 0, padding: 24, display: 'flex', flexDirection: 'c
 /** The prototype's S.tile for a type. */
 export const tile = (type: ContractType, size: number, r: number) => ({
   flex: 'none', display: 'grid', placeItems: 'center', width: size, height: size, borderRadius: r, background: TYPES[type].tint, color: TYPES[type].ink,
-}) as const
-
-/** The prototype's S.badge for a card's permission. */
-export const permBadge = (perm: string) => ({
-  display: 'inline-flex', alignItems: 'center', padding: '3px 8px', borderRadius: 999, fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap',
-  ...(perm === 'Chain access' ? { background: '#F2F4F7', color: '#344054' } : { background: '#FFFAEB', color: '#B54708' }),
 }) as const

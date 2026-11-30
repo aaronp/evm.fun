@@ -6,8 +6,7 @@ import { defaultMapping, encodeArgs, mappingText, matchRoute, parseMapping, type
 import { ApiDetail, TryResult } from '../src/apis/ApiPage'
 import { ApisCard } from '../src/apis/ApisCard'
 import { apiName, apisFor, isApi, ownRoutes, requestPath, routeUrl, routesOr } from '../src/apis/view'
-import { contractCard } from '../src/contracts/view'
-import { kinds } from '../src/apps/kinds'
+import { kindOf, kinds } from '../src/apps/kinds'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
@@ -52,7 +51,7 @@ describe('HTTP APIs', () => {
   test('an HTTP API contract is type API from its recipe', () => {
     expect(isApi(api('kv-public'))).toBe(true)
     expect(isApi(kv)).toBe(false)
-    expect(contractCard(api('kv-public'), 'Household').type).toBe('API')
+    expect(kindOf(api('kv-public'))?.type).toBe('API')
   })
 
   test('apisFor matches HTTP APIs by their params\' target, ignoring case; unparsable params don\'t match', () => {

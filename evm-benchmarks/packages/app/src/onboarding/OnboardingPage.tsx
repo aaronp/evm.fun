@@ -6,7 +6,7 @@ import { cancelled, text, type Notice } from '../state'
 import { CodeList, CodesHidden } from './CodeList'
 import { IssueForm, card, type Issue } from './IssueForm'
 import { codeLink, type CodeView, type Plain } from './view'
-import { ONBOARDING_DESC } from '../contracts/view'
+import { ONBOARDING_DESC } from '../apps/kinds'
 import { SignWith, chosen, type WalletOption } from '../wallets/SignWith'
 
 /** Issue and revoke signed through wallet `signWith` (undefined: the default), primed first, synchronously in the click. */

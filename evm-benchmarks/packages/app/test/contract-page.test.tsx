@@ -3,7 +3,7 @@ import { renderToString } from 'react-dom/server'
 import { parseAbi } from 'viem'
 import type { ChainRecord, ContractView } from '@evmb/workspace'
 import { AbiPanel, EventsPanel, ReadWritePanel } from '../src/contracts/ContractDetail'
-import { contractCard } from '../src/contracts/view'
+import { kindOf, type Market } from '../src/apps/kinds'
 import { ChainDetail } from '../src/chains/ChainDetail'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -86,15 +86,15 @@ describe('contract panels', () => {
   })
 
   test('an installed contract is typed by its recipe: a built-in\'s type, a market entry\'s, else Custom', () => {
+    const typeOf = (c: ContractView, m?: Market) => kindOf(c, m)?.type ?? 'Custom'
     const v = (recipe: string, name = 'x'): ContractView => ({ ...kv, name, recipe })
-    expect(contractCard(v(`builtin:token;sha256=${SHA}`), 'Root').type).toBe('Token')
-    expect(contractCard(v(`builtin:token;sha256=${SHA}`), 'Root').sub).toBe('Token · Root')
-    expect(contractCard(kv, 'Root', market).type).toBe('Storage')
+    expect(typeOf(v(`builtin:token;sha256=${SHA}`))).toBe('Token')
+    expect(typeOf(kv, market)).toBe('Storage')
     // not in the current index (or another index): Custom
-    expect(contractCard(kv, 'Root').type).toBe('Custom')
-    expect(contractCard(kv, 'Root', { url: 'https://other.test/index.json', entries: market.entries }).type).toBe('Custom')
-    expect(contractCard(v('onboarding', 'onboarding'), 'Root').type).toBe('Custom')
-    expect(contractCard(v('kv@1', 'ledger'), 'Root').type).toBe('Custom')
+    expect(typeOf(kv)).toBe('Custom')
+    expect(typeOf(kv, { url: 'https://other.test/index.json', entries: market.entries })).toBe('Custom')
+    expect(typeOf(v('onboarding', 'onboarding'))).toBe('Custom')
+    expect(typeOf(v('kv@1', 'ledger'))).toBe('Custom')
   })
 
   test('a deployed chain whose names weren\'t copied offers Retry copying names', () => {

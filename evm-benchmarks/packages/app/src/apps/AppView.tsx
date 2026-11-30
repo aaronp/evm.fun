@@ -3,7 +3,7 @@ import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { keccak256, toHex, type Abi, type Address, type Hex } from 'viem'
 import { compileInWorker } from '@evmb/solc'
 import { KeyEntries, Policy } from '@evmb/contracts'
-import { SignInNeeded, defaultMapping, mappingText, parseRecipe, type ChainRecord, type ContractView, type Draft, type EventView, type Workspace } from '@evmb/workspace'
+import { absent, defaultMapping, mappingText, parseRecipe, type ChainRecord, type ContractView, type Draft, type EventView, type Workspace } from '@evmb/workspace'
 import { ApisCard } from '../apis/ApisCard'
 import { apiName, apisFor, ownRoutes } from '../apis/view'
 import { AbiPanel, EventsPanel, ReadWritePanel } from '../contracts/ContractDetail'
@@ -22,6 +22,16 @@ import { PermissionsPanel } from './PermissionsPanel'
 const WRITE = keccak256(toHex('mychain.write')).slice(0, 10) as Hex
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
+/**
+ * For `c` on chain `id`, the key group its WRITE rule in the chain's `policy` resolves to (zero: no rule yet); null when not
+ * guarded: no policy installed, `c` has no `policy()`, or another one. Other read errors throw.
+ */
+export async function writeRule(ws: Workspace, id: string, c: ContractView, policy?: ContractView): Promise<Address | null> {
+  if (!policy) return null
+  const at = await ws.read(id, c.address, KeyEntries.abi as Abi, 'policy', []).catch((e) => { if (absent(e)) return undefined; throw e })
+  return typeof at === 'string' && same(at, policy.address) ? await ws.read(id, policy.address, Policy.abi as Abi, 'ruleOf', [c.address, WRITE]) as Address : null
+}
+
 /** `c`'s source as a new draft (`from` its recipe): a marketplace entry's or this browser's draft; else undefined (a built-in's isn't in the app). */
 export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof fetch): Promise<NewDraft | undefined> {
   const r = parseRecipe(c.recipe)
@@ -34,11 +44,11 @@ export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof f
 /**
  * App `c` on `chain`: `Contracts / <name>`, its icon and label, the gear; below, its own view (`body`, else its kind's
  * View, else Read & write) or the panel chosen from the gear. `installed`: the chain's contracts (names, APIs, the policy);
- * `onChanged` re-reads them; `onInstalled` after Add API; `onStudio` opens a fork in the editor.
+ * `onChanged` re-reads them; `onInstalled` after Add API; `onUninstalled` after Uninstall (back to the grid); `onStudio` opens a fork in the editor.
  */
 export function AppView(p: {
   ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; installed: ContractView[]; market: Market; canAdd?: boolean; body?: ReactNode
-  onBack(): void; onOpen(alias: string): void; onChanged(): void; onInstalled(name: string): void; onStudio(d: NewDraft): void
+  onBack(): void; onOpen(alias: string): void; onChanged(): void; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void
 }) {
   const { ws, chain, c } = p
   const signins = useContext(Ctx)?.signins
@@ -52,9 +62,10 @@ export function AppView(p: {
   useEffect(() => {
     let live = true
     const set = (o: typeof got) => { if (live) setGot((x) => ({ ...x, ...o })) }
+    const fail = (e: unknown) => { if (live && !cancelled(e)) setError(text(e)) }
     ws.drafts().then((drafts) => {
-      void ownRoutes(c, { drafts, marketUrl: p.market.url }).then((routes) => set({ routes }))
-      void studioDraft(c, drafts).then((studio) => set({ studio }))
+      ownRoutes(c, { drafts, marketUrl: p.market.url }).then((routes) => set({ routes })).catch(fail)
+      studioDraft(c, drafts).then((studio) => set({ studio })).catch(fail)
       return resolveAbi(c, { drafts, compile: compileInWorker, marketUrl: p.market.url })
     }).then((resolved) => set({ resolved }), (e) => set({ resolved: { error: text(e) } }))
     return () => { live = false }
@@ -70,10 +81,7 @@ export function AppView(p: {
   useEffect(() => {
     if (panel !== 'Permissions') return
     let live = true
-    const policy = p.installed.find((x) => kindOf(x)?.id === 'policy')
-    const guard = policy ? ws.read(chain.id, c.address, KeyEntries.abi as Abi, 'policy', []).catch((e) => { if (e instanceof SignInNeeded) throw e }) : Promise.resolve()
-    guard.then(async (at) => (policy && typeof at === 'string' && same(at, policy.address)
-      ? await ws.read(chain.id, policy.address, Policy.abi as Abi, 'ruleOf', [c.address, WRITE]) as Address : null))
+    writeRule(ws, chain.id, c, p.installed.find((x) => kindOf(x)?.id === 'policy'))
       .then((rule) => { if (live) setPerm({ rule }) }, (e) => { if (live) setPerm(cancelled(e) ? {} : { error: readError(e, chain.name) }) })
     return () => { live = false }
   }, [panel, signins])
@@ -83,7 +91,7 @@ export function AppView(p: {
     if (i === 'Open in Studio') { if (got.studio) p.onStudio(got.studio) }
     else if (i === 'Uninstall') {
       if (!confirm(`Uninstall ${c.name}? The contract stays on the chain; only its entry goes.`)) return
-      ws.uninstall(chain.id, c.name).then(() => { p.onChanged(); p.onBack() }, (e) => { if (!cancelled(e)) setError(text(e)) })
+      ws.uninstall(chain.id, c.name).then(() => p.onUninstalled(c.name), (e) => { if (!cancelled(e)) setError(text(e)) })
     } else setPanel(i)
   }
   // Add API: the http-api kind's install, over this contract
@@ -108,7 +116,7 @@ export function AppView(p: {
           </span>
           <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600, overflowWrap: 'anywhere' }}>{c.name}</h2>
         </div>
-        <GearMenu open={menu} name={c.name} studio={!!got.studio} onToggle={() => setMenu((o) => !o)} onChoose={choose} />
+        <GearMenu open={menu} name={c.name} admin={p.canAdd === true} studio={!!got.studio} onToggle={() => setMenu((o) => !o)} onChoose={choose} />
       </div>
       {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, overflowWrap: 'anywhere' }}>{error}</p>}
       {!panel ? own : (
@@ -117,9 +125,9 @@ export function AppView(p: {
           {panel === 'Read & write' && <ReadWritePanel resolved={got.resolved}
             onRead={(fn, args) => ws.read(chain.id, c.address, abi!, fn, args)}
             onWrite={async (fn, args) => { await ws.write(chain.id, c.address, abi!, fn, args) }} />}
-          {panel === 'Events' && <EventsPanel events={ev.list} error={ev.error} />}
+          {panel === 'Events' && <EventsPanel events={ev.list} error={ev.error} resolved={got.resolved} />}
           {panel === 'ABI' && <AbiPanel contract={c} market={p.market} resolved={got.resolved} />}
-          {panel === 'Block explorer' && <ActivityPanel events={ev.list} error={ev.error} />}
+          {panel === 'Block explorer' && <ActivityPanel events={ev.list} error={ev.error} resolved={got.resolved} />}
           {panel === 'APIs' && <ApisCard apis={apisFor(c.address, p.installed)} canAdd={p.canAdd} name={apiName(c.name, p.installed.map((x) => x.name))}
             routes={got.routes ?? (abi ? mappingText(defaultMapping(abi)) : '')} onOpen={p.onOpen} onAdd={addApi} />}
         </div>
