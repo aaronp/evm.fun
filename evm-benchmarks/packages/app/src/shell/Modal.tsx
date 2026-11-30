@@ -1,13 +1,21 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { C, ICONS, R, S, SHADOW } from '../theme'
 
-/** The prototype's MODALS frame: title, intro, body, error, Cancel + confirm. Enter submits. */
+/** The prototype's MODALS frame: title, intro, body, error, Cancel + confirm. Enter submits; Escape closes (when it may) and is handled, so a drawer under it stays. */
 export function Modal(p: {
   title: string; intro: string; error?: string; children?: ReactNode
   cancelLabel?: string; confirmLabel: string; canConfirm: boolean; onConfirm(): void; onClose(): void
   /** false: Close and Cancel are disabled (e.g. while a request is in flight) */
   canClose?: boolean
 }) {
+  const close = useRef(() => {})
+  close.current = () => { if (p.canClose !== false) p.onClose() }
+  useEffect(() => {
+    // capture: runs before the bubbling listeners (a Drawer's) and marks the event handled
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close.current() } }
+    document.addEventListener('keydown', key, true)
+    return () => document.removeEventListener('keydown', key, true)
+  }, [])
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgba(16,24,40,.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '24px 16px', overflowY: 'auto' }}>
       <form

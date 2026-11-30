@@ -2,7 +2,7 @@
 import type { ContractView } from '@evmb/workspace'
 import { TYPES, tile } from '../contracts/view'
 import { Table } from '../keygroups/Table'
-import { C } from '../theme'
+import { C, link } from '../theme'
 import type { Collection } from './group'
 
 /** `New key group`, `New HTTP API`: the kind's name, its first letter lowered unless it starts an acronym. */
@@ -15,7 +15,6 @@ const newLabel = (name: string) => `New ${/^.[A-Z]/.test(name) ? name : name[0]!
 export function CollectionView(p: { entry: Collection; summaries?: Record<string, string>; canInstall?: boolean; signedOut?: boolean; onBack(): void; onOpen(alias: string): void; onNew(): void }) {
   const { entry: e } = p
   const type = e.kind?.type ?? 'Custom'
-  const link = { border: 0, padding: 0, background: 'transparent', font: 'inherit', color: C.accent, cursor: 'pointer' }
   const columns = [
     { title: 'Name', cell: (c: ContractView) => <button type="button" onClick={() => p.onOpen(c.name)} style={{ ...link, fontWeight: 600 }}>{c.name}</button> },
     { title: 'Address', cell: (c: ContractView) => <code style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{c.address}</code> },

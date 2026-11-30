@@ -1,11 +1,9 @@
 import type { ReactNode } from 'react'
 import type { KeyEntryView, KeyView } from '@evmb/workspace'
 import { Drawer } from '../shell/Drawer'
-import { C, FONT, S } from '../theme'
+import { C, FONT, S, addedOn, link } from '../theme'
 
 const copy = (t: string) => void navigator.clipboard?.writeText(t).catch(() => {})
-const added = (at: number) => (at ? new Date(at * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—')
-const link = { border: 0, padding: 0, background: 'transparent', font: 'inherit', color: C.accent, cursor: 'pointer' } as const
 
 function Field(p: { label: string; children: ReactNode }) {
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -35,7 +33,7 @@ export function KeyDrawer(p: { entry: KeyView | KeyEntryView; wallet: string; gr
       {pub && <Field label="Public key"><Hex value={pub} label="Copy public key" /></Field>}
       <Field label="Wallet">{p.wallet}</Field>
       <Field label="Algorithm">{k.algorithm || '—'}</Field>
-      <Field label="Added">{added(k.addedAt)}</Field>
+      <Field label="Added">{addedOn(k.addedAt)}</Field>
       <Field label="In key groups">{p.groups.length
         ? <span style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{p.groups.map((g) => <button key={g.alias} type="button" onClick={() => p.onOpenGroup(g.alias)} style={link}>{g.name}</button>)}</span>
         : '—'}</Field>

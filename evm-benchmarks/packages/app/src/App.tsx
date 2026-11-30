@@ -533,7 +533,11 @@ export function App() {
               collection={openApp && 'collection' in openApp ? { title: openApp.title, onOpen: () => setPane({ id: chain!.id, kind: 'detail', app: openApp.app }) } : undefined}
               market={market} canAdd={canInstall} panel={detail?.panel} onPanel={(panel) => setPane({ ...detail!, panel, sel: undefined })}
               // the view's drawer: opening pushes, a selection that's gone is dropped with replace (the view knows when its rows are read)
-              sel={detail?.sel} onSel={(sel, replace) => { if (replace) how.current = 'replace'; setPane((q) => (q?.kind === 'detail' ? { ...q, sel } : q)) }}
+              sel={detail?.sel} onSel={(sel, replace) => setPane((q) => {
+                if (q?.kind !== 'detail' || q.sel === sel) return q
+                if (replace) how.current = 'replace'
+                return { ...q, sel }
+              })}
               // root's Onboarding (found by recipe) and an HTTP API open on their pages, which need this app's state
               body={chain!.id === 'root' && kindOf(openContract, market)?.id === 'onboarding'
                 ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />

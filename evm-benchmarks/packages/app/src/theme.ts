@@ -59,3 +59,7 @@ export const S = {
 }
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+/** A chain timestamp (seconds) as a medium date; 0 (unknown) as `—`. */
+export const addedOn = (at: number) => (at ? new Date(at * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—')
+/** A button that looks like a link (breadcrumbs, a key's groups). */
+export const link = { border: 0, padding: 0, background: 'transparent', font: 'inherit', color: C.accent, cursor: 'pointer' } as const

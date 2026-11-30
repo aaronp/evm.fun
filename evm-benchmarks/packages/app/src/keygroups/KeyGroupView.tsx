@@ -8,7 +8,7 @@ import { keyActions, losesAccess } from '../identity/view'
 import { EditKeyModal } from '../keyentries/RegisterKeyModal'
 import { Modal } from '../shell/Modal'
 import { cancelled, readError, useApp } from '../state'
-import { C, FONT, short } from '../theme'
+import { C, FONT, addedOn, short } from '../theme'
 import { SignWith, chosen, type WalletOption } from '../wallets/SignWith'
 import { KeyDrawer } from './KeyDrawer'
 import { Table } from './Table'
@@ -90,9 +90,8 @@ function AddKeyModal(p: { group: string; wallets: WalletOption[]; onKeys(wallet:
 /**
  * Key group `group`'s members on chain `chain`: a table (Name, Key, Wallet, Added; an unregistered name muted) with a ＋
  * `Add key` (when one of `signers` may sign; disabled `Sign in to add` while `signedOut`), changes signed through the wallet
- * chosen in Sign with. A row opens its KeyDrawer (`sel`, the address, lowercase; `onSel` opens and closes it): its entry from
- * `entries`, `Remove from group` (this device's key in `me` asks first; the last key can't go) and `Edit name` (an entry,
- * and `canEditName`). Removing the open key closes the drawer. Each change rejects with the message to show.
+ * chosen in Sign with. A row opens its MemberDetail (`sel`, the address, lowercase; `onSel` opens and closes it), keyed by
+ * the key so its dialogs never outlive it. Each change rejects with the message to show.
  */
 export function KeyGroupMembers(p: {
   chain: string; group: Group; entries?: KeyEntryView[]; me?: Address; walletLabel(k: KeyView): string
@@ -102,19 +101,12 @@ export function KeyGroupMembers(p: {
   sel?: string; onSel(sel?: string, replace?: boolean): void; onOpenGroup(alias: string): void
 }) {
   const [by, setBy] = useState<string>()
-  const [dialog, setDialog] = useState<'add' | 'confirm' | 'edit'>()
-  const { busy, error, run } = useRun(keyGroupError)
+  const [adding, setAdding] = useState(false)
   const signers = p.signers ?? []
   const signWith = chosen(signers, by)
   const g = p.group, keys = g.keys
   const open = p.sel ? keys.find((k) => same(k.key, p.sel)) : undefined
-  const entry = open && p.entries?.find((e) => same(e.key, open.key))
-  const done = () => setDialog(undefined)
-  // Review Focus 2: the removed key's drawer closes (replace: Back shouldn't reopen a key that's gone)
-  const remove = (key: Address) => p.onRemove(key, signWith).then(() => { done(); p.onSel(undefined, true) })
-  const last = keys.length === 1
-  const canRemove = !busy && !last
-  const add = signers.length ? { label: 'Add key', onClick: () => setDialog('add') } : p.signedOut ? { label: 'Add key', onClick: () => {}, disabled: 'Sign in to add' } : undefined
+  const add = signers.length ? { label: 'Add key', onClick: () => setAdding(true) } : p.signedOut ? { label: 'Add key', onClick: () => {}, disabled: 'Sign in to add' } : undefined
   return (
     <section aria-label={`Key group ${g.name}`} style={{ ...card, padding: 20, gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
@@ -125,24 +117,48 @@ export function KeyGroupMembers(p: {
         { title: 'Name', cell: (k) => <><span style={{ fontSize: 14, ...(k.registered === false ? { color: C.muted } : { fontWeight: 600 }) }}>{k.name}</span>{same(k.key, p.me) && <span style={chip}>This device</span>}</> },
         { title: 'Key', cell: (k) => <span title={k.key} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(k.key)}</span> },
         { title: 'Wallet', cell: (k) => p.walletLabel(k) },
-        { title: 'Added', cell: (k) => (k.addedAt ? new Date(k.addedAt * 1000).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '—') },
+        { title: 'Added', cell: (k) => addedOn(k.addedAt) },
       ]} />
-      {!open && alert(error)}
-      {open && <KeyDrawer entry={entry ?? open} wallet={p.walletLabel(open)} groups={(entry?.groups ?? [g.name]).map((name) => ({ name, alias: name }))}
-        onOpenGroup={p.onOpenGroup} onClose={() => p.onSel(undefined)} actions={<>
-          <button type="button" disabled={!canRemove} title={last ? 'A key group needs at least one key.' : undefined} className="hov" style={small(canRemove)}
-            onClick={() => (same(open.key, p.me) && g.name === 'me' ? setDialog('confirm') : run(() => remove(open.key)))}>Remove from group</button>
-          {entry && p.canEditName && <button type="button" disabled={busy} onClick={() => setDialog('edit')} className="hov" style={small(!busy)}>Edit name</button>}
-          {alert(error)}
-        </>} />}
-      {dialog === 'add' && <AddKeyModal group={g.name} wallets={p.wallets} onKeys={p.onKeys} onChain={keys} onClose={done}
+      {open && <MemberDetail key={open.key} chain={p.chain} group={g} k={open} entry={p.entries?.find((e) => same(e.key, open.key))} me={p.me}
+        wallet={p.walletLabel(open)} wallets={p.wallets} canEditName={p.canEditName}
+        onRemove={() => p.onRemove(open.key, signWith)} onEdit={(name, wallet) => p.onEdit(open.key, name, wallet, signWith)}
+        onSel={p.onSel} onOpenGroup={p.onOpenGroup} />}
+      {adding && <AddKeyModal group={g.name} wallets={p.wallets} onKeys={p.onKeys} onChain={keys} onClose={() => setAdding(false)}
         onAdd={(raw, name, wallet) => p.onAdd(raw, name, wallet, signWith)} />}
-      {dialog === 'confirm' && open && p.me && (
-        <Modal title="Remove this device’s key?" intro={ownKeyConfirm(p.chain, p.me, remove).intro}
-          cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, remove).onConfirm)} onClose={done} />
-      )}
-      {dialog === 'edit' && entry && <EditKeyModal entry={entry} wallets={p.wallets} onClose={done}
-        onSave={(key, name, wallet) => p.onEdit(key, name, wallet, signWith).then(done)} />}
     </section>
   )
+}
+
+/**
+ * Member `k`'s KeyDrawer (its Key entry `entry` when it has one) with `Remove from group` (this device's key in `me` asks
+ * first; the last key can't go) and `Edit name` (an entry, and `canEditName`), and those dialogs. `dialog`: the one open
+ * at first. Removing it closes the drawer (replace: Back shouldn't reopen a key that's gone).
+ */
+export function MemberDetail(p: {
+  chain: string; group: Group; k: KeyView; entry?: KeyEntryView; me?: Address; wallet: string; wallets: WalletOption[]; canEditName?: boolean
+  onRemove(): Promise<void>; onEdit(name: string, wallet: string): Promise<void>; onSel(sel?: string, replace?: boolean): void; onOpenGroup(alias: string): void
+  dialog?: 'confirm' | 'edit'
+}) {
+  const [dialog, setDialog] = useState(p.dialog)
+  const { busy, error, run } = useRun(keyGroupError)
+  const { k, entry, group: g } = p
+  const done = () => setDialog(undefined)
+  const remove = () => p.onRemove().then(() => { done(); p.onSel(undefined, true) })
+  const last = g.keys.length === 1
+  const canRemove = !busy && !last
+  return <>
+    <KeyDrawer entry={entry ?? k} wallet={p.wallet} groups={(entry?.groups ?? [g.name]).map((name) => ({ name, alias: name }))}
+      onOpenGroup={p.onOpenGroup} onClose={() => p.onSel(undefined)} actions={<>
+        <button type="button" disabled={!canRemove} title={last ? 'A key group needs at least one key.' : undefined} className="hov" style={small(canRemove)}
+          onClick={() => (same(k.key, p.me) && g.name === 'me' ? setDialog('confirm') : run(remove))}>Remove from group</button>
+        {entry && p.canEditName && <button type="button" disabled={busy} onClick={() => setDialog('edit')} className="hov" style={small(!busy)}>Edit name</button>}
+        {alert(error)}
+      </>} />
+    {dialog === 'confirm' && p.me && (
+      <Modal title="Remove this device’s key?" intro={ownKeyConfirm(p.chain, p.me, remove).intro}
+        cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(remove)} onClose={done} />
+    )}
+    {dialog === 'edit' && entry && <EditKeyModal entry={entry} wallets={p.wallets} onClose={done}
+      onSave={(_, name, wallet) => p.onEdit(name, wallet).then(done)} />}
+  </>
 }

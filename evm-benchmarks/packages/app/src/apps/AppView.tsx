@@ -12,7 +12,7 @@ import { Ctx, cancelled, readError, text } from '../state'
 import type { NewDraft } from '../studio/CreateTab'
 import { loadIndex, loadSource } from '../studio/market'
 import { resolveAbi, type Resolved } from '../studio/resolve'
-import { C } from '../theme'
+import { C, link } from '../theme'
 import { ActivityPanel } from './ActivityPanel'
 import { GearMenu, type GearItem, type Panel } from './GearMenu'
 import { kindOf, kinds, type Kind, type Market } from './kinds'
@@ -106,7 +106,6 @@ export function AppView(p: {
     p.onInstalled(a.name)
   }
   const type = p.kind?.type ?? 'Custom'
-  const link = { border: 0, padding: 0, background: 'transparent', font: 'inherit', color: C.accent, cursor: 'pointer' }
   return (
     <div style={{ maxWidth: 880, margin: '0 auto', padding: '20px 24px 64px', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <nav aria-label="Breadcrumb" style={{ fontSize: 13, color: C.muted }}>

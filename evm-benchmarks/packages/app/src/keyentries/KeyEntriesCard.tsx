@@ -27,14 +27,13 @@ export function KeyEntriesCard(p: {
   sel?: string; onSel?(sel?: string, replace?: boolean): void; onOpenGroup?(alias: string): void
 }) {
   const [by, setBy] = useState<string>()
-  const [open, setOpen] = useState<'register' | 'edit'>()
+  const [registering, setRegistering] = useState(false)
   const { busy, error, run } = useRun(keyEntryError)
   const signers = p.signers ?? []
   const signWith = chosen(signers, by)
   const label = (id: string) => p.wallets.find((w) => w.id === id)?.label ?? id
   const ready = p.setup === 'ready'
   const picked = p.sel ? p.entries?.find((e) => e.key.toLowerCase() === p.sel) : undefined
-  const done = () => setOpen(undefined)
   const select = (sel?: string, replace?: boolean) => p.onSel?.(sel, replace)
   return (
     <section aria-label="Key entries" style={card}>
@@ -54,7 +53,7 @@ export function KeyEntriesCard(p: {
             </div>}
             {!p.entries ? muted('Reading…') : (
               <Table rows={entryRows(p.entries, label)} empty="No key entries yet."
-                add={ready ? { label: 'Register key', onClick: () => setOpen('register'), disabled: p.signedOut ? 'Sign in to add' : undefined } : undefined}
+                add={!ready ? undefined : signers.length ? { label: 'Register key', onClick: () => setRegistering(true) } : p.signedOut ? { label: 'Register key', onClick: () => {}, disabled: 'Sign in to add' } : undefined}
                 onSelect={(r) => select(r.key.toLowerCase())} selected={(r) => r.key === picked?.key} columns={[
                 { title: 'Key', cell: (r) => <span title={r.key} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.key)}</span> },
                 { title: 'Name', cell: (r) => <span style={{ fontWeight: 600 }}>{r.name}</span> },
@@ -65,20 +64,37 @@ export function KeyEntriesCard(p: {
               ]} />
             )}
           </>}
-      {!picked && alert(error)}
-      {picked && <KeyDrawer entry={picked} wallet={picked.walletId ? label(picked.walletId) : '—'} groups={picked.groups.map((name) => ({ name, alias: name }))}
-        onOpenGroup={(a) => p.onOpenGroup?.(a)} onClose={() => select(undefined)} actions={ready && <>
-          <button type="button" disabled={busy} onClick={() => setOpen('edit')} className="hov" style={small(!busy)}>Edit</button>
-          {/* Review Focus 2: the removed entry's drawer closes (replace: Back shouldn't reopen it) */}
-          <button type="button" disabled={busy} onClick={() => run(() => p.onRemove(picked.key, signWith), () => select(undefined, true))} className="hov" style={small(!busy)}>Remove</button>
-          {alert(error)}
-        </>} />}
-      {open === 'register' && p.entries && <RegisterKeyModal chain={p.chain} entries={p.entries} wallets={p.wallets} onKeys={p.onKeys} onClose={done}
-        onRegister={(raw, name, wallet) => p.onRegister(raw, name, wallet, signWith).then(done)} />}
-      {open === 'edit' && picked && <EditKeyModal entry={picked} wallets={p.wallets} onClose={done}
-        onSave={(key, name, wallet) => p.onEdit(key, name, wallet, signWith).then(done)} />}
+      {alert(error)}
+      {picked && <EntryDetail key={picked.key} entry={picked} wallet={picked.walletId ? label(picked.walletId) : '—'} wallets={p.wallets} canChange={ready}
+        onEdit={(name, wallet) => p.onEdit(picked.key, name, wallet, signWith)} onRemove={() => p.onRemove(picked.key, signWith)}
+        onSel={select} onOpenGroup={(a) => p.onOpenGroup?.(a)} />}
+      {registering && p.entries && <RegisterKeyModal chain={p.chain} entries={p.entries} wallets={p.wallets} onKeys={p.onKeys} onClose={() => setRegistering(false)}
+        onRegister={(raw, name, wallet) => p.onRegister(raw, name, wallet, signWith).then(() => setRegistering(false))} />}
     </section>
   )
+}
+
+/**
+ * Entry `entry`'s KeyDrawer with Edit (a dialog) and Remove when `canChange`; keyed by the entry, so its dialog never
+ * outlives it. `dialog`: the one open at first. Removing it closes the drawer (replace: Back shouldn't reopen it).
+ */
+export function EntryDetail(p: {
+  entry: KeyEntryView; wallet: string; wallets: WalletOption[]; canChange: boolean; dialog?: 'edit'
+  onEdit(name: string, wallet: string): Promise<void>; onRemove(): Promise<void>; onSel(sel?: string, replace?: boolean): void; onOpenGroup(alias: string): void
+}) {
+  const [dialog, setDialog] = useState(p.dialog)
+  const { busy, error, run } = useRun(keyEntryError)
+  const done = () => setDialog(undefined)
+  return <>
+    <KeyDrawer entry={p.entry} wallet={p.wallet} groups={p.entry.groups.map((name) => ({ name, alias: name }))}
+      onOpenGroup={p.onOpenGroup} onClose={() => p.onSel(undefined)} actions={p.canChange && <>
+        <button type="button" disabled={busy} onClick={() => setDialog('edit')} className="hov" style={small(!busy)}>Edit</button>
+        <button type="button" disabled={busy} onClick={() => run(p.onRemove, () => p.onSel(undefined, true))} className="hov" style={small(!busy)}>Remove</button>
+        {alert(error)}
+      </>} />
+    {dialog === 'edit' && <EditKeyModal entry={p.entry} wallets={p.wallets} onClose={done}
+      onSave={(_, name, wallet) => p.onEdit(name, wallet).then(done)} />}
+  </>
 }
 
 /**

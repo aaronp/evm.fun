@@ -3,7 +3,7 @@ import type { Address } from 'viem'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PREDATES, type KeyEntryView, type KeyGroupView } from '@evmb/workspace'
-import { KeyEntriesCard } from '../src/keyentries/KeyEntriesCard'
+import { EntryDetail, KeyEntriesCard } from '../src/keyentries/KeyEntriesCard'
 import { entryRows, keyEntryError } from '../src/keyentries/view'
 import { keyRows } from '../src/wallets/view'
 
@@ -67,9 +67,19 @@ describe('KeyEntriesCard', () => {
     expect(d).toMatch(/<button[^>]*>me<\/button>/)
     expect(html({ setup: 'missing', entries: [entry({})], sel: A })).not.toContain('>Edit<')
   })
+  test('the Edit dialog belongs to the open entry: EntryDetail holds it, so another selection starts with none', () => {
+    const d = (o: Partial<Parameters<typeof EntryDetail>[0]>) => renderToStaticMarkup(createElement(EntryDetail, {
+      entry: entry({}), wallet: 'This browser', wallets: [], canChange: true, onEdit: async () => {}, onRemove: async () => {}, onSel: () => {}, onOpenGroup: () => {}, ...o }))
+    expect(d({ dialog: 'edit' })).toContain('Edit key')
+    expect(d({})).not.toContain('Edit key')
+    const B = '0x00000000000000000000000000000000000000bb' as Address
+    expect(html({ setup: 'ready', entries: [entry({}), entry({ key: B, name: 'Phone' })], sel: B })).not.toContain('Edit key')
+  })
   test('ready: the table with Register key; old: why instead', () => {
-    const h = html({ setup: 'ready', canSetup: true, entries: [entry({})] })
+    const h = html({ setup: 'ready', canSetup: true, entries: [entry({})], signers: [{ id: 'this-browser', label: 'This browser' }] })
     expect(h).toMatch(/<button[^>]*aria-label="Register key"/)
+    // no wallet may write Key entries: no ＋
+    expect(html({ setup: 'ready', entries: [entry({})] })).not.toContain('aria-label="Register key"')
     expect(h).toContain('In key groups')
     expect(html({ setup: 'ready', entries: [], signedOut: true })).toContain('title="Sign in to add"')
     expect(h).not.toContain('Set up this chain')
