@@ -1387,6 +1387,26 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: tables with ＋ and a detail drawer
+- id: t-203
+- parent: t-151
+- tags: contracts, web, size-S
+- history:
+  - Doing @ 2026-11-30T23:30:00Z by Claude
+
+```md
+Check in a real browser the round ＋ on tables and the key detail drawer. Plan 43b; [design](docs/superpowers/specs/2026-11-30-tables-plus-drawer-design.md). Escape order and focus can't be tested here (no DOM tests).
+```
+
+```dod
+- [ ] Key groups shows a round ＋ New key group for admins; signed out it is disabled with "Sign in to add" and enables after Sign in
+- [ ] A key group's members are a table; ＋ Add key opens the form in a dialog
+- [ ] Clicking a member opens the drawer (address and public key with copy, wallet, algorithm, added, key groups as links); Remove from group closes it
+- [ ] Key entries rows open the same drawer with Edit and Remove; ＋ Register key
+- [ ] Escape closes an open dialog first, then the drawer; focus returns to the row
+- [ ] A link with &sel=<address> opens the drawer; Back closes it; a stale sel is dropped
+```
+
 ### Browser check: one app per kind; deep links
 - id: t-202
 - parent: t-151
