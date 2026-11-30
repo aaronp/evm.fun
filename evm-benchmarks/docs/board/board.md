@@ -1051,6 +1051,21 @@ A key's protection (passkey, passphrase, nothing) is chosen when it is made or i
 - [ ] The old protection no longer opens it
 ```
 
+### Sign in approves a session key
+- id: t-198
+- tags: keys, web, worker, size-M
+- history:
+  - Backlog @ 2026-11-30T16:00:00Z
+
+```md
+Sign in approves a session key that signs reads, so the real key is used once per session. Needs the worker to accept session keys for every read, not only `POST call`. Approach B in the [sign-in design](docs/superpowers/specs/2026-11-30-sign-in-design.md); follows plan 38c (ADR-0036).
+```
+
+```dod
+- [ ] Sign in unlocks the real key once and approves a session key
+- [ ] Reads while signed in are signed by the session key
+```
+
 ## Next
 
 ### Documentation
@@ -1370,6 +1385,25 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] Generate with each protection adds a key; the key list shows its icon and label
 - [ ] Cancelling the passphrase prompt or passkey sheet shows Cancelled. and the button works again
 - [ ] The menu closes on choose, Escape and an outside click
+```
+
+### Browser check: Sign in
+- id: t-197
+- parent: t-151
+- tags: keys, web, size-S
+- history:
+  - Doing @ 2026-11-30T16:00:00Z by Claude
+
+```md
+Check in a real browser that opening the app never asks for a key, and that reads wait for an explicit Sign in. Plan 38c; ADR-0036; [design](docs/superpowers/specs/2026-11-30-sign-in-design.md).
+```
+
+```dod
+- [ ] Opening the app with a passphrase or passkey "You" shows no prompt; root's reads show Sign in; issuer is false until signed in
+- [ ] An action while signed out (e.g. Add key on a cloud chain) prompts once, as part of the click, then succeeds
+- [ ] An idle lock while the app is open brings Sign in back to the app bar; nothing prompts until a click
+- [ ] A "You" protected with nothing is never signed out and shows no Sign in button
+- [ ] Live updates after an idle lock stop quietly with Sign in shown, with no prompt or error loop
 ```
 
 ### Onboarding codes: deploys gated by root
