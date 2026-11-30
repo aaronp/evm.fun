@@ -10,7 +10,7 @@ import { keyRows, walletError } from '../src/wallets/view'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { GenerateButton } from '../src/keys/GenerateButton'
-import { DeleteButton, WalletPage, keyCell } from '../src/wallets/WalletsPage'
+import { DeleteButton, KeysTable, WalletPage, keyCell } from '../src/wallets/WalletsPage'
 import { protectionCell } from '../src/wallets/protectionCell'
 import { KeyDetail, confirmText, groupNames } from '../src/wallets/KeyDetail'
 import { short } from '../src/theme'
@@ -301,8 +301,18 @@ describe('delete a key', () => {
     expect(off).toContain('title="This browser needs at least one key."')
     expect(off).toContain('disabled')
   })
-  test('without onDelete the page has no delete buttons', () => {
-    expect(renderToStaticMarkup(createElement(WalletPage, { id: 'w', label: 'W', wallet: { keys: async () => [], grant: async () => { throw new Error() } } as never, connects: false, prime() {} }))).not.toContain('Delete')
+  test('the keys table: a delete button per row (full address) with onAsk; none without; disabled for the only key', () => {
+    const row = (address: Address) => ({ address, label: 'Passphrase', algorithm: '', name: '', groups: '' })
+    const table = (rows: ReturnType<typeof row>[], o: object = {}) => renderToStaticMarkup(createElement(KeysTable, { rows, label: 'W', withGroups: false, ...o }))
+    const two = table([row(A), row(B)], { onOpen() {}, onAsk() {} })
+    expect(two).toContain(`aria-label="Delete ${A}"`)
+    expect(two).toContain(`aria-label="Delete ${B}"`)
+    expect(two).not.toContain('disabled')
+    const one = table([row(A)], { onOpen() {}, onAsk() {} })
+    expect(one).toContain(`aria-label="Delete ${A}"`)
+    expect(one).toContain('title="This browser needs at least one key."')
+    expect(one).toMatch(/<button[^>]*disabled/)
+    expect(table([row(A), row(B)])).not.toContain('aria-label="Delete')
   })
   test('afterRemove: "You" stays unless removed, then the first remaining key', () => {
     expect(afterRemove([A, B], A, B)).toBe(A)
