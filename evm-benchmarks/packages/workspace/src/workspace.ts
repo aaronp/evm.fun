@@ -64,7 +64,6 @@ type Options = {
 const CHAIN_ID = 31337
 /** the prototype's contact colours, cycled for new contacts and groups */
 const PALETTE = ['#3B5BDB', '#107569', '#6941C6', '#B54708', '#C11574', '#175CD3', '#344054']
-const NOT_ALLOWED = 'not allowed to create this chain'
 const SESSION_DAYS = 30
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
@@ -341,8 +340,10 @@ export class Workspace {
       const c = await this.stored(id)
       const copy = c.status === 'deployed' && !!c.error?.startsWith('names not copied')
       if (c.status !== 'unfinished' && !copy) throw new Error(`chain ${id} is ${c.status}, not unfinished`)
+      // the copy's admin check is a signed cloud read: unlock first; an unfinished chain's reads its dump, refused before any prompt
+      if (copy) await this.unlock(`Deploy ${c.name}`)
       await this.admitted(id)
-      await this.unlock(`Deploy ${c.name}`)
+      if (!copy) await this.unlock(`Deploy ${c.name}`)
       if (!copy) return this.send(id)
       return this.serial(async () => {
         const r = await this.stored(id)
@@ -995,7 +996,8 @@ export class Workspace {
   /**
    * Chain `id`'s ChainAccess (the one its Aliases defers to): whether I'm an admin (`isAdmin`, or `admin()` on an older one),
    * its `admin()`, and that admin's Aliases name if listed (a KeyGroup such as `admins`). A chain with no ChainAccess yet
-   * (a local one before its first install): mine. Cloud reads are signed (SignInNeeded while signed out).
+   * (a local one with no Aliases yet): `{ ok: true, admin: me }`, since its first install sets up ChainAccess with me as admin.
+   * Cloud reads are signed (SignInNeeded while signed out).
    */
   async adminOf(id: string): Promise<AdminView> {
     const { me } = this.o
@@ -1358,8 +1360,8 @@ export class Workspace {
       const reason = message(e)
       // a 5xx (a 502: not created after the grant was recorded; else the worker failed, maybe after) or no reply: the grant may exist
       if (sent && (e instanceof NodeError ? e.status >= 500 : true)) await this.put({ ...(await rest()), status: 'unfinished', error: reason })
-      // a retry refused (no grant for this key; the admin check passed) goes back to local, for a deploy with a code
-      else if (!code && e instanceof NodeError && e.status === 403 && e.error === NOT_ALLOWED) await this.put({ ...(await rest()), status: 'local' })
+      // a 403 on a retry leaves the record unfinished: the worker can't say whose grant is missing (this key's, or the one
+      // that sent the first attempt), and the recorded `by` doesn't decide
       throw new Error(reason, { cause: e })
     }
     if (failed) throw new Error(failed)

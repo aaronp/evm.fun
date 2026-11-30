@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { hexToBytes, keccak256, toBytes, type Abi, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { ChainAccess, MintableToken } from '@evmb/contracts'
+import { Aliases, ChainAccess, MintableToken } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, sha256Hex, type ChainRecord } from '../src'
@@ -51,7 +51,7 @@ test('a new chain is governed by admins: another key may add only once A adds it
 test("a chain's ChainAccess admin() equals its admins address", async () => {
   const a = await open(A.a.address)
   const { id, aliases } = await a.createChain('admin-is-admins', '')
-  const at = (await a.read(id, aliases!, [{ type: 'function', name: 'access', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] }], 'access', [])) as Address
+  const at = (await a.read(id, aliases!, Aliases.abi as Abi, 'access', [])) as Address
   const admins = (await a.contracts(id)).find((c) => c.name === 'admins')!.address
   expect(((await a.read(id, at, ChainAccess.abi as Abi, 'admin', [])) as string).toLowerCase()).toBe(admins.toLowerCase())
 })
@@ -94,4 +94,16 @@ test('deploy and retry as a non-admin: refused with the same copy, before any pr
   await expect(b2.retryDeploy(id)).rejects.toThrow('Only members of admins can add here.')
   expect(prompts).toBe(0)
   expect((await storage.load()).find((c) => c.id === id)).toEqual(unfinished)
+})
+
+test("a 403 on another admin's retry (the grant isn't its) leaves the record unfinished", async () => {
+  const a = await open(A.a.address)
+  const c = await a.createChain('others-grant', '')
+  const admins = (await a.contracts(c.id)).find((x) => x.name === 'admins')!.address
+  await a.addKey(c.id, B.a.address, 'b', 'this-browser', undefined, admins)
+  const unfinished = { ...(await storage.load()).find((x) => x.id === c.id)!, status: 'unfinished', error: 'network', by: A.a.address } as ChainRecord
+  await storage.save(unfinished)
+  const b = await open(B.a.address)
+  await expect(b.retryDeploy(c.id)).rejects.toThrow('not allowed to create this chain')
+  expect((await storage.load()).find((x) => x.id === c.id)).toMatchObject({ status: 'unfinished', error: 'network' })
 })

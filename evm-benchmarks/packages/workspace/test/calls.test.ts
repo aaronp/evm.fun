@@ -106,7 +106,11 @@ describe('deploying a local chain copies its names', () => {
     expect(await record(id)).toMatchObject({ status: 'deployed', error: 'names not copied: boom', aliases: local })
     expect((await a.contracts(id)).map((c) => c.name)).toEqual(['admins'])
     const sent: number[] = []
+    // locked: the copy retry unlocks (one prompt) before its signed admin check, so no SignInNeeded
+    keys.lock()
+    prompts = 0
     const c = await withSubmit((real, cl, chain, txs) => (sent.push(txs.length), real.call(cl, chain, txs)), () => a.retryDeploy(id))
+    expect(prompts).toBe(1)
     expect(sent).toEqual([BUNDLE.length + 1])
     expect(c.status).toBe('deployed')
     expect(c.error).toBeUndefined()

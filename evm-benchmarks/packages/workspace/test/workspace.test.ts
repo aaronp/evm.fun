@@ -105,7 +105,7 @@ describe('Workspace', () => {
     await expect(ws.deploy((await ws.createChain('again', '')).id, { code })).rejects.toThrow('code used up')
   })
 
-  test('retryDeploy: 409 (an earlier attempt landed) → deployed; 403 (no grant) → local', async () => {
+  test('retryDeploy: 409 (an earlier attempt landed) → deployed; 403 (no grant) → still unfinished', async () => {
     let ws = await open()
     const landed = await ws.deploy((await ws.createChain('landed', '')).id, { code: await issue() })
     const never = await ws.createChain('never', '')
@@ -115,8 +115,7 @@ describe('Workspace', () => {
     expect(c.status).toBe('deployed')
     expect(c.dump!.blocks.at(-1)!.hash).toBe((await as(sue).info(landed.id)).head.hash)
     await expect(ws.retryDeploy(never.id)).rejects.toThrow('not allowed to create this chain')
-    expect(get(ws, never.id).status).toBe('local')
-    expect(get(ws, never.id).error).toBeUndefined()
+    expect(get(ws, never.id)).toMatchObject({ status: 'unfinished', error: 'network' })
   })
 
   test('a 5xx other than 502 after the redeem (root fails checking the grant) → unfinished; retryDeploy → deployed', async () => {
