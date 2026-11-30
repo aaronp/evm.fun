@@ -10,6 +10,8 @@ import { AbiPanel, EventsPanel, ReadWritePanel } from '../contracts/ContractDeta
 import { TYPES, tile } from '../contracts/view'
 import { Ctx, cancelled, readError, text } from '../state'
 import type { NewDraft } from '../studio/CreateTab'
+import { builtinSources } from '../studio/builtinSources'
+import { flatten } from '../studio/flatten'
 import { loadIndex, loadSource } from '../studio/market'
 import { resolveAbi, type Resolved } from '../studio/resolve'
 import { C, link } from '../theme'
@@ -35,10 +37,11 @@ export async function writeRule(ws: Workspace, id: string, c: ContractView, poli
   return typeof at === 'string' && same(at, policy.address) ? await ws.read(id, policy.address, Policy.abi as Abi, 'ruleOf', [c.address, WRITE]) as Address : null
 }
 
-/** `c`'s source as a new draft (`from` its recipe): a marketplace entry's or this browser's draft; else undefined (a built-in's isn't in the app). */
-export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof fetch): Promise<NewDraft | undefined> {
+/** `c`'s source as a new draft (`from` its recipe): a built-in's flattened Solidity, a marketplace entry's or this browser's draft; else undefined. */
+export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof fetch, sources = builtinSources): Promise<NewDraft | undefined> {
   const r = parseRecipe(c.recipe)
-  const source = r?.kind === 'draft' ? drafts.find((d) => d.id === r.id)?.source
+  const file = r?.kind === 'builtin' ? kindOf(c)?.file : undefined
+  const source = file ? flatten(file, sources) : r?.kind === 'draft' ? drafts.find((d) => d.id === r.id)?.source
     : r?.kind === 'market' ? await loadIndex(r.index, f).then((es) => { const e = es.find((x) => x.id === r.id); return e && loadSource(r.index, e, f) }).catch(() => undefined)
     : undefined
   return source === undefined ? undefined : { name: c.name, source, from: c.recipe }

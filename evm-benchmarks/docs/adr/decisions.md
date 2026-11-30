@@ -2092,7 +2092,7 @@ Pros:
 
 Cons:
 - Block explorer shows only events (no sender, no transactions that emitted none) until the worker can scan a contract's transactions
-- Open in Studio can't fork a built-in: the app has no built-in sources
+- Open in Studio forks a built-in as one draft: the app bundles the built-in sources and flattens the file with its imports
 - Root's Onboarding deployed before plan 41 has no recipe, so it shows as Custom until root is redeployed
 
 ## Decision

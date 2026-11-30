@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { renderToString } from 'react-dom/server'
 import { zeroAddress } from 'viem'
 import type { ChainRecord, ContractView, Workspace } from '@evmb/workspace'
 import { ActivityPanel } from '../src/apps/ActivityPanel'
 import { EventsPanel } from '../src/contracts/ContractDetail'
-import { AppView, urlPanel, writeRule } from '../src/apps/AppView'
+import { AppView, studioDraft, urlPanel, writeRule } from '../src/apps/AppView'
 import { GearMenu } from '../src/apps/GearMenu'
 import { PermissionsPanel } from '../src/apps/PermissionsPanel'
 import type { Kind } from '../src/apps/kinds'
@@ -24,6 +26,19 @@ const app = (o: Partial<Parameters<typeof AppView>[0]> = {}) => html(<Ctx.Provid
   <AppView ws={ws} chain={root} c={kv} installed={[kv, admins]} market={{ url: '', entries: [] }} onBack={noop} onOpen={noop} onChanged={noop} onInstalled={noop} onStudio={noop} {...o} />
 </Ctx.Provider>)
 const items = (h: string) => [...h.matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map((m) => m[1])
+
+describe('studioDraft', () => {
+  test('a built-in: its flattened source, from its recipe', async () => {
+    const dir = join(import.meta.dir, '../../contracts/src')
+    const sources = Object.fromEntries(readdirSync(dir).filter((f) => f.endsWith('.sol')).map((f) => [f, readFileSync(join(dir, f), 'utf8')]))
+    const c = view('keys', `builtin:key-entries;sha256=${SHA}`, 3)
+    const d = await studioDraft(c, [], undefined, sources)
+    expect(d?.source).toContain('contract KeyEntries')
+    expect(d?.source).toContain('contract Guarded')
+    expect(d?.from).toBe(c.recipe)
+    expect(await studioDraft(kv, [], undefined, sources)).toBeUndefined()
+  })
+})
 
 describe('the app view', () => {
   test('the header: Contracts / <name> and a gear that opens a menu', () => {

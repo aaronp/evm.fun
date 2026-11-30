@@ -38,6 +38,8 @@ export async function routesOr(routes: string, abi: () => Promise<Resolved>): Pr
 export type Kind = {
   id: string; name: string; type: ContractType; desc: string; source: 'builtin' | 'market'
   contract?: Contract; entry?: MarketEntry
+  /** built-ins: the Solidity file in packages/contracts/src (what Open in Studio flattens) */
+  file?: string
   /** singles only: the fixed Aliases name */
   alias?: string
   single?: boolean
@@ -67,31 +69,31 @@ const count = (k: Contract, fn: string, one: string, many: string) => async (ws:
   plural(((await ws.read(chain.id, c.address, k.abi as Abi, fn, [])) as unknown[]).length, one, many)
 
 const BUILTINS: Kind[] = [
-  { id: 'key-group', name: 'Key group', type: 'Identity', source: 'builtin', contract: KeyGroup, plural: 'Key groups', noun: ['group', 'groups'],
+  { id: 'key-group', file: 'KeyGroup.sol', name: 'Key group', type: 'Identity', source: 'builtin', contract: KeyGroup, plural: 'Key groups', noun: ['group', 'groups'],
     desc: 'A named set of keys that can act together, for example the people who may change a contract.',
     params: (x) => [{ name: 'first', label: 'First key', value: x.me ?? '' }, { name: 'keyName', label: 'Its name', value: '' }, { name: 'wallet', label: 'Its wallet', value: '' }],
     install: async (ws, chain, i) => { await ws.createKeyGroup(chain.id, i.name, { raw: i.values.first ?? '', name: i.values.keyName ?? '', wallet: i.values.wallet ?? '' }) },
     summary: count(KeyGroup, 'members', 'member', 'members'), View: KeyGroupView },
-  { id: 'policy', name: 'Policy', type: 'Access', source: 'builtin', contract: Policy, single: true, alias: 'policy',
+  { id: 'policy', file: 'Policy.sol', name: 'Policy', type: 'Access', source: 'builtin', contract: Policy, single: true, alias: 'policy',
     desc: 'The chain’s rules: which key group may change which contract.',
     install: (ws, chain) => ws.setupChain(chain.id), summary: count(Policy, 'rules', 'rule', 'rules') },
-  { id: 'key-entries', name: 'Key entries', type: 'Registry', source: 'builtin', contract: KeyEntries, single: true, alias: 'keys',
+  { id: 'key-entries', file: 'KeyEntries.sol', name: 'Key entries', type: 'Registry', source: 'builtin', contract: KeyEntries, single: true, alias: 'keys',
     desc: 'The keys this chain knows: their names, algorithms and the wallets that hold them.',
     install: (ws, chain) => ws.setupChain(chain.id),
     summary: async (ws, chain) => plural((await ws.keyEntries(chain.id)).length, 'key', 'keys'), View: KeyEntriesView },
-  { id: 'profile', name: 'Profile', type: 'Identity', source: 'builtin', contract: Profile, single: true, alias: 'profile',
+  { id: 'profile', file: 'Profile.sol', name: 'Profile', type: 'Identity', source: 'builtin', contract: Profile, single: true, alias: 'profile',
     desc: 'Who you are on this chain.', can: cloud, install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
-  { id: 'sessions', name: 'Sessions', type: 'Identity', source: 'builtin', contract: Session, single: true, alias: 'sessions',
+  { id: 'sessions', file: 'Session.sol', name: 'Sessions', type: 'Identity', source: 'builtin', contract: Session, single: true, alias: 'sessions',
     desc: 'Lets sites act for you for a while, within the grants you approve.', can: cloud, install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
-  { id: 'token', name: 'Token', type: 'Token', source: 'builtin', contract: MintableToken, roles: ['Owner'], noun: ['token', 'tokens'],
+  { id: 'token', file: 'MintableToken.sol', name: 'Token', type: 'Token', source: 'builtin', contract: MintableToken, roles: ['Owner'], noun: ['token', 'tokens'],
     desc: 'A fungible token the owner can mint.', note: 'Owner starts as you; hand it over with transferOwnership.',
     params: () => [{ name: 'name_', label: 'Name', value: '', required: true }, { name: 'symbol_', label: 'Symbol', value: '', required: true }],
     install: deploy(MintableToken, 'token', ['name_', 'symbol_']) },
-  { id: 'onboarding', name: 'Onboarding', type: 'Access', source: 'builtin', contract: Onboarding, roles: ['Issuer'], desc: ONBOARDING_DESC,
+  { id: 'onboarding', file: 'Onboarding.sol', name: 'Onboarding', type: 'Access', source: 'builtin', contract: Onboarding, roles: ['Issuer'], desc: ONBOARDING_DESC,
     can: (chain) => (chain.id === 'root' ? undefined : 'Onboarding can only be installed on Root.'),
     params: (x) => [{ name: 'issuers_', label: 'Issuers', value: named(x.installed, 'me') }, { name: 'salt', label: 'Salt', value: salt() }],
     install: deploy(Onboarding, 'onboarding', ['issuers_', 'salt']) },
-  { id: 'http-api', name: 'HTTP API', type: 'API', source: 'builtin', contract: HttpApi, roles: ['Admin'], plural: 'APIs', noun: ['API', 'APIs'],
+  { id: 'http-api', file: 'HttpApi.sol', name: 'HTTP API', type: 'API', source: 'builtin', contract: HttpApi, roles: ['Admin'], plural: 'APIs', noun: ['API', 'APIs'],
     desc: 'Serves a contract’s data over HTTP routes, to the people you choose.', note: 'Choose who can edit its routes and who can call it from its page.',
     params: () => [{ name: 'target_', label: 'Contract', value: '', pick: (c) => parseRecipe(c.recipe)?.id !== 'http-api' }, { name: 'routes_', label: 'Routes', value: '', rows: 6, hint: 'Blank: every view function of the contract, at its name' }],
     install: async (ws, chain, i) => {
