@@ -1,8 +1,7 @@
-import { useState } from 'react'
 import type { Mechanism } from '@evmb/keys'
-import { Modal } from '../shell/Modal'
 import { C } from '../theme'
 import { PROTECTIONS } from './protection'
+import { ProtectionIcon } from './ProtectionIcon'
 
 /** "Protect with": Passkey · Passphrase · Nothing (Passkey disabled where this browser has no WebAuthn). */
 export function ProtectionPicker(p: { value: Mechanism; onChange(m: Mechanism): void; disabled?: boolean }) {
@@ -15,31 +14,10 @@ export function ProtectionPicker(p: { value: Mechanism; onChange(m: Mechanism): 
         return (
           <label key={o.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 40, fontSize: 14, cursor: off ? 'default' : 'pointer', color: off ? C.muted : undefined }}>
             <input type="radio" name="protect-with" checked={p.value === o.id} disabled={off} onChange={() => p.onChange(o.id)} style={{ width: 18, height: 18 }} />
-            {o.label}
+            <ProtectionIcon m={o.id} />{o.label}
           </label>
         )
       })}
     </fieldset>
-  )
-}
-
-/** This browser's Generate: how to protect the new key; a cancelled passphrase or passkey sheet keeps it open. */
-export function NewKeyDialog(p: { onCreate(m: Mechanism): Promise<void>; onClose(): void }) {
-  const [m, setM] = useState<Mechanism>('passphrase')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const submit = () => {
-    setBusy(true); setError('')
-    p.onCreate(m).catch((e) => {
-      const t = e instanceof Error ? e.message : String(e)
-      setError(t === 'cancelled' ? '' : t)
-      setBusy(false)
-    })
-  }
-  return (
-    <Modal title="New key" intro="A new private key that stays in this browser." error={error}
-      confirmLabel="Create key" canConfirm={!busy} canClose={!busy} onConfirm={submit} onClose={p.onClose}>
-      <ProtectionPicker value={m} onChange={(x) => { setM(x); setError('') }} disabled={busy} />
-    </Modal>
   )
 }

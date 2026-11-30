@@ -3,7 +3,7 @@ import type { Hex } from 'viem'
 import type { Mechanism } from '@evmb/keys'
 import { Modal } from '../shell/Modal'
 import { S } from '../theme'
-import { ProtectionPicker } from './NewKeyDialog'
+import { ProtectionPicker } from './ProtectionPicker'
 
 export const NOT_A_KEY = "That isn't a private key"
 /** null when `v` is a 0x… 64-hex private key. */

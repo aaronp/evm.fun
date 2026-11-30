@@ -9,7 +9,6 @@ import { Empty } from './shell/Empty'
 import { Nav, type Section } from './shell/Nav'
 import type { ProfileProps } from './shell/ProfileMenu'
 import { ImportKeyDialog } from './keys/ImportKeyDialog'
-import { NewKeyDialog } from './keys/NewKeyDialog'
 import { UnlockDialog } from './keys/UnlockDialog'
 import { changeAccess } from './chains/AccessSection'
 import { ChainDetail } from './chains/ChainDetail'
@@ -443,6 +442,7 @@ export function App() {
           if (!w || !f.ok) return <Empty title="Nothing selected" text="Pick a wallet from the list." />
           const read = chain && offersChainKeys(chain.status, inCloud) ? identOf(chain.id) : undefined
           return <WalletPage key={w.id} id={w.id} label={w.label} wallet={f.wallet} connects={s.connects(w.id)} prime={() => s.prime(w.id)}
+            protection={w.id === THIS_BROWSER ? { value: s.protection, onChange: s.setProtection } : undefined}
             chain={chain?.name} groups={read?.groupsError ? undefined : read?.groups} groupsError={read?.groupsError}
             onLoadGroups={chain && inCloud && !read ? () => loadIdentity(ws!, chain.id) : undefined} />
         })()}
@@ -473,7 +473,6 @@ export function App() {
       {deploying && <DeployModal key={deploying.id} chain={deploying} issuer={s.issuer} initialCode={dialog?.kind === 'deploy' ? dialog.code : undefined} onDeploy={deploy(deploying.id)} onClose={() => setDialog(undefined)} />}
       {adding === 'contact' && <NewContactModal contacts={people?.contacts ?? []} onCreate={ws && people && createContact} onClose={() => setAdding(undefined)} />}
       {adding === 'group' && <NewGroupModal groups={people?.groups ?? []} onCreate={ws && people && createGroup} onClose={() => setAdding(undefined)} />}
-      {s.generateAsk && <NewKeyDialog onClose={() => void s.generateAsk!.answer(null)} onCreate={(m) => s.generateAsk!.answer(m)} />}
       {s.importAsk && <ImportKeyDialog onClose={() => void s.importAsk!.answer(null)} onImport={(key, m) => s.importAsk!.answer({ key, m })} />}
       <WalletPrompt ask={s.walletAsk} name={keyName} />
       {s.prompt && <UnlockDialog key={s.prompt.seq} {...s.prompt} onSubmit={s.submitPassphrase} onCancel={s.cancelPassphrase} />}

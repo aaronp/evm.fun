@@ -9,8 +9,9 @@ import { appWallets, browserWallet, manualWallet } from '../src/wallets/wallets'
 import { keyRows, walletError } from '../src/wallets/view'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { GenerateButton } from '../src/keys/GenerateButton'
 import { WalletPage, keyCell } from '../src/wallets/WalletsPage'
-import { PROTECTIONS, protectionLabel } from '../src/keys/protection'
+import { PROTECTIONS, protectionLabel, loadProtection, saveProtection } from '../src/keys/protection'
 
 /** A key store holding `accounts`, signing without a passphrase. */
 const store = (...accounts: ReturnType<typeof privateKeyToAccount>[]) => ({
@@ -194,7 +195,7 @@ describe('the Wallets section', () => {
     expect(keyRows([{ address: A, label: 'Passkey' }], undefined)).toEqual([{ address: A, label: 'Passkey', algorithm: '', name: '', groups: '' }])
     expect(keyRows([{ address: C, label: 'No protection' }], groups)[0]!.label).toBe('No protection')
     const h = renderToStaticMarkup(keyCell({ address: A, label: 'Passphrase', algorithm: '', name: '', groups: '' }))
-    expect(h).toMatch(/0x0000…00aa<\/span>.*color:#[0-9A-Fa-f]+[^>]*>Passphrase</)
+    expect(h).toMatch(/0x0000…00aa<\/span>.*color:#[0-9A-Fa-f]+[^>]*>(<svg.*<\/svg>)?Passphrase</)
     expect(renderToStaticMarkup(keyCell({ address: A, algorithm: '', name: '', groups: '' }))).not.toContain('Passphrase')
   })
 
@@ -229,5 +230,51 @@ describe('the Wallets section', () => {
     expect(popup).toContain('>Connect<')
     expect(popup).not.toContain('>Generate<')
     expect(popup).not.toContain('>Import…<')
+  })
+})
+
+describe('remembered protection', () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const put = (v: unknown) => Object.defineProperty(globalThis, 'localStorage', { value: v, configurable: true })
+  const throwing = { getItem() { throw new Error('denied') }, setItem() { throw new Error('denied') } }
+  const memory = (init: Record<string, string> = {}) => ({ getItem: (k: string) => init[k] ?? null, setItem: (k: string, v: string) => { init[k] = v } })
+  const restore = () => (real ? Object.defineProperty(globalThis, 'localStorage', real) : delete (globalThis as { localStorage?: unknown }).localStorage)
+
+  test('loadProtection: Passphrase by default, a stored valid choice, Passphrase for junk or a throwing store', () => {
+    try {
+      put(memory()); expect(loadProtection()).toBe('passphrase')
+      put(memory({ 'protect-with': 'none' })); expect(loadProtection()).toBe('none')
+      put(memory({ 'protect-with': 'passkey-prf' })); expect(loadProtection()).toBe('passkey-prf')
+      put(memory({ 'protect-with': 'bogus' })); expect(loadProtection()).toBe('passphrase')
+      put(throwing); expect(loadProtection()).toBe('passphrase')
+    } finally { restore() }
+  })
+
+  test('saveProtection remembers the choice and never throws', () => {
+    try {
+      const m: Record<string, string> = {}
+      put(memory(m)); saveProtection('none'); expect(m['protect-with']).toBe('none')
+      put(throwing); expect(() => saveProtection('none')).not.toThrow()
+    } finally { restore() }
+  })
+})
+
+describe('Generate split button and algorithm label', () => {
+  const html = (e: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(e)
+  test('split button: main Generate with the shown protection icon, a menu button with aria-haspopup, menu closed', () => {
+    const h = html(createElement(GenerateButton, { value: 'none', onChange() {}, onGenerate() {}, busy: false }))
+    expect(h).toContain('Generate')
+    expect(h).toContain('aria-haspopup="menu"')
+    expect(h).toContain('aria-expanded="false"')
+    expect(h).not.toContain('role="menu"')
+  })
+  test('one algorithm is a label, not a dropdown; protection given shows the split button, else a plain Generate', () => {
+    const w = { keys: async () => [], grant: async () => { throw new Error('x') }, generator: { algorithms: ['secp256k1'], generate: async () => ({ address: '0x' }) } } as never
+    const base = { id: 'w', label: 'W', wallet: w, connects: false, prime() {} }
+    const plain = html(createElement(WalletPage, base))
+    expect(plain).not.toContain('<select')
+    expect(plain).toContain('secp256k1')
+    expect(plain).not.toContain('aria-haspopup')
+    expect(html(createElement(WalletPage, { ...base, protection: { value: 'passphrase', onChange() {} } }))).toContain('aria-haspopup="menu"')
   })
 })

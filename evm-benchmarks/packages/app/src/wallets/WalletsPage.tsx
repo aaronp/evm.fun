@@ -1,12 +1,16 @@
 // The Wallets section: the registered wallets (the list) and the selected one's keys, Generate and Import (the detail).
 import { useEffect, useState } from 'react'
 import type { KeyGroupView } from '@evmb/workspace'
+import type { Mechanism } from '@evmb/keys'
 import type { KeyInfo, Wallet } from '@mychain/signer'
 import { glyph, initials } from '../chains/view'
 import { alert, card, h3, muted } from '../identity/IdentityCard'
 import { Table } from '../keygroups/Table'
 import { cancelled, text } from '../state'
 import { C, FONT, R, S, short } from '../theme'
+import { GenerateButton } from '../keys/GenerateButton'
+import { mechanismOfLabel } from '../keys/protection'
+import { ProtectionIcon } from '../keys/ProtectionIcon'
 import { keyRows, walletError, type KeyRow } from './view'
 
 type Listed = { id: string; label: string }
@@ -14,7 +18,8 @@ type Listed = { id: string; label: string }
 /** A key row's Key cell: the short address, then the wallet's label for it (This browser: its protection), muted. */
 export const keyCell = (r: KeyRow) => <span style={{ display: 'inline-flex', gap: 8, alignItems: 'baseline' }}>
   <span title={r.address} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.address)}</span>
-  {r.label && <span style={{ fontSize: 13, color: C.muted }}>{r.label}</span>}
+  {r.label && <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 13, color: C.muted }}>
+    {mechanismOfLabel(r.label) && <ProtectionIcon m={mechanismOfLabel(r.label)!} size={14} />}{r.label}</span>}
 </span>
 
 /** The second tier for Wallets: the wallets the app registers, `selected` marked. */
@@ -47,6 +52,8 @@ export function WalletList(p: { wallets: Listed[]; selected: string; onPick(id: 
  */
 export function WalletPage(p: {
   id: string; label: string; wallet: Wallet; connects: boolean; prime(): void
+  /** This browser's Generate: the protection the split button shows and remembers */
+  protection?: { value: Mechanism; onChange(m: Mechanism): void }
   chain?: string; groups?: KeyGroupView[]; groupsError?: string; onLoadGroups?(): void
 }) {
   const [keys, setKeys] = useState<KeyInfo[]>()
@@ -54,7 +61,8 @@ export function WalletPage(p: {
   const [done, setDone] = useState('')
   const [busy, setBusy] = useState(false)
   const { generator, store } = p.wallet
-  const [algorithm, setAlgorithm] = useState(generator?.algorithms[0] ?? '')
+  const algorithms = generator?.algorithms ?? []
+  const [algorithm, setAlgorithm] = useState(algorithms[0] ?? '')
   const read = (show = (e: unknown) => (cancelled(e) ? '' : text(e))) => p.wallet.keys().then((k) => { setKeys(k); setError('') }, (e) => setError(show(e)))
   useEffect(() => { if (!p.connects) void read() }, [])
   const connect = () => { p.prime(); void read((e) => walletError(e, p.label)) }
@@ -81,10 +89,14 @@ export function WalletPage(p: {
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           {!ready && <button type="button" onClick={connect} style={S.primary(true)}>Connect</button>}
           {ready && generator && <>
-            <select aria-label="Algorithm" value={algorithm} onChange={(e) => setAlgorithm(e.target.value)} style={S.input}>
-              {generator.algorithms.map((a) => <option key={a} value={a}>{a}</option>)}
-            </select>
-            <button type="button" disabled={busy} onClick={() => add(() => generator.generate({ algorithm }))} className="hov" style={S.secondary(!busy)}>Generate</button>
+            {algorithms.length > 1
+              ? <select aria-label="Algorithm" value={algorithm} onChange={(e) => setAlgorithm(e.target.value)} style={S.input}>
+                  {algorithms.map((a) => <option key={a} value={a}>{a}</option>)}
+                </select>
+              : <span aria-label="Algorithm" style={{ fontFamily: FONT.mono, fontSize: 13, color: C.muted }}>{algorithm}</span>}
+            {p.protection
+              ? <GenerateButton value={p.protection.value} onChange={p.protection.onChange} busy={busy} onGenerate={() => add(() => generator.generate({ algorithm }))} />
+              : <button type="button" disabled={busy} onClick={() => add(() => generator.generate({ algorithm }))} className="hov" style={S.secondary(!busy)}>Generate</button>}
           </>}
           {ready && store && <button type="button" disabled={busy} onClick={() => add(() => store.import())} className="hov" style={S.secondary(!busy)}>Import…</button>}
         </div>

@@ -3,7 +3,6 @@ import { renderToString } from 'react-dom/server'
 import { Shell } from '../src/App'
 import { ProfileMenu, type ProfileProps } from '../src/shell/ProfileMenu'
 import { ImportKeyDialog, NOT_A_KEY, checkPrivateKey } from '../src/keys/ImportKeyDialog'
-import { NewKeyDialog } from '../src/keys/NewKeyDialog'
 import { FIRST_RUN, MISMATCH, UnlockDialog, confirmError } from '../src/keys/UnlockDialog'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -46,12 +45,12 @@ describe('shell', () => {
     expect(h).toContain("That isn't a private key")
   })
 
-  test('new key and import: Protect with Passkey · Passphrase · Nothing, Passphrase first chosen, Passkey off without WebAuthn', () => {
-    for (const h of [html(<NewKeyDialog onCreate={async () => {}} onClose={noop} />), html(<ImportKeyDialog onImport={async () => {}} onClose={noop} />)]) {
+  test('import: Protect with Passkey · Passphrase · Nothing, Passphrase first chosen, Passkey off without WebAuthn', () => {
+    for (const h of [html(<ImportKeyDialog onImport={async () => {}} onClose={noop} />)]) {
       expect(h).toContain('Protect with')
-      expect(h).toMatch(/<input type="radio" disabled=""[^>]*name="protect-with"\/>Passkey/)
-      expect(h).toMatch(/<input type="radio"[^>]*name="protect-with" checked=""\/>Passphrase/)
-      expect(h).toMatch(/<input type="radio" style="[^"]*" name="protect-with"\/>Nothing/)
+      expect(h).toMatch(/<input type="radio" disabled=""[^>]*name="protect-with"\/><svg[^>]*>.*?<\/svg>Passkey/)
+      expect(h).toMatch(/<input type="radio"[^>]*name="protect-with" checked=""\/><svg[^>]*>.*?<\/svg>Passphrase/)
+      expect(h).toMatch(/<input type="radio" style="[^"]*" name="protect-with"\/><svg[^>]*>.*?<\/svg>Nothing/)
       expect(h).not.toContain('encrypted with your passphrase')
     }
   })
