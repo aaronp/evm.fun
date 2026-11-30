@@ -1387,6 +1387,25 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: the contracts decide
+- id: t-204
+- parent: t-151
+- tags: contracts, web, size-S
+- history:
+  - Doing @ 2026-12-01T01:00:00Z by Claude
+
+```md
+Check in a real browser that permissions come from the chain's contracts on every chain. Plan 44; ADR-0040; [design](docs/superpowers/specs/2026-11-30-contracts-decide-design.md). Known limit: a deployed chain's ChainAccess admin is the deploying key (design B).
+```
+
+```dod
+- [ ] Generate a key in Wallets: "You" doesn't change
+- [ ] Pick a key that isn't in admins: ＋ and + Install show disabled with "Only members of admins can add here."
+- [ ] Add that key to admins (as an admin key), pick it again: the ＋ enables
+- [ ] Uninstall, Add API, New key group, Deploy chain… and Retry show disabled with the reason for a non-admin
+- [ ] A deploy that fails on the network can be retried; after a refused retry the chain is local again
+```
+
 ### Browser check: tables with ＋ and a detail drawer
 - id: t-203
 - parent: t-151
