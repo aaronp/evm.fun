@@ -2014,3 +2014,46 @@ reads-never-prompt-explicit-sign-in. Claude's calls: `signedIn` starts true unti
 - Backlog: Sign in approves a session key (the worker accepts session keys for reads).
 - Card t-197 (browser check); design `docs/superpowers/specs/2026-11-30-sign-in-design.md`.
 - approver: Aaron
+
+---
+id: ADR-0037
+title: "Remove the Copy and paste wallet"
+status: accepted
+date: 2026-11-30
+tags: app, wallets, identity
+decision: remove-copy-paste-wallet
+---
+
+## Goal
+Keep the wallets the app offers to the ones that sign for you.
+
+## Hypothesis
+If the app registers only This browser and the Simple wallet, then Sign with and Add key stay shorter and no dialog asks anyone to sign by hand.
+
+## People
+- Aaron, who never used Copy and paste after the Simple wallet arrived
+
+## Criteria
+- `appWallets` lists `this-browser` and `simple-wallet` only
+- a pasted address in Add key, New key group or Register key records wallet `''`
+- a key already recorded as `manual` still lists, under that id, without error
+
+## Solution: delete the wallet, its dialogs and its walkthrough step
+- App: `manualWallet`, `ManualUi`, `WalletPrompt` and `SignDialog` are gone; the walkthrough step "Add a key by copy and paste" too.
+- Workspace: `pendingAction` and `checkSignature` stay (`checkSignature` still checks a signature in the workspace).
+
+Pros:
+- Less code and one fewer choice
+- No change to the signer, the wallets' packages or the contracts
+
+Cons:
+- Signing outside the app (cast, a script) is no longer offered
+- A pasted address has no wallet, so it shows as This browser, the default
+
+## Decision
+remove-copy-paste-wallet. Claude's call: a key left under `manual` is not migrated; it lists as `manual` and Sign with offers it through the default wallet.
+
+## Consequences
+- Supersedes the Copy and paste part of ADR-0029 and ADR-0030; the rest stands.
+- Design `docs/superpowers/specs/2026-11-30-remove-copy-paste-wallet-design.md`.
+- approver: Aaron

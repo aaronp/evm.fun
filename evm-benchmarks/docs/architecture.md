@@ -81,7 +81,7 @@ erDiagram
 ```
 
 - **Wallet**: registered in the app with `createWallets().register(id, impl, label)`; how it signs (this browser,
-  copy and paste, a popup wallet, later a library or a phone) is invisible to the app. A wallet may also offer a
+  a popup wallet, later a library or a phone) is invisible to the app. A wallet may also offer a
   **KeyGenerator** (make a key in an algorithm it lists) and a **KeyStore** (import a key); the app shows Generate and
   Import only when they exist. Principle: wallets hold keys and sign; a key's metadata (name, algorithm, wallet id,
   groups) lives on chain (Key Entries), never in the wallet.
