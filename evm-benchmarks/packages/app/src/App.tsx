@@ -49,6 +49,8 @@ import { rootMovesToAWallet } from './walkthrough/rootMovesToAWallet'
 import type { Go } from './walkthrough/types'
 import { keyGroupsAcrossWallets } from './walkthrough/keyGroupsAcrossWallets'
 import { C, FONT } from './theme'
+import type { Panel } from './apps/GearMenu'
+import { formatNav, parseNav, refApp, refOf, type Nav as NavState } from './nav'
 
 /** The layout, all state injected: app bar (with `heading`), notice, nav + `aside` + main, footer (with `chain`). */
 export function Shell(p: {
@@ -82,14 +84,19 @@ export function Shell(p: {
   )
 }
 
+/** The Contracts pane a URL's navigation opens: an app (and item, panel) on chain `on`. */
+const paneOf = (n: NavState) => (n.s === 'contracts' && n.on && n.app ? { id: n.on, kind: 'detail' as const, app: n.app, item: n.item, panel: n.panel } : undefined)
+
 export function App() {
   const s = useApp()
   const [navOpen, setNavOpen] = useState(true)
-  const [section, setSection] = useState<Section>('chains')
+  // navigation lives in the URL (nav.ts): read here on load, written by the effect below, restored on Back/Forward
+  const [start] = useState(() => parseNav(location.search))
+  const [section, setSection] = useState<Section>(start.s ?? 'chains')
   const [profileOpen, setProfileOpen] = useState(false)
   const [, rerender] = useState(0)
-  const [selected, setSelected] = useState<string>()
-  const [walletSel, setWalletSel] = useState(THIS_BROWSER)
+  const [selected, setSelected] = useState<string | undefined>(start.on)
+  const [walletSel, setWalletSel] = useState((start.s === 'wallets' && start.app) || THIS_BROWSER)
   const [retrying, setRetrying] = useState(false)
   const [walking, setWalking] = useState(false)
   // plain codes issued in this session (by hash), never persisted
@@ -252,7 +259,9 @@ export function App() {
   const summaries = useSummaries(ws, chain, listed?.list)
   // the Contracts pane (the apps grid when unset), for the chain it was opened on: Create your own, a draft in the
   // editor, or an app (a single's alias, a collection's kind id or `other`) and, in a collection, an instance's alias
-  const [pane, setPane] = useState<{ id: string; kind: 'create' } | { id: string; kind: 'editor'; draft: Draft } | { id: string; kind: 'detail'; app: string; item?: string }>()
+  // (an instance's or single's gear panel: `panel`)
+  const [pane, setPane] = useState<{ id: string; kind: 'create' } | { id: string; kind: 'editor'; draft: Draft } | { id: string; kind: 'detail'; app: string; item?: string; panel?: Panel }
+    | undefined>(() => paneOf(start))
   const shown = pane && pane.id === chain?.id ? pane : undefined
   // the open app and, in a collection, the open instance (a missing app or item: the level above)
   const detail = shown?.kind === 'detail' ? shown : undefined
@@ -322,7 +331,7 @@ export function App() {
   const loadContacts = (w: Workspace) => w.contacts().then((b) => setBook({ ws: w, ...b }), (e) => s.setNotice({ text: text(e), kind: 'warn' }))
   useEffect(() => { if (ws) void loadContacts(ws) }, [ws])
   const people = book?.ws === ws ? book : undefined
-  const [contactSel, setContactSel] = useState<Ref>()
+  const [contactSel, setContactSel] = useState<Ref | undefined>(start.s === 'contacts' ? refOf(start.app) : undefined)
   const [contactQuery, setContactQuery] = useState('')
   const [adding, setAdding] = useState<'contact' | 'group'>()
   // the selected contact or group; You when nothing (or something since deleted) is selected
@@ -337,6 +346,41 @@ export function App() {
   const createContact = async (name: string, kind: 'person' | 'device') =>
     created({ kind: 'contact', id: (await ws!.saveContact({ kind, name, source: 'manual', keys: [], url: '', urlKeys: [] })).id })
   const createGroup = async (name: string) => created({ kind: 'group', id: (await ws!.saveGroup({ name, members: [] })).id })
+  // the URL: clicks push an entry; the first write (load) and a dropped missing level replace it
+  const pane_ = pane?.kind === 'detail' && pane.id === selected ? pane : undefined
+  const nav: NavState = { s: section, on: selected, ...(section === 'contracts' ? { app: pane_?.app, item: pane_?.item, panel: pane_?.panel }
+    : section === 'wallets' ? { app: walletSel } : section === 'contacts' && contactSel ? { app: refApp(contactSel) } : {}) }
+  const navKey = formatNav(nav, '')
+  const how = useRef<'push' | 'replace'>('replace')
+  useEffect(() => {
+    const q = formatNav(nav, location.search)
+    if (q !== location.search) history[how.current === 'push' ? 'pushState' : 'replaceState'](history.state, '', `${location.pathname}${q}${location.hash}`)
+    how.current = 'push'
+  }, [navKey])
+  // Back/Forward: the entry's navigation (already in the URL, so nothing is written)
+  useEffect(() => {
+    const restore = () => {
+      const n = parseNav(location.search)
+      setSection(n.s ?? 'chains'); setSelected(n.on); setPane(paneOf(n)); setToOnboarding(false)
+      if (n.s === 'wallets') setWalletSel(n.app || THIS_BROWSER)
+      if (n.s === 'contacts') setContactSel(refOf(n.app))
+    }
+    addEventListener('popstate', restore)
+    return () => removeEventListener('popstate', restore)
+  }, [])
+  // a level that doesn't exist (a link, or Back to something since gone) drops to the one above, once its data has loaded:
+  // a chain once the Workspace is open; an app or item once the chain's contracts and the market index are read
+  useEffect(() => {
+    const drop = ws && selected && !chain ? () => setSelected(undefined)
+      : section === 'contracts' && detail && listed?.list && market.loaded
+        ? (!openApp ? () => setPane(undefined)
+          : !openContract && (detail.item || detail.panel) ? () => setPane({ id: detail.id, kind: 'detail', app: detail.app }) : undefined)
+      : section === 'contacts' && contactSel && people && !found ? () => setContactSel(undefined)
+      : undefined
+    if (!drop) return
+    how.current = 'replace'
+    drop()
+  })
   const deploying = dialog?.kind === 'deploy' ? chains.find((c) => c.id === dialog.id) : undefined
   const openNew = () => { setSection('chains'); setDialog({ kind: 'new' }) }
   const openShared = () => { setSection('chains'); setDialog({ kind: 'open' }) }
@@ -483,7 +527,7 @@ export function App() {
               onCreate={() => setPane({ id: chain!.id, kind: 'create' })} onMarket={() => setMarketOpen(true)} />
           : <AppView key={`${chain!.id}/${openContract.name}`} ws={ws!} chain={chain!} c={openContract} kind={kindOf(openContract, market)} installed={listed?.list ?? []}
               collection={openApp && 'collection' in openApp ? { title: openApp.title, onOpen: () => setPane({ id: chain!.id, kind: 'detail', app: openApp.app }) } : undefined}
-              market={market} canAdd={canInstall}
+              market={market} canAdd={canInstall} panel={detail?.panel} onPanel={(panel) => setPane({ ...detail!, panel })}
               // root's Onboarding (found by recipe) and an HTTP API open on their pages, which need this app's state
               body={chain!.id === 'root' && kindOf(openContract, market)?.id === 'onboarding'
                 ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />

@@ -16,7 +16,7 @@ const MARKET_KEY = 'evmb-app-market'
 const MARKET_URL: string = import.meta.env.VITE_MARKET_URL ?? ''
 
 /** The marketplace URL (remembered in this browser) and its index, loaded while `on`. */
-export function useMarket(on: boolean): Market & { setUrl(url: string): void } {
+export function useMarket(on: boolean): Market & { setUrl(url: string): void; loaded: boolean } {
   const [url, setUrlState] = useState(() => { try { return localStorage.getItem(MARKET_KEY) ?? MARKET_URL } catch { return MARKET_URL } })
   const [got, setGot] = useState<{ url: string; entries?: MarketEntry[]; error?: string }>()
   useEffect(() => {
@@ -27,7 +27,8 @@ export function useMarket(on: boolean): Market & { setUrl(url: string): void } {
   }, [on, url])
   const setUrl = (u: string) => { setUrlState(u); try { localStorage.setItem(MARKET_KEY, u) } catch {} }
   const cur = got?.url === url ? got : undefined
-  return { url, setUrl, entries: cur?.entries ?? [], error: cur?.error }
+  // loaded: its index read (or failed), or none set
+  return { url, setUrl, entries: cur?.entries ?? [], error: cur?.error, loaded: !url || !!cur }
 }
 
 /** What to deploy for `item`: a built-in from the package; a market entry compiled from its fetched source. */

@@ -44,6 +44,14 @@ describe('the app view', () => {
     expect(app()).toContain('aria-label="Read & write"')
   })
 
+  test('the panel is the given one (from the URL): Contracts / <name> / <panel>, the name a link back to its view', () => {
+    const own: Kind = { id: 'x', name: 'X', type: 'Custom', desc: '', source: 'builtin', View: () => <p>own view</p> }
+    const h = app({ kind: own, panel: 'Events' })
+    expect(h).toContain('aria-label="Events"')
+    expect(h).not.toContain('own view')
+    expect(h).toMatch(/<button[^>]*>kv<\/button>\s*\/\s*Events/)
+  })
+
   test('the gear menu lists its items in order, with a separator before Uninstall', () => {
     const h = html(<GearMenu open admin name="kv" studio onToggle={noop} onChoose={noop} />)
     expect(items(h)).toEqual(['Permissions', 'Read & write', 'Events', 'ABI', 'Block explorer', 'APIs', 'Open in Studio', 'Uninstall'])
