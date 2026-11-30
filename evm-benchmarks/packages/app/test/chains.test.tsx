@@ -134,3 +134,16 @@ describe('chains', () => {
     expect(l).toMatch(/<button[^>]*disabled=""[^>]*title="Only members of admins can add here\."[^>]*>Deploy chain…</)
   })
 })
+
+describe('root is a chain like any other', () => {
+  test('ChainDetail on root shows Identity and Who has access, as its ChainAccess says', () => {
+    const me = '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' as const
+    const g = globalThis as { location?: unknown }
+    g.location = { origin: 'http://localhost:5174', pathname: '/' }
+    const h = html(<ChainDetail chain={chain({ id: 'root', name: 'Root', status: 'shared' })} me={me} access={{ admin: me, members: [], me: 'admin' }} onAccess={async () => {}}
+      identity={{ v: null }} onSetupIdentity={async () => {}} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
+    expect(h).toContain('Who has access')
+    expect(h).toContain('>Set up identity<')
+    delete g.location
+  })
+})

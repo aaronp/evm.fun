@@ -22,6 +22,16 @@ export type Loaded = { options: ContractView[]; member: boolean; error?: string 
 /** an identity read's failure while listing chains: a cancel or a sign-in stops the list (to retry, or to Sign in); else no identity */
 export const identityRead = (e: unknown) => { if (cancelled(e) || e instanceof SignInNeeded) throw e; return null }
 
+/** Every chain whose identity is on (root and local ones too), oldest first, read one at a time (one passphrase prompt). */
+export async function identityChains(ws: Pick<Workspace, 'chains' | 'identity'>): Promise<{ id: string; name: string }[]> {
+  const list = []
+  for (const c of ws.chains().sort((a, b) => a.createdAt - b.createdAt)) {
+    const v = await ws.identity(c.id).catch(identityRead)
+    if (v && v !== 'unsupported' && v.on) list.push({ id: c.id, name: c.name })
+  }
+  return list
+}
+
 const field = { display: 'flex', flexDirection: 'column', gap: 8, margin: 0, padding: 0, border: 0 } as const
 const legend = { padding: 0, marginBottom: 8, fontSize: 13, fontWeight: 500, color: C.text } as const
 const check = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: C.ink } as const
@@ -149,7 +159,7 @@ export function ApprovePage() {
   }, [])
   const r = box.request
 
-  // cloud chains with identity on, read one at a time (one passphrase prompt), once there's a request
+  // chains with identity on, read one at a time (one passphrase prompt), once there's a request
   // (a cancelled passphrase stops the read, to be retried; a locked "You" stops it until Sign in)
   const [chains, setChains] = useState<{ ws: Workspace; list?: { id: string; name: string }[]; stopped?: string }>()
   const [tries, setTries] = useState(0)
@@ -157,14 +167,7 @@ export function ApprovePage() {
     if (!ws || !r) return
     let live = true
     setChains(undefined)
-    ;(async () => {
-      const list = []
-      for (const c of ws.chains().filter((c) => c.id !== 'root' && (c.status === 'deployed' || c.status === 'shared')).sort((a, b) => a.createdAt - b.createdAt)) {
-        const v = await ws.identity(c.id).catch(identityRead)
-        if (v && v !== 'unsupported' && v.on) list.push({ id: c.id, name: c.name })
-      }
-      return list
-    })().then((list) => { if (live) setChains({ ws, list }) }, (e) => { if (live) setChains({ ws, stopped: e instanceof SignInNeeded ? text(e) : undefined }) })
+    identityChains(ws).then((list) => { if (live) setChains({ ws, list }) }, (e) => { if (live) setChains({ ws, stopped: e instanceof SignInNeeded ? text(e) : undefined }) })
     return () => { live = false }
   }, [ws, r, tries, s.signins])
   const list = chains?.ws === ws ? chains.list : undefined

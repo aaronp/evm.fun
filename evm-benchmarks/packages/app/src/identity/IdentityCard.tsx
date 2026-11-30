@@ -22,7 +22,6 @@ export const row = (i: number) => ({ display: 'flex', alignItems: 'center', gap:
 export const rows = { border: '1px solid #EAECF0', borderRadius: 12, overflow: 'hidden' } as const
 export const small = (enabled: boolean) => ({ ...S.secondary(enabled), minHeight: 36, padding: '0 12px', fontSize: 13 })
 const chip = { padding: '2px 7px', borderRadius: 6, background: '#ECFDF3', color: '#067647', fontSize: 11, fontWeight: 600 } as const
-const LOCAL = 'Identity needs a cloud chain.'
 
 /** `fn` with a busy flag and its error shown as `copy(e)` (a cancelled passphrase shows nothing). */
 export function useRun(copy: (e: unknown) => string = text) {
@@ -41,7 +40,7 @@ export function useRun(copy: (e: unknown) => string = text) {
  * `'unsupported'` on a chain whose ChainAccess predates sessions. Its
  * admin sets it up (a key's name is edited in Key entries); `onSetup` rejects with the message to show.
  */
-export function IdentityCard(p: { local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; admin: boolean; onSetup(): Promise<void> }) {
+export function IdentityCard(p: { identity?: IdentityView | null | 'unsupported'; error?: string; admin: boolean; onSetup(): Promise<void> }) {
   const { busy, error, run } = useRun()
   const v = p.identity === 'unsupported' ? undefined : p.identity
   const on = v?.on
@@ -52,8 +51,7 @@ export function IdentityCard(p: { local?: boolean; identity?: IdentityView | nul
         {h3('Identity')}
         {muted('Your keys on this chain, so sites can ask you for a session.')}
       </div>
-      {p.local ? muted(LOCAL)
-        : p.error ? alert(p.error)
+      {p.error ? alert(p.error)
         : p.identity === undefined ? muted('Reading…')
         : p.identity === 'unsupported' ? muted(OLD_CHAIN)
         : on
@@ -173,7 +171,7 @@ export const addKeyError = (e: unknown, copy: (e: unknown) => string = text) => 
  * this device's key asks only in `me`, and `onRemoveGroup` (asked first) unlists it. `walletLabel`: a key's Wallet column.
  */
 export function ChainKeysCard(p: {
-  chain: string; local?: boolean; identity?: IdentityView | null | 'unsupported'; error?: string; me?: Address; onLoad?(): void
+  chain: string; identity?: IdentityView | null | 'unsupported'; error?: string; me?: Address; onLoad?(): void
   signers?: WalletOption[]; wallets: WalletOption[]; onKeys(wallet: string): Promise<KeyInfo[]>
   onAdd(raw: string, name: string, keyWallet: string, signWith?: string): Promise<void>; onRemove(key: Address, signWith?: string): Promise<void>
   group?: KeyGroupView; walletLabel?(k: KeyView): string; onRemoveGroup?(): Promise<void>
@@ -198,14 +196,13 @@ export function ChainKeysCard(p: {
         <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{title}</h3>
         <SignWith options={signers} value={signWith} onChange={setBy} />
       </div>
-      {p.local ? muted(LOCAL)
-        : p.error ? alert(p.error)
+      {p.error ? alert(p.error)
         : g ? null
         : p.identity === undefined ? (p.onLoad ? <div><button type="button" onClick={p.onLoad} className="hov" style={S.secondary()}>Show keys</button></div> : muted('Reading…'))
         : p.identity === null ? muted(`Identity isn’t set up on ${p.chain}. Set it up on the chain’s page.`)
         : p.identity === 'unsupported' ? muted(OLD_CHAIN)
         : muted('These keys can approve sessions for sites on this chain.')}
-      {!p.local && !p.error && (g || (p.identity && p.identity !== 'unsupported')) && <>
+      {!p.error && (g || (p.identity && p.identity !== 'unsupported')) && <>
             <div style={rows}>
               {keys.map((k, i) => (
                 <div key={k.key} style={row(i)}>

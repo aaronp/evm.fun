@@ -4,7 +4,7 @@ import type { Abi } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { browserWallet } from '../src/wallets/wallets'
 import { SignInNeeded, abiHash, type ContractView, type SessionRequest } from '@evmb/workspace'
-import { ApproveForm, identityRead, type Loaded } from '../src/identity/ApprovePage'
+import { ApproveForm, identityChains, identityRead, type Loaded } from '../src/identity/ApprovePage'
 import { NOT_HELD, approve, candidates, durations, receive, refusal, reply, ttlLabel, type Inbox } from '../src/identity/approve'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -120,6 +120,18 @@ describe('approve', () => {
     expect(NOT_HELD).toBe('This browser doesn’t hold a key in this chain’s identity.')
     expect(posts).toEqual([])
     expect(sites).toEqual([])
+  })
+})
+
+describe('identityChains', () => {
+  test('every chain whose identity is on, root and local included, oldest first', async () => {
+    const rec = (id: string, status: string, createdAt: number) => ({ id, name: id.toUpperCase(), desc: '', createdAt, status })
+    const on: Record<string, boolean> = { root: true, loc: true, dep: true, off: false }
+    const ws = {
+      chains: () => [rec('dep', 'deployed', 3), rec('loc', 'local', 2), rec('off', 'shared', 4), rec('root', 'shared', 1), rec('bad', 'unfinished', 5)],
+      identity: async (id: string) => { if (id === 'bad') throw new Error('nope'); return { on: on[id] } },
+    }
+    expect(await identityChains(ws as never)).toEqual([{ id: 'root', name: 'ROOT' }, { id: 'loc', name: 'LOC' }, { id: 'dep', name: 'DEP' }])
   })
 })
 

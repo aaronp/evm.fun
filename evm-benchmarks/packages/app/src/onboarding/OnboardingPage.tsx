@@ -16,16 +16,19 @@ export const codeActions = (ws: Pick<Workspace, 'issueCode' | 'revokeCode'>, sig
 })
 
 /**
- * The prototype's contract detail for root's Onboarding (opened from Contracts): issue, list and revoke codes. Codes are read when the page
+ * The prototype's contract detail for an Onboarding (opened from Contracts): on root's, issue, list and revoke codes; on
+ * another chain's (`notRoot`), a note that the server accepts codes only from root's.
+ * Codes are read when the page
  * opens and after each issue or revoke; one signing action at a time, through the wallet chosen in Sign with (the
  * wallets holding a key of root's `me`, Onboarding's issuers, read for `contract`, the Onboarding contract).
  */
 export function OnboardingPage(p: {
-  workspace?: Pick<Workspace, 'issueCode' | 'codes' | 'revokeCode' | 'signers'>; issuer: boolean; chainName: string; contract: Address
+  workspace?: Pick<Workspace, 'issueCode' | 'codes' | 'revokeCode' | 'signers'>; issuer: boolean; chainName: string; contract: Address; notRoot?: boolean
   /** codes issued in this session, by hash; kept by the caller across visits */
   plain: Plain; onNotice(n: Notice): void; prime(id?: string): void
 }) {
   const ws = p.workspace
+  const issuer = p.issuer && !p.notRoot
   const [codes, setCodes] = useState<CodeView[]>([])
   const [signers, setSigners] = useState<WalletOption[]>([])
   const [by, setBy] = useState<string>()
@@ -34,8 +37,8 @@ export function OnboardingPage(p: {
   const [issued, setIssued] = useState<{ code: string; link: string }>()
   const warn = (e: unknown) => { if (!cancelled(e)) p.onNotice({ text: text(e), kind: 'warn' }) }
   const load = () => ws?.codes().then(setCodes, warn)
-  useEffect(() => { if (p.issuer) void load() }, [ws, p.issuer])
-  useEffect(() => { if (p.issuer) ws?.signers('root', p.contract).then(setSigners, () => setSigners([])) }, [ws, p.issuer, p.contract])
+  useEffect(() => { if (issuer) void load() }, [ws, issuer])
+  useEffect(() => { if (issuer) ws?.signers('root', p.contract).then(setSigners, () => setSigners([])) }, [ws, issuer, p.contract])
   const act = ws && codeActions(ws, signWith, p.prime)
 
   const issue = async (o: Issue) => {
@@ -63,10 +66,12 @@ export function OnboardingPage(p: {
           <h2 style={{ margin: 0, fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em' }}>Onboarding</h2>
           <span style={{ fontSize: 14, color: C.muted }}>Access · {p.chainName}</span>
         </div>
-        {p.issuer && <SignWith options={signers} value={signWith} onChange={setBy} />}
+        {issuer && <SignWith options={signers} value={signWith} onChange={setBy} />}
       </div>
       <p style={{ margin: 0, fontSize: 15, lineHeight: 1.55, color: C.text }}>{ONBOARDING_DESC}</p>
-      {p.issuer ? (
+      {p.notRoot ? (
+        <p style={{ margin: 0, padding: 14, borderRadius: 10, background: '#F5F8FF', border: '1px solid #C7D7FE', fontSize: 14, color: C.text }}>The server accepts codes only from root's Onboarding.</p>
+      ) : issuer ? (
         <>
           <IssueForm busy={busy || !ws} codes={codes} issued={issued} onIssue={issue} onDismiss={() => setIssued(undefined)} />
           <CodeList codes={codes} plain={p.plain} now={Math.floor(Date.now() / 1000)} busy={busy} onRevoke={revoke} />

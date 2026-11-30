@@ -25,9 +25,9 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  * The prototype's chain detail, General and Deployment only. `onSave` rejects with the message to show (e.g. a taken name).
  * A shared or deployed chain: `readable`/`role` as read for it (undefined while unknown), or the `error` that read
  * (or following it) gave; a shared one's `onForget` removes it from this browser.
- * A cloud chain (not root) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
+ * Any chain (root and local ones too) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
  * removes an address, rejecting with the message to show; `onGrant` gives a contact or group (from `contacts`/`groups`) a role.
- * After it, Identity (a local chain's says it needs the cloud; a cloud chain's once its access is read) and, once set
+ * After it, Identity (once its access is read) and, once set
  * up, Sessions: `identity` as read (`v` undefined while unknown, null when not set up, `'unsupported'` on a chain that predates sessions); `onSetupIdentity`/`onRevokeSession` reject with the message to show.
  * Revoke is signed through the wallet chosen in Sessions' Sign with, from `identity.signers.sessions`.
  * Once identity is set up, `keyGroups` (the Wallets and Key groups cards) last.
@@ -89,7 +89,7 @@ export function ChainDetail(p: {
         </div>
       </section>
 
-      {(shared || deployed) && p.error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}><Stopped t={p.error} /></p>}
+      {p.error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}><Stopped t={p.error} /></p>}
       {/* nothing until the read says it's readable: a pending or cancelled read isn't access */}
       {shared && !p.error && (p.readable === false
         ? state({ title: 'Your key can’t read this chain any more.', tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' } })
@@ -119,10 +119,10 @@ export function ChainDetail(p: {
         })}
       </section>}
 
-      {(deployed || shared) && c.id !== 'root' && p.access?.me === 'admin' && p.onAccess
+      {p.access?.me === 'admin' && p.onAccess
         && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} />}
-      {c.id !== 'root' && p.onSetupIdentity && (c.status === 'local' || ((deployed || shared) && p.access))
-        && <IdentityCard local={c.status === 'local'} identity={p.identity?.v} error={p.identity?.error} admin={p.access?.me === 'admin'} onSetup={p.onSetupIdentity} />}
+      {p.onSetupIdentity && p.access
+        && <IdentityCard identity={p.identity?.v} error={p.identity?.error} admin={p.access.me === 'admin'} onSetup={p.onSetupIdentity} />}
       {typeof p.identity?.v === 'object' && p.identity.v?.on && p.onRevokeSession
         && <SessionsCard sessions={p.identity.sessions} sites={approvedSites()} now={Date.now()} signers={p.identity.signers?.sessions} onRevoke={p.onRevokeSession} />}
       {typeof p.identity?.v === 'object' && p.identity.v && p.keyGroups}

@@ -124,7 +124,7 @@ export function App() {
     setReread((r) => ({ contracts: r.contracts + 1, signin: r.signin + 1 }))
     setIdent((x) => (x?.error || x?.groupsError ? undefined : x))
   }, [s.signins])
-  // the selected cloud chain's access, read once per chain and Workspace (key): a shared one's canRead, then access (one prompt at a time)
+  // the selected chain's access (any chain: its ChainAccess), read once per chain and Workspace (key): a shared one's canRead, then access (one prompt at a time)
   const [access, setAccess] = useState<{ id: string; ws: Workspace; readable?: boolean; view?: AccessView; error?: string }>()
   useEffect(() => s.workspace?.onChange(() => rerender((n) => n + 1)), [s.workspace])
 
@@ -132,27 +132,27 @@ export function App() {
   const chains = (ws?.chains() ?? []).sort((a, b) => a.createdAt - b.createdAt)
   const chain = chains.find((c) => c.id === selected)
   const inCloud = chain?.status === 'shared' || chain?.status === 'deployed'
-  const cloudId = section === 'chains' && inCloud ? chain.id : undefined
+  const shownId = section === 'chains' ? chain?.id : undefined
   const isShared = chain?.status === 'shared'
   // chain `id`'s name, for a read's error (Sign in to read <name>.)
   const nameOf = (w: Workspace, id: string) => w.chains().find((c) => c.id === id)?.name ?? id
   useEffect(() => {
-    if (!ws || !cloudId) return
+    if (!ws || !shownId) return
     let live = true
-    const set = (o: { readable?: boolean; view?: AccessView; error?: string }) => { if (live) setAccess({ id: cloudId, ws, ...o }) }
+    const set = (o: { readable?: boolean; view?: AccessView; error?: string }) => { if (live) setAccess({ id: shownId, ws, ...o }) }
     set({})
     // a deployed chain: no canRead (another key's may refuse the access read, shown as its error)
-    ;(isShared ? ws.canRead(cloudId) : Promise.resolve(undefined)).then(async (readable) => {
+    ;(isShared ? ws.canRead(shownId) : Promise.resolve(undefined)).then(async (readable) => {
       set({ readable })
       if (readable !== false) {
-        const view = await ws.access(cloudId)
+        const view = await ws.access(shownId)
         set({ readable, view })
-        if (live) remember(ws, cloudId, view)
+        if (live) remember(ws, shownId, view)
       }
-    }).catch((e) => set({ error: cancelled(e) ? undefined : readError(e, nameOf(ws, cloudId)) }))
+    }).catch((e) => set({ error: cancelled(e) ? undefined : readError(e, nameOf(ws, shownId)) }))
     return () => { live = false }
-  }, [ws, cloudId, reread.signin])
-  const shared = access && access.id === cloudId && access.ws === ws ? access : undefined
+  }, [ws, shownId, reread.signin])
+  const shared = access && access.id === shownId && access.ws === ws ? access : undefined
   // a deployed chain is followed (kept in sync) while its page is open; signed out it stops (its page says Sign in), and
   // follows again after sign-in
   const [followOut, setFollowOut] = useState<{ id: string; ws: Workspace }>()
@@ -191,7 +191,7 @@ export function App() {
       .catch((e) => (cancelled(e) ? setIdent((x) => (mine(x) ? undefined : x)) : set({ error: readError(e, nameOf(w, id)) })))
   }
   const accessRead = shared?.view !== undefined
-  useEffect(() => { if (ws && cloudId && accessRead) loadIdentity(ws, cloudId) }, [ws, cloudId, accessRead])
+  useEffect(() => { if (ws && shownId && accessRead) loadIdentity(ws, shownId) }, [ws, shownId, accessRead])
   const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
   // a wallet's keys, for Add key: primed first, in the click that chose it
   const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
@@ -492,7 +492,7 @@ export function App() {
               onDelete={() => reload(() => ws!.removeContact(pickedContact.id)).then(() => removed(pickedContact.name))}
               onOpenChain={pick} onNotice={s.setNotice} onManageKeys={manageKeys}
               chainKeys={chain && offersChainKeys(chain.status, inCloud) && (
-                <ChainKeysCard key={chain.id} chain={chain.name} local={chain.status === 'local'} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
+                <ChainKeysCard key={chain.id} chain={chain.name} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
                   signers={identOf(chain.id)?.signers?.keys} wallets={s.wallets.list()} onKeys={keysOf} walletLabel={walletLabel}
                   onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
                   onAdd={keyActions(chain.id, identityChange(chain.id), s.prime).add}
@@ -527,7 +527,7 @@ export function App() {
             protection={w.id === THIS_BROWSER ? { value: s.protection, onChange: s.setProtection } : undefined}
             onDelete={w.id === THIS_BROWSER ? s.removeKey : undefined}
             chain={chain?.name} groups={read?.groupsError ? undefined : read?.groups} groupsError={read?.groupsError}
-            onLoadGroups={chain && inCloud && !read ? () => loadIdentity(ws!, chain.id) : undefined} />
+            onLoadGroups={chain && offersChainKeys(chain.status, inCloud) && !read ? () => loadIdentity(ws!, chain.id) : undefined} />
         })()}
         {section === 'contracts' && (shown?.kind === 'create'
           ? <CreatePage key={chain!.id} market={market} drafts={drafts} onBack={() => setPane(undefined)} onNewDraft={newDraft(chain!.id)}
@@ -551,9 +551,9 @@ export function App() {
                 if (replace) how.current = 'replace'
                 return { ...q, sel }
               })}
-              // root's Onboarding (found by recipe) and an HTTP API open on their pages, which need this app's state
-              body={chain!.id === 'root' && kindOf(openContract, market)?.id === 'onboarding'
-                ? <OnboardingPage workspace={ws} issuer={s.issuer} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />
+              // an Onboarding (found by recipe; only root's issues the codes the server accepts) and an HTTP API open on their pages, which need this app's state
+              body={kindOf(openContract, market)?.id === 'onboarding'
+                ? <OnboardingPage workspace={ws} issuer={s.issuer} notRoot={chain!.id !== 'root'} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />
                 : isApi(openContract) ? <ApiPage ws={ws!} chain={chain!} contract={openContract} origin={s.workerUrl} me={s.me} contacts={people?.contacts} groups={people?.groups} held={s.held} />
                 : undefined}
               onBack={() => setPane(undefined)} onOpen={(alias) => setOpened(chain!.id, alias)} rereadAccess={() => rereadAccess(ws!, chain!.id)} onInstalled={(name) => installedKind(chain!, name)}

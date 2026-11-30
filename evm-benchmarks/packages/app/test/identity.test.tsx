@@ -110,12 +110,11 @@ describe('identity card', () => {
     expect(form({ held: { error: 'The wallet isn’t reachable. Is its window open?' } })).toContain('The wallet isn’t reachable. Is its window open?')
   })
 
-  test('set up: Identity set up and the key count; a local chain needs the cloud', () => {
+  test('set up: Identity set up and the key count', () => {
     const h = html(<IdentityCard identity={ident()} admin onSetup={done} />)
     expect(h).toContain('Identity set up')
     expect(h).toContain('2 keys')
     expect(h).not.toContain('>Set up identity<')
-    expect(html(<IdentityCard local admin onSetup={done} />)).toContain('Identity needs a cloud chain.')
   })
 
   test('a chain that predates sessions: says so, with no Set up identity; the You page\'s keys say the same', () => {
@@ -125,7 +124,7 @@ describe('identity card', () => {
     expect(html(<ChainKeysCard chain="Ledger" identity="unsupported" me={ME} {...W} onAdd={done} onRemove={done} />)).toContain(OLD_CHAIN)
   })
 
-  test('on the chain detail after Who has access, with Sessions when set up; local shows the cloud message', () => {
+  test('on the chain detail after Who has access, with Sessions when set up; local and root alike', () => {
     const g = globalThis as { location?: unknown }
     g.location = { origin: 'http://localhost:5174', pathname: '/' }
     const detail = (c: ChainRecord, o: object = {}) => html(<ChainDetail chain={c} me={ME} access={access()} onAccess={done} onSave={done} onDeploy={noop} onRetry={noop} {...o} />)
@@ -133,13 +132,17 @@ describe('identity card', () => {
     expect(h.indexOf('Who has access')).toBeLessThan(h.indexOf('Identity set up'))
     expect(h.indexOf('Identity set up')).toBeLessThan(h.indexOf('No sessions yet'))
     expect(detail(chain(), { identity: { v: null }, onSetupIdentity: done })).not.toContain('Sessions')
-    expect(detail(chain({ status: 'local' }), { onSetupIdentity: done })).toContain('Identity needs a cloud chain.')
-    expect(detail(chain({ id: 'root', status: 'shared' }), { identity: { v: null }, onSetupIdentity: done })).not.toContain('Identity')
-    // root with identity: Sessions shows; Set up and Who has access never do
+    // a local chain: Set up identity, Who has access, no cloud message
+    const local = detail(chain({ status: 'local' }), { identity: { v: null }, onSetupIdentity: done })
+    expect(local).toContain('>Set up identity<')
+    expect(local).toContain('Who has access')
+    expect(local).not.toContain('Identity needs a cloud chain.')
+    // root: Identity and Access like any chain, as its ChainAccess says
+    expect(detail(chain({ id: 'root', status: 'shared' }), { identity: { v: null }, onSetupIdentity: done })).toContain('>Set up identity<')
     const root = detail(chain({ id: 'root', status: 'shared' }), { identity: { v: ident([ME, PHONE]), sessions: [] }, onSetupIdentity: done, onRevokeSession: done })
     expect(root).toContain('No sessions yet')
-    expect(root).not.toContain('Set up identity')
-    expect(root).not.toContain('Who has access')
+    expect(root).toContain('Identity set up')
+    expect(root).toContain('Who has access')
     delete g.location
   })
 })
@@ -233,10 +236,9 @@ describe('your keys on a chain', () => {
     expect(offersChainKeys('error' as never, false)).toBe(false)
   })
 
-  test('not read yet, not set up, local; Add key and Remove whatever this browser holds (the wallet signs)', () => {
+  test('not read yet, not set up; Add key and Remove whatever this browser holds (the wallet signs)', () => {
     expect(html(<ChainKeysCard chain="Ledger" me={ME} {...W} onLoad={noop} onAdd={done} onRemove={done} />)).toContain('>Show keys<')
     expect(html(<ChainKeysCard chain="Ledger" identity={null} me={ME} {...W} onAdd={done} onRemove={done} />)).toContain('Identity isn’t set up on Ledger.')
-    expect(html(<ChainKeysCard chain="Ledger" local me={ME} {...W} onAdd={done} onRemove={done} />)).toContain('Identity needs a cloud chain.')
     const other = html(<ChainKeysCard chain="Ledger" identity={ident([PHONE])} me={ME} {...W} onAdd={done} onRemove={done} />)
     expect(other).toContain('0xbbbb…bbbb')
     expect(other).toContain('>Add key<')

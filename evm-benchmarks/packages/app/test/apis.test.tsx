@@ -98,6 +98,13 @@ describe('HTTP APIs', () => {
     expect(h).toMatch(/key <span[^>]*>string</)
   })
 
+  test('a local chain: each URL says it works after you deploy; Try it stays', () => {
+    const h = detail(ADMIN, { local: true })
+    expect(h).toContain('Works after you deploy.')
+    expect(h).toContain('>Try it<')
+    expect(detail(ADMIN)).not.toContain('Works after you deploy.')
+  })
+
   test('a Try it result is text in a <pre>, never HTML: status and the JSON body', () => {
     const h = html(<TryResult status={200} body={{ result: '<img src=x onerror=alert(1)>' }} />)
     expect(h).toContain('<pre')
