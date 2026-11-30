@@ -1166,9 +1166,9 @@ A typed code (`let-sue-in`) or a generated 6-digit one can be guessed within its
 - driver: Claude
 - approver: Aaron
 
-`@evmb/app` keeps private keys in IndexedDB, encrypted with AES-256-GCM under a key derived from the user's passphrase (PBKDF2-SHA256, 600,000 iterations). A decrypted signer lives in memory while unlocked, so script on the app's origin could use it. A forgotten passphrase loses the keys for good (no recovery); a chain owned by a lost key can no longer be administered. (ADR-0026)
+`@evmb/app` keeps private keys in IndexedDB, each encrypted with AES-256-GCM under a key derived (PBKDF2-SHA256, 600,000 iterations) from the secret of its own protection: a passphrase, a passkey's PRF output or, for no protection, a random secret stored beside it. A decrypted signer lives in memory while unlocked, so script on the app's origin could use it. A forgotten passphrase loses the keys for good (no recovery); a chain owned by a lost key can no longer be administered. (ADR-0026)
 
-Plan 37 (ADR-0034): each key is now protected with a passkey, a passphrase or nothing, chosen per key. A key protected with nothing (the first-run key) is stored encrypted under a random secret kept beside it, so anything that can read this origin's storage (XSS, a browser extension, local disk) can open it; use a passphrase or passkey for keys that matter. The first-run passphrase limits below apply only to passphrase-protected keys.
+Plan 37 (ADR-0034): each key is now protected with a passkey, a passphrase or nothing, chosen per key. A key protected with nothing (the first-run key) is stored encrypted under a random secret kept beside it, so anything that can read this origin's storage (XSS, a browser extension, local disk) can open it; use a passphrase or passkey for keys that matter. The first-run passphrase limits below apply only to passphrase-protected keys. Opening the app doesn't prompt only while "You" is a no-protection key: with a passkey or passphrase "You", loading and signing after Lock prompt (the passkey sheet or the passphrase dialog; in Safari a passkey unlock not started by a click may fail and read as cancelled). A browser upgraded from before plan 37, whose first key is passphrase-protected, still prompts on load until its protection can be changed (t-192). A deleted passkey also reads as cancelled; its keys can't be opened and the browser's site data has to be cleared (t-192).
 
 Known limits (plan 24):
 - Two passphrase prompts at once hang the first. The startup "Read root" prompt (isIssuer) can overlap a deploy or follow prompt and stall root reads.
@@ -1179,7 +1179,7 @@ Known limits (plan 24):
 ### Controls
 | Control | Type | Effectiveness |
 |---|---|---|
-| Encrypted at rest (WebCrypto only); a wrong passphrase throws `Wrong passphrase` and leaves storage untouched | Preventive | Strong |
+| Encrypted at rest (WebCrypto only), per key under its own protection; a wrong passphrase throws `Wrong passphrase` and leaves storage untouched; a passkey or no-protection key that can't be opened is a readable error, not re-asked | Preventive | Strong |
 | The grant and plaintext key exist only inside a callback; Lock drops the in-memory signer | Preventive | Partial |
 | Auto-lock after 15 minutes idle drops the in-memory signer | Preventive | Partial |
 | Keep a copy of the key elsewhere: there is no recovery by design | Corrective | None yet |

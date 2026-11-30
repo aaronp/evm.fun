@@ -1891,12 +1891,12 @@ If the protection is a property of each stored key (`StoredKey.ref`, already per
 - Users with a passkey authenticator (PRF), who can unlock without typing
 
 ## Criteria
-- a fresh browser opens without a prompt
+- a fresh browser opens without a prompt (while "You" is a no-protection key)
 - each key opens only by its own mechanism; a new secret must open a held key of the same mechanism
 - `Wallet`, `KeyGenerator` and `KeyStore` do not grow a wallet-specific option
 
 ## Solution: the choice on the wallet's own screen
-- `@evmb/keys`: `{ mechanism: 'none' }` replaces `unused`; `noneProvider` (random 32-byte secret in meta, never prompts) and `passkeyProvider` (one passkey per browser, WebAuthn PRF; a cancelled sheet is `cancelled`; no PRF is a readable error). `BrowserKeyVault` takes several providers; `generate(mechanism?)` and `importKey(k, mechanism?)` default to its own provider.
+- `@evmb/keys`: `{ mechanism: 'none' }` replaces `unused`; `noneProvider` (random 32-byte secret in meta, never prompts) and `passkeyProvider` (one passkey per browser, WebAuthn PRF read from `create()` where the browser returns it, else from a second `get()` sheet; a cancelled sheet is `cancelled`; a second sheet refused right after creating reads "Passkey created — choose Create key again to finish."; no PRF is a readable error). Only a passphrase key that fails to decrypt is `Wrong passphrase` (re-asked); a passkey or no-protection key that fails is a readable error. `BrowserKeyVault` takes several providers; `generate(mechanism?)` and `importKey(k, mechanism?)` default to its own provider.
 - `@mychain/wallet-local`: `LocalKeys` is `generate?()` and `import?()`, each running the host's own screen and returning an address or `null` (`denied`).
 - App: a New key dialog and Import's dialog carry Protect with: Passkey, Passphrase, Nothing (default Passphrase; Passkey disabled without `PublicKeyCredential`); the first-run key uses nothing; This browser's key list labels each key. Lock forgets every unlocked signer.
 
@@ -1908,6 +1908,7 @@ Cons:
 - A key protected with nothing is readable by anything that can read this origin's storage (XSS, extensions, local disk)
 - Protection can't be changed after the key is made
 - One passkey per browser; Passkey needs PRF support
+- Opening the app doesn't prompt only while "You" is a no-protection key: with a passkey or passphrase "You", loading and signing after Lock prompt (the passkey sheet or the passphrase dialog; in Safari a passkey unlock not started by a click may fail and read as cancelled). A browser upgraded from before plan 37, whose first key is passphrase-protected, still prompts on load until its protection can be changed (t-192).
 
 ## Decision
 per-key-protection-on-own-screen. Claude's calls: Passphrase as the default; Passkey disabled when unsupported; `LocalKeys` returns the address so the screen can carry the choice.
