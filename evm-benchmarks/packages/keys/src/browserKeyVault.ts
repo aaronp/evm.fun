@@ -67,7 +67,10 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
   }
 
   private async open(key: CryptoKey, e: StoredKey): Promise<LocalAccount> {
-    const plain = await decrypt(key, e.iv, e.encryptedPrivateKey).catch(() => { throw new WrongPassphrase() })
+    // Only a passphrase can be wrong (and re-asked); any other mechanism failing would re-fail forever.
+    const plain = await decrypt(key, e.iv, e.encryptedPrivateKey).catch(() => {
+      throw e.ref.mechanism === 'passphrase' ? new WrongPassphrase() : new Error(`This key couldn't be opened with its ${e.ref.mechanism === 'none' ? 'stored secret' : 'passkey'}.`)
+    })
     try {
       return privateKeyToAccount(bytesToHex(plain))
     } finally {

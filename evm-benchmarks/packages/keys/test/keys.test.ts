@@ -211,6 +211,22 @@ describe('mechanisms', () => {
     await expect(store.generate('passkey-prf')).rejects.toThrow('passkey-prf')
   })
 
+  test('none key whose secret changed → readable error, not WrongPassphrase, opened once', async () => {
+    const persistence = new MemoryKeyPersistence()
+    const none = noneProvider({ persistence })
+    let opened = 0
+    const provider = { ...none, withUnlocked: (o: any, fn: any) => (opened++, none.withUnlocked(o, fn)) }
+    const store = new BrowserKeyVault({ persistence, provider })
+    const a = await store.generate()
+    store.lock()
+    ;(persistence as any).meta.set('none-secret', new Uint8Array(32))
+    opened = 0
+    const err = await sign(store, a).catch((e) => e)
+    expect(err).not.toBeInstanceOf(WrongPassphrase)
+    expect(err.message).toBe("This key couldn't be opened with its stored secret.")
+    expect(opened).toBe(1)
+  })
+
   test('importKey(k, "none") of a held key returns it with no prompt', async () => {
     const { store, asked } = vault()
     const pk = generatePrivateKey()

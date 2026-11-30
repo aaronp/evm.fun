@@ -8,15 +8,18 @@ const hmac = async (key: Uint8Array, data: Uint8Array) => {
 }
 
 /** A fake authenticator: PRF(salt) = HMAC(rawId, salt). */
-function fake(o: { prf?: boolean; createPrf?: boolean; cancel?: 'create' | 'get' } = {}) {
+function fake(o: { prf?: boolean; createPrf?: boolean; createResults?: boolean; cancel?: 'create' | 'get' } = {}) {
   const created: any[] = []
   const got: any[] = []
   const credentials = {
     async create(opts: any) {
       created.push(opts)
       if (o.cancel === 'create') throw new DOMException('The operation was cancelled.', 'NotAllowedError')
-      const prf = o.createPrf === undefined ? {} : { prf: { enabled: o.createPrf } }
-      return { rawId: crypto.getRandomValues(new Uint8Array(16)).buffer, getClientExtensionResults: () => prf }
+      const rawId = crypto.getRandomValues(new Uint8Array(16))
+      const prf = o.createResults
+        ? { prf: { enabled: true, results: { first: await hmac(rawId, new Uint8Array(opts.publicKey.extensions.prf.eval.first)) } } }
+        : o.createPrf === undefined ? {} : { prf: { enabled: o.createPrf } }
+      return { rawId: rawId.buffer, getClientExtensionResults: () => prf }
     },
     async get(opts: any) {
       got.push(opts)
@@ -26,7 +29,7 @@ function fake(o: { prf?: boolean; createPrf?: boolean; cancel?: 'create' | 'get'
       return { getClientExtensionResults: () => (o.prf === false ? {} : { prf: { results: { first } } }) }
     },
   } as unknown as CredentialsContainer
-  return { credentials, created, got }
+  return { credentials, created, got, o }
 }
 
 function setup(o?: Parameters<typeof fake>[0]) {
@@ -44,7 +47,7 @@ test('passkey: generate → sign → lock → sign; one passkey for several keys
   const a = await store.generate()
   const b = await store.generate()
   expect(created.length).toBe(1)
-  expect(created[0].publicKey.extensions).toEqual({ prf: {} })
+  expect(new Uint8Array(created[0].publicKey.extensions.prf.eval.first)).toEqual((await persistence.getMeta('passkey-prf-salt'))!)
   expect(created[0].publicKey.authenticatorSelection).toEqual({ residentKey: 'preferred', userVerification: 'required' })
   expect(created[0].publicKey.pubKeyCredParams.map((p: any) => p.alg)).toEqual([-7, -257])
   store.lock()
@@ -61,15 +64,41 @@ test('passkey: generate → sign → lock → sign; one passkey for several keys
   expect(await store.mechanismOf(a)).toBe('passkey-prf')
 })
 
-for (const cancel of ['create', 'get'] as const) {
-  test(`passkey: cancelled ${cancel} sheet → "cancelled"`, async () => {
-    const { store, persistence } = setup({ cancel })
-    const err = await store.generate().catch((e) => e)
-    expect(err).toBeInstanceOf(Error)
-    expect(err.message).toBe('cancelled')
-    expect(await persistence.list()).toEqual([])
-  })
-}
+test('passkey: cancelled create sheet → "cancelled"', async () => {
+  const { store, persistence } = setup({ cancel: 'create' })
+  const err = await store.generate().catch((e) => e)
+  expect(err).toBeInstanceOf(Error)
+  expect(err.message).toBe('cancelled')
+  expect(await persistence.list()).toEqual([])
+})
+
+test('passkey: PRF from create() → no get() on first use; key round-trips', async () => {
+  const { store, got } = setup({ createResults: true })
+  const a = await store.generate()
+  expect(got).toEqual([])
+  store.lock()
+  expect(await recoverMessageAddress({ message: 'hi', signature: await sign(store, a) })).toBe(a)
+  expect(got.length).toBe(1)
+})
+
+test('passkey: get() refused right after create → "choose Create key again"; the retry works', async () => {
+  const { store, persistence, created, o } = setup({ cancel: 'get' })
+  await expect(store.generate()).rejects.toThrow('Passkey created — choose Create key again to finish.')
+  expect(await persistence.list()).toEqual([])
+  o.cancel = undefined
+  const a = await store.generate()
+  expect(created.length).toBe(1)
+  expect(await store.mechanismOf(a)).toBe('passkey-prf')
+})
+
+test('passkey: cancelled get sheet later → "cancelled"', async () => {
+  const { store, o } = setup()
+  const a = await store.generate()
+  store.lock()
+  o.cancel = 'get'
+  const err = await sign(store, a).catch((e) => e)
+  expect(err.message).toBe('cancelled')
+})
 
 test('passkey: created without PRF → readable error, passkey not kept', async () => {
   const { store, persistence, got } = setup({ createPrf: false })
