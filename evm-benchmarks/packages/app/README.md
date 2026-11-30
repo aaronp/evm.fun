@@ -29,6 +29,12 @@ Contracts is one screen per chain: the installed apps (icon, label, a summary li
 
 Opening an app shows `Contracts / <name>`, its icon and label, and only its own view (Key entries: the keys table; a Key group: its members table with Add key and Remove, no Remove group; an HTTP API: its page; root's Onboarding: its codes); one without a view opens on Read & write. The gear (⚙) at the upper right opens **Permissions** (the Aliases entry's access; for a contract the chain's policy guards, the key group its write rule names), **Read & write**, **Events**, **ABI**, **Block explorer** (its events, newest first, with the transaction and block), **APIs** (those serving it; Add API installs an HTTP API over it), **Open in Studio** (forks a marketplace or draft source into a new draft; disabled for a built-in, whose source the app doesn't have) and **Uninstall** (`The contract stays on the chain; only its entry goes.`; not offered for `me`, `admins`, `policy`, `keys`, `profile`, `sessions`).
 
+## One app per kind; deep links (plan 41b, ADR-0039)
+
+A kind installed many times per chain is one app named for the kind with a count (`Key groups` · `2 groups`, `Tokens` · `1 token`, `APIs`, a marketplace kind's `<name>s`); entries with an unknown recipe are one `Other contracts` app. It opens on a table of its instances (Name, Address, the kind's summary, `New <kind name>`); a row opens the instance, `Contracts / Key groups / admins`. The gear is on instance views only.
+
+Navigation is in the URL query, so any view can be linked: `s` (`contracts`, `chains`, `wallets`, `contacts`), `on` (chain id), `app` (a collection's kind id such as `key-group`, `market:<id>` for a marketplace kind, a single's alias, `other`; a wallet id; `contact:<id>` / `group:<id>`), `item` (an instance's alias) and `panel` (`permissions`, `read`, `events`, `abi`, `explorer`, `apis`). For example `?s=contracts&on=root&app=key-group&item=admins&panel=events`. Clicks add history entries, so Back and Forward work; a link to a chain, app or item that doesn't exist opens the nearest level that does, once the chain's contracts (and the marketplace index) are read. `chain`, `code`, `approve` and `auto` keep their meanings and are left in the URL.
+
 ## Contract studio
 
 The loop: make a local chain (Chains › New), open Contracts, + Install a kind (or Create your own), use its app. No cloud needed; a local chain gets its own ChainAccess and Aliases on its first install.

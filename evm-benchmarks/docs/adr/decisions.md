@@ -2102,3 +2102,47 @@ contracts-as-apps. Claude's calls: Uninstall also refuses `profile` and `session
 - Rename, icon and position (display metadata in Aliases) is plan 42; the spec's later plans follow.
 - Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md`, mockup `docs/superpowers/specs/2026-11-30-contract-apps-mockup.html`, plan `docs/superpowers/plans/2026-11-30-plan41-contract-apps.md`.
 - approver: Aaron
+
+---
+id: ADR-0039
+title: "One app per kind; navigation in the URL query"
+status: accepted
+date: 2026-11-30
+tags: app, contracts, navigation
+decision: app-per-kind-deep-links
+---
+
+## Goal
+Make a chain with many key groups or tokens read as a few apps, and make every view linkable and reachable with Back.
+
+## Hypothesis
+If each multi-instance kind is one app listing its instances, and the section, chain, app, instance and gear panel live in the URL query, then the Contracts grid stays short and people can share a link to any view and use Back and Forward.
+
+## People
+- Aaron, who asked for `Key groups` with `admins` as an instance, and for views to be deep-linked
+
+## Criteria
+- A chain with two key groups, a token and an unknown contract shows `Key groups 2 groups`, `Tokens 1 token`, `Other contracts 1 contract`, plus its singles
+- Uninstalling a collection's last instance returns to the grid without that card
+- `?s=contracts&on=<id>&app=key-group&item=admins&panel=events` in a fresh tab opens that panel once data loads; `item=nope` opens the Key groups table
+- Back after opening an instance shows the collection table; Back again the grid
+- `?code=` and `?chain=` links still open their dialogs; navigating keeps those params
+
+## Solution: collections in the grid, navigation as query params
+- App: `apps/group.ts` (`groupApps`, `place`) and `CollectionView`; `nav.ts` (`parseNav`, `formatNav`): `s`, `on`, `app`, `item`, `panel`, other params kept. App writes its navigation with `pushState` on clicks and `replaceState` on load and when a missing level is dropped; `popstate` restores it. AppView's gear panel is a prop.
+
+Pros:
+- Any view is a link; Back and Forward work without a router dependency
+- Collections keep the grid one card per kind
+
+Cons:
+- Create your own and the editor aren't in the URL (a draft isn't a place to link to)
+- A missing wallet id stays in the URL and shows Nothing selected rather than falling back
+
+## Decision
+app-per-kind-deep-links. Claude's calls: `on` for the chain id (`chain` is the shared-chain link); a market kind's app is `market:<id>` so it can't clash with a built-in id or an alias; `s` is always written; a missing app or item is dropped only once the chain's contracts and the marketplace index are read; the default Read & write panel isn't written.
+
+## Consequences
+- Plan 42's labels, icons and positions are per instance; a collection card looks like its kind.
+- Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md` (Addendum: one app per kind; deep links), plan `docs/superpowers/plans/2026-11-30-plan41b-app-per-kind-deep-links.md`.
+- approver: Aaron
