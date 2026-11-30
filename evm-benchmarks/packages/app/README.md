@@ -4,6 +4,8 @@ The user-friendly chain app (React 19 + Vite), built from the prototype over `@e
 
 Run: `make dev-services` (the worker, http://127.0.0.1:8799), then `make app` and open the URL Vite prints, **http://localhost:5174** or the next free port (not 127.0.0.1: the worker's CORS allows `localhost` only). `VITE_WORKER_URL` points the app at another worker. To issue codes, import the root admin key (`ROOT_ADMIN_KEY` from `.env.local`) in Wallets → This browser → Import…, add the chain `root` (Chains › Open a chain…), add your devices' keys under Your keys on root, then optionally remove the root key. Each key in `me` can then open Chains › Root › Contracts › Onboarding and issue codes.
 
+**Key protection** (plan 37, ADR-0034): the first-run key uses no protection, so a fresh browser opens without a prompt. New key and Import… in Wallets → This browser ask Protect with: Passkey (WebAuthn PRF), Passphrase (default) or Nothing, and the key list shows each key's protection. Lock forgets every unlocked key; a passkey key then asks for the passkey, a passphrase key for the passphrase, a no-protection key reopens silently. Protection can't be changed afterwards (t-192).
+
 Try sharing with two browser profiles: in profile A, deploy a chain, open it and under Who has access add profile B's address as Read or Write, then Copy link. In profile B (its own key), open the link (`?chain=<id>`, or Chains › Open a chain…) and click Add; the chain appears under Shared with you. Remove A's grant and B sees "Your key can’t read this chain any more." The shared list is per browser and per key. Read means they can see everything on the chain.
 
 ## Contacts

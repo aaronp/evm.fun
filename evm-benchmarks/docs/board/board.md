@@ -1021,21 +1021,6 @@ Check: the app's HashRouter and relative assets still work at the root path; `cl
 - [ ] https://mychain.dev loads the playground and reaches the worker (CORS)
 ```
 
-### Passkey-PRF UnlockProvider (unlock and encrypt keys with a passkey)
-- id: t-189
-- tags: keys, wallets, size-M
-- history:
-  - Backlog @ 2026-11-30T08:00:00Z
-
-```md
-An `UnlockProvider` for `@evmb/keys` that unlocks and encrypts the vault's keys with a passkey (WebAuthn PRF extension) instead of a passphrase. Follows plan 36.
-```
-
-```dod
-- [ ] A passkey unlocks This browser's keys; no passphrase prompt
-- [ ] Fallback when PRF is unsupported
-```
-
 ### Keys in other algorithms that sign chain actions (P-256 verification in contracts)
 - id: t-190
 - tags: keys, contracts, size-L
@@ -1049,6 +1034,21 @@ An `UnlockProvider` for `@evmb/keys` that unlocks and encrypts the vault's keys 
 ```dod
 - [ ] A P-256 key in a KeyGroup signs an action a contract accepts
 - [ ] Wallets offering P-256 generate it through `KeyGenerator`
+```
+
+### Change an existing key's protection
+- id: t-192
+- tags: keys, wallets, size-M
+- history:
+  - Backlog @ 2026-11-30T12:00:00Z
+
+```md
+A key's protection (passkey, passphrase, nothing) is chosen when it is made or imported and cannot change afterwards. Let This browser re-protect an existing key. Follows plan 37 (ADR-0034).
+```
+
+```dod
+- [ ] A key can move between passkey, passphrase and nothing from Wallets → This browser
+- [ ] The old protection no longer opens it
 ```
 
 ## Next
@@ -1643,7 +1643,46 @@ Generating and importing keys become operations a wallet offers (`Wallet.generat
 - [ ] Checked in a browser (Aaron): generate and import in This browser and in the simple wallet from Wallets; the imported ROOT key works for Root moves to a wallet
 ```
 
+### Choose how This browser protects each key
+- id: t-191
+- tags: keys, wallets, web, size-L
+- history:
+  - Doing @ 2026-11-30T12:00:00Z by Claude
+
+```md
+This browser's New key and Import dialogs ask Protect with: Passkey (WebAuthn PRF), Passphrase or Nothing; each key is unlocked by the mechanism it was stored with, and the key list shows each key's protection. The first-run key uses nothing, so the app opens without a prompt. Plan 37; [design](../superpowers/specs/2026-11-30-key-protection-design.md); ADR-0034. Folds in t-189. Aaron, 2026-11-30.
+
+**Known limits:** protection can't be changed after a key is made (t-192); a key protected with nothing is readable by anything that can read this origin's storage (R63); one passkey per browser; Passkey needs an authenticator with PRF.
+```
+
+```dod
+- [x] `@evmb/keys` noneProvider, passkeyProvider and a vault of several providers; wallet-local LocalKeys; app dialogs, first-run none, labels
+- [x] ADR-0034, R63 note and READMEs written
+- [ ] Checked in a browser (Aaron): a fresh browser opens without a prompt
+- [ ] Checked in a browser (Aaron): generate one key of each kind (passkey, passphrase, nothing)
+- [ ] Checked in a browser (Aaron): sign with each
+- [ ] Checked in a browser (Aaron): Lock, then sign again (passkey sheet, passphrase prompt, nothing)
+- [ ] Checked in a browser (Aaron): the passkey sheet opens from Create key in Safari and Chrome (user activation survives the awaits)
+```
+
 ## Done
+
+### Passkey-PRF UnlockProvider (unlock and encrypt keys with a passkey)
+- id: t-189
+- tags: keys, wallets, size-M
+- history:
+  - Backlog @ 2026-11-30T08:00:00Z
+  - Done @ 2026-11-30T12:00:00Z
+
+```md
+An `UnlockProvider` for `@evmb/keys` that unlocks and encrypts the vault's keys with a passkey (WebAuthn PRF extension) instead of a passphrase. Follows plan 36.
+
+**Folded into t-191 (plan 37):** `passkeyProvider` is built there, with a per-key protection choice; its browser check lives on t-191.
+```
+
+```dod
+- [x] Folded into t-191
+```
 
 ### Spike: SpacetimeDB as a deploy destination
 - id: t-155

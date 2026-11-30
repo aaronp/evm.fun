@@ -1870,3 +1870,50 @@ composed-generator-store. Claude's calls: `store: true` and `generator: [algorit
 - Backlog: a passkey-PRF `UnlockProvider`; keys in other algorithms that sign chain actions (P-256 verification in contracts).
 - Card t-188; backlog cards t-189 and t-190.
 - approver: Aaron
+
+---
+id: ADR-0034
+title: "Per-key protection on This browser"
+status: accepted
+date: 2026-11-30
+tags: architecture, keys, wallets, security
+decision: per-key-protection-on-own-screen
+---
+
+## Goal
+Let This browser protect each key with a passkey, a passphrase or nothing, and stop the app prompting for a passphrase on first run.
+
+## Hypothesis
+If the protection is a property of each stored key (`StoredKey.ref`, already per key) and is chosen on This browser's own New key and Import dialogs, the shared wallet interfaces stay minimal and every key opens by the mechanism it was made with.
+
+## People
+- Aaron, who wants a choice of protection and no prompt on opening the app
+- Users with a passkey authenticator (PRF), who can unlock without typing
+
+## Criteria
+- a fresh browser opens without a prompt
+- each key opens only by its own mechanism; a new secret must open a held key of the same mechanism
+- `Wallet`, `KeyGenerator` and `KeyStore` do not grow a wallet-specific option
+
+## Solution: the choice on the wallet's own screen
+- `@evmb/keys`: `{ mechanism: 'none' }` replaces `unused`; `noneProvider` (random 32-byte secret in meta, never prompts) and `passkeyProvider` (one passkey per browser, WebAuthn PRF; a cancelled sheet is `cancelled`; no PRF is a readable error). `BrowserKeyVault` takes several providers; `generate(mechanism?)` and `importKey(k, mechanism?)` default to its own provider.
+- `@mychain/wallet-local`: `LocalKeys` is `generate?()` and `import?()`, each running the host's own screen and returning an address or `null` (`denied`).
+- App: a New key dialog and Import's dialog carry Protect with: Passkey, Passphrase, Nothing (default Passphrase; Passkey disabled without `PublicKeyCredential`); the first-run key uses nothing; This browser's key list labels each key. Lock forgets every unlocked signer.
+
+Pros:
+- First run never prompts; a user can still choose a stronger protection per key
+- No change to the shared signer interfaces
+
+Cons:
+- A key protected with nothing is readable by anything that can read this origin's storage (XSS, extensions, local disk)
+- Protection can't be changed after the key is made
+- One passkey per browser; Passkey needs PRF support
+
+## Decision
+per-key-protection-on-own-screen. Claude's calls: Passphrase as the default; Passkey disabled when unsupported; `LocalKeys` returns the address so the screen can carry the choice.
+
+## Consequences
+- Builds on ADR-0026 (keys in the browser) and ADR-0033 (generators and stores); supersedes nothing.
+- Risk R63 notes "nothing" keys; backlog t-192 changes an existing key's protection.
+- Card t-191 (folds in t-189).
+- approver: Aaron

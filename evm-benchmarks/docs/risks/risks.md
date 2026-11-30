@@ -1168,6 +1168,8 @@ A typed code (`let-sue-in`) or a generated 6-digit one can be guessed within its
 
 `@evmb/app` keeps private keys in IndexedDB, encrypted with AES-256-GCM under a key derived from the user's passphrase (PBKDF2-SHA256, 600,000 iterations). A decrypted signer lives in memory while unlocked, so script on the app's origin could use it. A forgotten passphrase loses the keys for good (no recovery); a chain owned by a lost key can no longer be administered. (ADR-0026)
 
+Plan 37 (ADR-0034): each key is now protected with a passkey, a passphrase or nothing, chosen per key. A key protected with nothing (the first-run key) is stored encrypted under a random secret kept beside it, so anything that can read this origin's storage (XSS, a browser extension, local disk) can open it; use a passphrase or passkey for keys that matter. The first-run passphrase limits below apply only to passphrase-protected keys.
+
 Known limits (plan 24):
 - Two passphrase prompts at once hang the first. The startup "Read root" prompt (isIssuer) can overlap a deploy or follow prompt and stall root reads.
 - A returning user is asked for the passphrase on every load, because isIssuer reads root; cancelling leaves issuer=false without a message.
