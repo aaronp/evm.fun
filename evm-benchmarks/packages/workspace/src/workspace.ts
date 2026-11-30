@@ -132,6 +132,17 @@ const keysOf = async (f: Reader, me: Address, group: Address, entries?: Address)
     return { key, algorithm: e?.algorithm ?? '', name: e?.name ?? 'unregistered', signingUrl: e?.walletId ?? '', walletId: e?.walletId ?? '', addedAt: Number(addedAt), registered: !!e }
   })
 }
+/**
+ * ChainAccess `at`'s admin and members as the worker's GET /nodes lists them (admins, writers, readers; `access` keeps each
+ * address's first, highest, role), without the presence only the worker knows.
+ */
+const membersOf = async (f: Reader, me: Address, at: Address) => {
+  const get = <A>(fn: string) => call<A>(f, me, at, ChainAccess.abi, fn)
+  const [admin, writers, readers] = await Promise.all([get<Address>('admin'), get<Address[]>('writers'), get<Address[]>('readers')])
+  const admins = await get<Address[]>('admins').catch((e) => { if (absent(e)) return [admin]; throw e })
+  const as = (role: Role) => (address: Address) => ({ address, role })
+  return { admin, members: [...admins.map(as('admin')), ...writers.map(as('writer')), ...readers.map(as('reader'))] }
+}
 const isKeyGroup = (c: ContractView) => parseRecipe(c.recipe)?.id === 'key-group'
 /** The contract named `name` of built-in recipe `recipe` in `cs`, if any (another recipe under that name isn't it). */
 const named = (cs: ContractView[], name: string, recipe: string) => cs.find((c) => c.name === name && parseRecipe(c.recipe)?.id === recipe)?.address
@@ -391,9 +402,18 @@ export class Workspace {
     return () => { stopped = true; stopLive?.(); void f?.dispose() }
   }
 
-  /** Who may use cloud chain `id` (a read, for any reader): its admin, every other member once with its highest role, and my role (`reader` when only readOpen lets me read). */
+  /**
+   * Who may use chain `id` (a read, for any reader): its admin, every other member once with its highest role, and my role
+   * (`reader` when only readOpen lets me read). A local chain's from its ChainAccess in the dump, a cloud chain's from the worker.
+   */
   async access(id: string): Promise<AccessView> {
-    const v = await cloud(this.client(`Read access to ${id}`).nodes(id))
+    // a chain not in my list (opened by id elsewhere) is read from the worker
+    const c = await this.record(id).catch(() => undefined)
+    const local = c?.status === 'local' || c?.status === 'unfinished'
+    const at = local && await this.accessAt(c, id)
+    // a local chain with no ChainAccess yet: its first install makes me its admin (as adminOf)
+    const v = !local ? await cloud(this.client(`Read access to ${id}`).nodes(id))
+      : at ? await this.onChain(c, (f) => membersOf(f, this.o.me, at)) : { admin: this.o.me, members: [] }
     // the admin address itself (a KeyGroup on root) isn't a person; the keys of its group are, once each, as admins
     const seen = new Set([v.admin.toLowerCase()])
     const members = v.members.flatMap((m) => (seen.has(m.address.toLowerCase()) ? [] : (seen.add(m.address.toLowerCase()), [{ address: m.address, role: m.role }])))
@@ -555,18 +575,18 @@ export class Workspace {
   }
 
   /**
-   * Cloud chain `id`'s identity: null on a local chain, or until Aliases has `me`, `profile` and `sessions`; `'unsupported'`
+   * Chain `id`'s identity: null until Aliases has `me`, `profile` and `sessions`; `'unsupported'`
    * when its ChainAccess predates sessions (no `sessions()`), where identity can't be set up.
    */
   async identity(id: string): Promise<IdentityView | null | 'unsupported'> { const r = await this.lookup(id); return r === 'unsupported' ? r : r?.v ?? null }
 
   /**
-   * Set up identity on cloud chain `id` (the admin's): install a `me` KeyGroup with my key (its name is edited in Key entries), a Profile of it
+   * Set up identity on chain `id` (the admin's): install a `me` KeyGroup with my key (its name is edited in Key entries), a Profile of it
    * and a Session of that (each skipped when its alias is there, so an interrupted setup resumes), then point ChainAccess at the Session.
    */
   async setupIdentity(id: string): Promise<IdentityView> {
     await this.unlock('Set up identity', id)
-    if ((await this.lookup(id, true)) === 'unsupported') throw new Error(OLD_CHAIN)
+    if ((await this.lookup(id)) === 'unsupported') throw new Error(OLD_CHAIN)
     const cs = await this.contracts(id)
     const at = async (name: string, k: { abi: Abi; bytecode: Hex }, recipe: string, args: unknown[]) => cs.find((c) => c.name === name)?.address
       ?? (await this.install(id, await builtin(name, k, recipe, args))).address
@@ -786,14 +806,10 @@ export class Workspace {
 
   /**
    * `x` on chain `id` as an Action signed through a grant from wallet `signWith`, with `role` (a ChainAccess call from `me`)
-   * after it in the same submit; `pre(signer)`, if a call, goes first, signed by the same key through its own grant. On a
-   * local chain, all are sent from `me` (as `calls`; `signWith` ignored).
+   * after it in the same submit; `pre(signer)`, if a call, goes first, signed by the same key through its own grant. The same
+   * on every chain; only the send differs (submitTxs).
    */
   private async act(id: string, purpose: string, x: Call, role?: Call, signWith?: string, pre?: (by: Address) => Promise<Call | undefined>): Promise<void> {
-    if ((await this.record(id))?.status === 'local') {
-      const p = await pre?.(this.o.me)
-      return this.calls(id, purpose, [...(p ? [p] : []), x, ...(role ? [role] : [])])
-    }
     return this.serial(async () => {
       const { wallet, keys } = await this.holder(id, x.to, selector(x), signWith)
       const a = await this.signedThrough(id, purpose, wallet, keys, x, role)
@@ -864,8 +880,13 @@ export class Workspace {
     return { by, to: p.to, data: encodeFunctionData({ abi: KeyGroup.abi, functionName: 'act', args: [p.typedData.message as ActionMessage, sig] } as never) }
   }
 
-  /** `txs` from `me` to cloud chain `id` in one submit; a revert throws its reason. Inside serial(…, id). */
+  /**
+   * `txs` from `me` to chain `id` in one submit (a local chain's: in one block on its dump, unsimulated: the caller simulated
+   * them); a revert throws (a cloud one its reason). Inside serial(…, id).
+   */
   private async submitTxs(id: string, purpose: string, txs: { to: Address; data: Hex }[]): Promise<void> {
+    const r = await this.record(id)
+    if (r?.status === 'local') return this.localTxs(r, purpose, txs, 0)
     const client = this.client(purpose)
     const nonce = await client.nonce(id)
     const signed: Hex[] = []
@@ -876,16 +897,13 @@ export class Workspace {
   /** The node URL a site sends chain `id`'s requests to: this workspace's worker. */
   nodeUrl(_id: string): string { return this.o.workerUrl }
 
-  /**
-   * `identity(id)` with the chain's ChainAccess and contracts, or `'unsupported'` (ChainAccess has no `sessions()`);
-   * `strict`: a local chain throws `Identity needs a cloud chain.` instead of being null.
-   */
-  private async lookup(id: string, strict = false): Promise<{ v: IdentityView; access: Address; cs: ContractView[] } | null | 'unsupported'> {
+  /** `identity(id)` with the chain's ChainAccess and contracts, or `'unsupported'` (ChainAccess has no `sessions()`). */
+  private async lookup(id: string): Promise<{ v: IdentityView; access: Address; cs: ContractView[] } | null | 'unsupported'> {
     const c = await this.record(id)
-    if (c?.status === 'local') { if (strict) throw new Error('Identity needs a cloud chain.'); return null }
+    const access = await this.accessAt(c, id)
+    if (!access) return null
     const cs = await this.contracts(id)
     const [keyGroup, profile, sessions] = ['me', 'profile', 'sessions'].map((n) => cs.find((x) => x.name === n)?.address)
-    const { access } = await cloud(this.client(`Read ${id}`).info(id))
     return this.onChain(c, async (f) => {
       const on = await call<Address>(f, this.o.me, access, ChainAccess.abi, 'sessions').catch((e) => { if (absent(e)) return 'unsupported' as const; throw e })
       if (on === 'unsupported') return on
@@ -895,7 +913,7 @@ export class Workspace {
   }
 
   private async identityOf(id: string) {
-    const r = await this.lookup(id, true)
+    const r = await this.lookup(id)
     if (r === 'unsupported') throw new Error(OLD_CHAIN)
     if (!r) throw new Error('no identity on this chain')
     return r
@@ -1233,8 +1251,14 @@ export class Workspace {
     return p
   }
 
-  /** Send `fns(a)` to chain `id`'s ChainAccess in one submit, after the txs on `id` before it. */
-  private accessTxs(id: string, purpose: string, fns: ('addReader' | 'addWriter' | 'removeWriter' | 'removeReader')[], a: Address): Promise<void> {
+  /** Send `fns(a)` to chain `id`'s ChainAccess in one submit, after the txs on `id` before it: a local chain's into its dump (as `calls`), a cloud chain's to the worker. */
+  private async accessTxs(id: string, purpose: string, fns: ('addReader' | 'addWriter' | 'removeWriter' | 'removeReader')[], a: Address): Promise<void> {
+    const c = await this.record(id).catch(() => undefined)
+    if (c?.status === 'local') {
+      const access = await this.accessAt(c, id)
+      if (!access) throw new Error('no ChainAccess on this chain yet; install a contract first')
+      return this.calls(id, purpose, fns.map((fn) => ({ to: access, abi: ChainAccess.abi, fn, args: [a] })))
+    }
     return this.serial(async () => {
       const client = this.client(purpose)
       const [{ access }, nonce] = await Promise.all([client.info(id), client.nonce(id)])
@@ -1242,6 +1266,13 @@ export class Workspace {
       for (const [i, fn] of fns.entries()) txs.push(await accessTx(client.account!, nonce + i, access, fn, a))
       mined(await client.submit(id, txs))
     }, id)
+  }
+
+  /** Chain `id`'s ChainAccess: a local (or unfinished) chain's from its Aliases `access()` (none before its first install), a cloud chain's as the worker reports it. */
+  private async accessAt(c: ChainRecord | undefined, id: string): Promise<Address | undefined> {
+    if (c?.status !== 'local' && c?.status !== 'unfinished') return (await cloud(this.client(`Read ${id}`).info(id))).access
+    const aliases = c.aliases
+    return aliases && this.onChain(c, (f) => call<Address>(f, this.o.me, aliases, Aliases.abi as Abi, 'access'))
   }
 
   private isMe(a: string) { return same(a, this.o.me) }

@@ -72,9 +72,9 @@ describe('identity', () => {
     expect((await a.contracts(other)).map((c) => c.name)).toEqual([...BUNDLE, 'me', 'profile', 'sessions'])
   })
 
-  test('a local chain is refused', async () => {
+  test('a local chain sets up identity too', async () => {
     const a = await open(A.a.address)
-    await expect(a.setupIdentity((await a.createChain('local', '')).id)).rejects.toThrow('Identity needs a cloud chain.')
+    expect((await a.setupIdentity((await a.createChain('local', '')).id)).on).toBe(true)
   })
 
   test('addKey: listed and B can write; removeKey: B can\'t', async () => {

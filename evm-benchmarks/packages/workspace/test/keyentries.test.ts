@@ -199,7 +199,8 @@ test('local chains can act', async () => {
   const ws = await open()
   const { id } = await ws.createChain('ke3', '')
   const before = ws.chains().find((c) => c.id === id)!.dump
-  await ws.addKey(id, X, 'x', '', 'ignored', (await admins(ws, id)).address)
+  await expect(ws.addKey(id, X, 'x', '', 'nope', (await admins(ws, id)).address)).rejects.toThrow('No wallet "nope" is set up in this app.')
+  await ws.addKey(id, X, 'x', '', undefined, (await admins(ws, id)).address)
   expect(ws.chains().find((c) => c.id === id)!.dump).not.toEqual(before)
   expect((await admins(ws, id)).keys.map((k) => k.key)).toEqual([A.address, X])
 })
