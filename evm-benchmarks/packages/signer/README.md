@@ -13,4 +13,4 @@ the key; the grant gives a `Signer` that signs EIP-712 typed data (65-byte signa
 - `createWallets()`: a registry of wallets by opaque id (`register(id, wallet, label?)`, `get(id)` → `Found`,
   `list()`); `get` of an unknown id is `{ ok: false, reason: 'not-found' }`. Callers never parse an id.
 
-Depends only on `viem` (peer). `bun run build` writes `dist/`; tests run one file at a time (`bun run test`).
+Depends only on `viem` (peer). `bun run build` writes `dist/` (what `default` resolves to); bun and workers (the `workerd`/`worker` conditions wrangler's esbuild uses) build from `src/`, so the chain worker never bundles a stale dist; tests run one file at a time (`bun run test`).

@@ -11,7 +11,7 @@
     "viem": "^2.58.1"
   },
   "exports": {
-    ".": { "bun": "./src/index.ts", "default": "./dist/index.js" },
+    ".": { "bun": "./src/index.ts", "workerd": "./src/index.ts", "worker": "./src/index.ts", "default": "./dist/index.js" },
     "./conformance": { "bun": "./src/conformance.ts", "default": "./dist/conformance.js" },
     "./memory": { "bun": "./src/memory.ts", "default": "./dist/memory.js" }
   },
