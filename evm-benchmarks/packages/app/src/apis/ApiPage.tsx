@@ -25,8 +25,8 @@ export function TryResult(p: { status: number; body: unknown }) {
   )
 }
 
-/** One route: `GET …/api/<api>/<path>`, inputs for its function, the full URL with Copy, and Try it. */
-function Route(p: { api: string; chainId: string; origin: string; path: string; fn: AbiFunction; onTry(path: string): Promise<{ status: number; body: unknown }> }) {
+/** One route: `GET …/api/<api>/<path>`, inputs for its function, the full URL with Copy (`local`: labelled Works after you deploy.), and Try it. */
+function Route(p: { local?: boolean; api: string; chainId: string; origin: string; path: string; fn: AbiFunction; onTry(path: string): Promise<{ status: number; body: unknown }> }) {
   const [values, setValues] = useState<string[]>([])
   const [out, setOut] = useState<{ status: number; body: unknown } | { error: string }>()
   const [busy, setBusy] = useState(false)
@@ -45,6 +45,8 @@ function Route(p: { api: string; chainId: string; origin: string; path: string; 
         <span style={{ flex: '1 1 260px', minWidth: 0, fontFamily: FONT.mono, fontSize: 13, color: C.text, userSelect: 'all', overflowWrap: 'anywhere' }}>{url}</span>
         <button type="button" onClick={() => void navigator.clipboard?.writeText(url).catch(() => {})} className="hov" style={small}>Copy</button>
       </div>
+      {/* the worker serves a chain only once it's deployed */}
+      {p.local && <span style={{ fontSize: 13, color: C.muted }}>Works after you deploy.</span>}
       <div><button type="button" onClick={run} disabled={busy} aria-busy={busy} style={S.secondary(!busy)}>Try it</button></div>
       {out && ('error' in out ? alert(out.error) : <TryResult status={out.status} body={out.body} />)}
     </li>
@@ -146,7 +148,7 @@ function EditRoutes(p: { routes: string; onSave(t: string): Promise<void>; onDon
  * Who can edit and Who can call (changed by the admin). `onTry` gets the request path with its query.
  */
 export function ApiDetail(p: People & {
-  name: string; chainId: string; origin: string; me?: string; view?: ApiView; error?: string
+  name: string; chainId: string; origin: string; local?: boolean; me?: string; view?: ApiView; error?: string
   onTry(path: string): Promise<{ status: number; body: unknown }>; onSaveRoutes(routes: string): Promise<void>; onRole(who: Address[], role: Role, on: boolean): Promise<void>
 }) {
   const [editing, setEditing] = useState(false)
@@ -168,7 +170,7 @@ export function ApiDetail(p: People & {
           : <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
               {m.m.routes.map((r) => {
                 const fn = m.m.functions.find((f) => f.name === r.fn && r.path.split('/').every((s) => !s.startsWith(':') || f.inputs.some((i) => i.name === s.slice(1))))!
-                return <Route key={r.path} api={p.name} chainId={p.chainId} origin={p.origin} path={r.path} fn={fn} onTry={p.onTry} />
+                return <Route key={r.path} local={p.local} api={p.name} chainId={p.chainId} origin={p.origin} path={r.path} fn={fn} onTry={p.onTry} />
               })}
             </ul>}
       </section>
@@ -190,7 +192,7 @@ export function ApiPage(p: People & { ws: Workspace; chain: ChainRecord; contrac
   const signins = useContext(Ctx)?.signins
   useEffect(() => { void load() }, [ws, chain.id, k.name, signins])
   return (
-    <ApiDetail name={k.name} chainId={chain.id} origin={p.origin} me={p.me} view={got.view} error={got.error} contacts={p.contacts} groups={p.groups} held={p.held}
+    <ApiDetail name={k.name} chainId={chain.id} origin={p.origin} local={chain.status === 'local'} me={p.me} view={got.view} error={got.error} contacts={p.contacts} groups={p.groups} held={p.held}
       onTry={(path) => { const q = path.indexOf('?'); return q < 0 ? ws.callApi(chain.id, k.name, path) : ws.callApi(chain.id, k.name, path.slice(0, q), path.slice(q + 1)) }}
       onSaveRoutes={async (routes) => { await ws.setApiRoutes(chain.id, k.name, routes); await load() }}
       onRole={async (who, role, on) => { for (const a of who) await ws.setApiRole(chain.id, k.name, a, role, on); await load() }} />

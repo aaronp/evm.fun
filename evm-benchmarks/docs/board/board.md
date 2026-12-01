@@ -1066,6 +1066,21 @@ Sign in approves a session key that signs reads, so the real key is used once pe
 - [ ] Reads while signed in are signed by the session key
 ```
 
+### Contacts from contract data; "you" by an O(1) device check
+- id: t-209
+- tags: contacts, wallets, size-L
+- history:
+  - Backlog @ 2026-12-01T08:00:00Z
+
+```md
+Aaron: the Contacts page should come from smart-contract data, and "you" should be derived from an O(1) query that checks whether a public key is in a wallet on the current device. Today "You" keeps its own list of public keys in this browser, separate from the wallets. Needs its own design (follows plan 48; relates to plan 40).
+```
+
+```dod
+- [ ] Contacts read from the chain's contracts
+- [ ] "You" = keys held by a wallet on this device, by an O(1) check
+```
+
 ## Next
 
 ### Documentation
@@ -1385,6 +1400,117 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] Generate with each protection adds a key; the key list shows its icon and label
 - [ ] Cancelling the passphrase prompt or passkey sheet shows Cancelled. and the button works again
 - [ ] The menu closes on choose, Escape and an outside click
+```
+
+### Browser check: labels, icons and order for contracts
+- id: t-212
+- parent: t-151
+- tags: contracts, apps, size-S
+- history:
+  - Doing @ 2026-12-01T11:00:00Z by Claude
+
+```md
+Check in a real browser after make clear-local and make dev-services (Aliases changed). Plan 42; ADR-0046.
+```
+
+```dod
+- [ ] Gear › Rename, icon & position: rename admins and pick an icon; the grid, breadcrumb, Controls, Key entries, Wallets and Used on show the label; links still work
+- [ ] Move up / Move down beside the title move it one visible place (grid for a single, rows inside Key groups); disabled at the ends; not shown to non-admins
+- [ ] The order survives a reload
+```
+
+### Browser check: where a key is used; change protection; rename a wallet
+- id: t-211
+- parent: t-151
+- tags: wallets, keygroups, size-S
+- history:
+  - Doing @ 2026-12-01T10:00:00Z by Claude
+
+```md
+Check in a real browser after make clear-local and make dev-services (Aliases and KeyGroup changed). Plan 50; ADR-0045 (closes t-192).
+```
+
+```dod
+- [ ] A This browser key's drawer shows Used on: each chain, its entry (or not registered) and groups, all linked
+- [ ] Signed out, Used on says to sign in
+- [ ] Change ▾ moves a key between Passkey, Passphrase and No protection; same address, still signs
+- [ ] Rename This browser (pencil); survives a reload; Escape cancels; New chain's default name follows
+- [ ] Key group members link their key and wallet; Key entries rows link wallet and groups; Wallets is first in the nav
+```
+
+### Browser check: key groups link to what they control
+- id: t-210
+- parent: t-151
+- tags: keygroups, keyentries, size-S
+- history:
+  - Doing @ 2026-12-01T09:00:00Z by Claude
+
+```md
+Check in a real browser, after make clear-local and make dev-services (Policy changed). Plan 49; ADR-0044.
+```
+
+```dod
+- [ ] admins shows Controls: all contracts · write
+- [ ] Edit entry on a member opens Key entries on that key (Register if no entry, Edit if one)
+- [ ] Key entries shows Governed by admins, linking back; a key group shows no Governed by
+- [ ] New chain's ＋ New key makes a This browser key and selects it; cancelling leaves the selection
+```
+
+### Browser check: choose who governs a new chain
+- id: t-208
+- parent: t-151
+- tags: chains, wallets, size-S
+- history:
+  - Doing @ 2026-12-01T08:00:00Z by Claude
+
+```md
+Check in a real browser that New chain asks who governs it. Plan 48; ADR-0043.
+```
+
+```dod
+- [ ] New chain shows Governed by (Wallet, Key, Name for this key), defaulting to This browser, "You" and "This browser"
+- [ ] Governed by a Simple wallet key: its popup asks to approve; admins holds that key; its key entry shows Simple wallet
+- [ ] Cancelling the approval creates no chain
+- [ ] Set up this chain names the entry after the default wallet
+```
+
+### Browser check: deploy keeps the chain
+- id: t-207
+- parent: t-151
+- tags: chains, worker, size-S
+- history:
+  - Doing @ 2026-12-01T06:00:00Z by Claude
+
+```md
+Check against a local worker (`make clear-local`, `make dev-services`, then `make e2e-node`) that deploying keeps the chain's own contracts. Plan 47; ADR-0042.
+```
+
+```dod
+- [ ] make e2e-node passes against the local worker
+- [ ] Deploy a local chain with admins, a reader and identity set up: after deploy the same admins, reader, identity and sessions are in force; no "copy names" step
+- [ ] A deploy with a bad or used code is refused; the local chain is unchanged
+- [ ] Playground: deploy a plain chain with a code issued on root's Onboarding (Cloud panel); its key is the chain's admin
+- [ ] Playground: a deploy that fails after the code is redeemed retries without a new code
+```
+
+### Browser check: the same on every chain
+- id: t-206
+- parent: t-151
+- tags: contracts, web, size-S
+- history:
+  - Doing @ 2026-12-01T04:00:00Z by Claude
+
+```md
+Check in a real browser that a local chain and root behave like any chain. Plan 46; ADR-0041. Known limit until plan 47: deploying a local chain drops its identity/sessions and access grants (set up identity again after deploy).
+```
+
+```dod
+- [ ] A local chain offers Profile, Sessions and Onboarding under Available; Set up identity works there and the Identity card shows keys
+- [ ] Root's chain page shows Identity and Who has access
+- [ ] Grant and revoke a reader on a local chain; Copy link shows "Works after you deploy. Access you grant here doesn't carry over yet."
+- [ ] Sign with another wallet's key on a local chain: that key signs
+- [ ] The Approve page lists local chains with "Works after you deploy and set up identity there."
+- [ ] A local API's URL says "Works after you deploy."; Try it works
 ```
 
 ### Browser check: delete a key from This browser
@@ -2035,6 +2161,20 @@ We want composition over inheritance. It should be now trivial to create new cha
 Note: We need an 'Identity' layer which goes between Contract Policy and KeyGroup.
 
 An Identity can be another Identity or KeyGroup.
+```
+
+## Ideas
+
+### Firefly
+- id: t-200
+- history:
+  - Ideas @ 2026-11-30T15:06:35.530Z
+
+```md
+Check out using Firefly instead (or alongside) our Http API :
+
+
+Ethereum JSON-RPC endpoint that its EVMConnect connector can reach
 ```
 
 ## Archive <!-- archive -->

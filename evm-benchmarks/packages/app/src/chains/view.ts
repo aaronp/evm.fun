@@ -43,12 +43,10 @@ export const linkDialog = (linkCode?: string, linkChain?: string): Dialog | unde
 export const chainFromSearch = (search: string) => new URLSearchParams(search).get('chain') || undefined
 /** After New chain creates `id`: Deploy with the link's code, if any; else nothing. */
 export const afterCreate = (linkCode: string | undefined, id: string): Dialog | undefined => (linkCode ? { kind: 'deploy', id, code: linkCode } : undefined)
-/**
- * After a deploy failed with `reason`, by the chain's status then: unfinished closes Deploy (Deployment shows Retry); deployed
- * (`names not copied`) closes it with the reason as a notice (ChainDetail offers Retry copying names); else the modal shows it.
- */
-export const afterDeployError = (status: ChainRecord['status'] | undefined, reason: string): { close: boolean; notice?: string } =>
-  status === 'unfinished' ? { close: true } : status === 'deployed' ? { close: true, notice: reason } : { close: false }
+/** The notice after a deploy (or its retry) lands: grants, admins and identity carried over with the chain. */
+export const deployedNotice = (name: string) => `${name} is deployed.`
+/** After a deploy failed, by the chain's status then: unfinished closes Deploy (Deployment shows Retry); else the modal shows it. */
+export const afterDeployError = (status: ChainRecord['status'] | undefined): { close: boolean } => ({ close: status === 'unfinished' })
 
 /** The `code` of a `?code=` link, normalised and shown as the user would type it. */
 export function codeFromSearch(search: string): string | undefined {

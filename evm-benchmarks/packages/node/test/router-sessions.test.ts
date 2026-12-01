@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from 'bun:test'
-import { decodeFunctionResult, encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, toHex, type Abi, type Address, type Hex, type LocalAccount } from 'viem'
+import { decodeFunctionResult, encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, toHex, zeroAddress, type Abi, type Address, type Hex, type LocalAccount } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { Aliases, ChainAccess, KeyGroup, Profile, Session } from '@evmb/contracts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { NodeClient, NodeError, setupTxs, type SubmitResult } from '../src/client'
+import { NodeClient, NodeError, prepareChain, type SubmitResult } from '../src/client'
+import { freshDump } from '../scripts/bootstrap'
 import { signRequest } from '../src/auth'
 import { siteHash } from '../src/sessions'
 import { bunSql } from './bunSql'
@@ -21,6 +22,7 @@ const txBase = { type: 'eip1559', maxFeePerGas: 0n, maxPriorityFeePerGas: 0n, ch
 const nowS = () => Math.floor(Date.now() / 1000)
 
 let dump: SerializedState
+const prep = async (a: LocalAccount) => { const p = await prepareChain(a, dump); return [p.dump, p.aliases] as const }
 beforeAll(async () => {
   const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
   dump = await node.dumpState()
@@ -75,9 +77,9 @@ describe('sessions on', () => {
     c.asA(ses, c.fn(Session.abi, 'approve', [key.address, siteHash('http://localhost:5180', key.address), BigInt(exp), chainWrite, grants]))
 
   beforeAll(async () => {
-    expect((await c.host.create('ses', lc(A.address), dump, await setupTxs(A, 0, 31337))).status).toBe(201)
+    expect((await c.host.create('ses', ...(await prep(A)))).status).toBe(201)
     access = c.host.service!.access
-    const kg = await c.deploy(KeyGroup, [A.address, toHex(crypto.getRandomValues(new Uint8Array(32)))])
+    const kg = await c.deploy(KeyGroup, [A.address, toHex(crypto.getRandomValues(new Uint8Array(32))), zeroAddress])
     const profile = await c.deploy(Profile, [kg])
     ses = await c.deploy(Session, [profile, toHex(crypto.getRandomValues(new Uint8Array(32)))])
     await c.asA(access, c.fn(ChainAccess.abi, 'setSessions', [ses]))
@@ -179,9 +181,9 @@ describe('sessions off', () => {
     const data = (abi: unknown, bytecode: unknown, args?: unknown[]) => encodeDeployData({ abi: abi as Abi, bytecode: bytecode as Hex, args } as never)
     const setup = [
       await A.signTransaction({ ...txBase, nonce: 0, data: data(v2.abi, v2.bytecode), gas: 3_000_000n }),
-      await A.signTransaction({ ...txBase, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 1_500_000n }),
-    ] as [Hex, Hex]
-    expect((await c.host.create('old', lc(A.address), dump, setup)).status).toBe(201)
+      await A.signTransaction({ ...txBase, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 3_000_000n }),
+    ]
+    expect((await c.host.create('old', await freshDump(setup), getContractAddress({ from: A.address, nonce: 1n }))).status).toBe(201)
     const T = await c.deploy(KV)
     expect(await c.host.service!.acl.canCall(lc(S.address) as Address, T, true, nowS())).toBeNull()
     expect(await c.submit(S, [await c.sign(S, T, set('a', '1'))])).toEqual({ status: 403, body: { error: `${lc(S.address)} is not a writer on this chain` } })
@@ -191,7 +193,7 @@ describe('sessions off', () => {
 
   test('sessions set to a non-contract: canCall reverts → refused per tx, not a fault; the admin is unaffected', async () => {
     const c = chain('eoa')
-    expect((await c.host.create('eoa', lc(A.address), dump, await setupTxs(A, 0, 31337))).status).toBe(201)
+    expect((await c.host.create('eoa', ...(await prep(A)))).status).toBe(201)
     const T = await c.deploy(KV)
     await c.asA(c.host.service!.access, c.fn(ChainAccess.abi, 'setSessions', [W.address]))
     expect(await c.submit(S, [await c.sign(S, T, set('a', '1'))])).toMatchObject([refused(`${lc(S.address)} can't write to ${lc(T)} on this chain`)])

@@ -6,7 +6,7 @@ import type { MarketEntry } from '../src/studio/market'
 const SHA = 'ab'.repeat(32)
 const root: ChainRecord = { id: 'root', name: 'Root', desc: '', createdAt: 0, status: 'shared' }
 const home: ChainRecord = { id: 'home', name: 'Home', desc: '', createdAt: 1, status: 'local' }
-const view = (name: string, recipe: string): ContractView => ({ name, address: '0x0000000000000000000000000000000000000001', recipe, params: '', access: '0x0000000000000000000000000000000000000002' })
+const view = (name: string, recipe: string): ContractView => ({ name, address: '0x0000000000000000000000000000000000000001', recipe, params: '', access: '0x0000000000000000000000000000000000000002', meta: {} })
 const builtin = (name: string, id: string) => view(name, `builtin:${id};sha256=${SHA}`)
 const URL_ = 'https://m.test/market/index.json'
 const entry: MarketEntry = { id: 'kv', name: 'Key-value store', type: 'Storage', version: 'v0.1', roles: ['Writer'], desc: 'A store.', source: 'KeyValueStore.sol' }
@@ -52,17 +52,8 @@ describe('available', () => {
     expect(ids).not.toContain('key-entries')
     expect(ids).toEqual(expect.arrayContaining(['key-group', 'token', 'policy', 'onboarding']))
   })
-  test('off root: no Onboarding, and its can() says why', () => {
-    expect(available(home, []).map((k) => k.id)).not.toContain('onboarding')
-    expect(kinds().find((k) => k.id === 'onboarding')!.can!(home)).toBe('Onboarding can only be installed on Root.')
-    expect(kinds().find((k) => k.id === 'onboarding')!.can!(root)).toBeUndefined()
-  })
-  test('local chains: no Profile or Sessions, and can() says why', () => {
-    for (const id of ['profile', 'sessions']) {
-      expect(available(home, []).map((k) => k.id)).not.toContain(id)
-      expect(kinds().find((k) => k.id === id)!.can!(home)).toBe('Identity needs a cloud chain.')
-      expect(kinds().find((k) => k.id === id)!.can!(root)).toBeUndefined()
-    }
+  test('every kind on every chain: Profile, Sessions and Onboarding on a local chain', () => {
+    for (const id of ['profile', 'sessions', 'onboarding']) expect(available(home, []).map((k) => k.id)).toContain(id)
   })
   test('market entries are available too', () => {
     expect(available(home, [], market).at(-1)?.id).toBe('kv')

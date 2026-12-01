@@ -3,13 +3,13 @@ import type { ContractView } from '@evmb/workspace'
 import { TYPES, tile } from '../contracts/view'
 import { Table } from '../keygroups/Table'
 import { C, link } from '../theme'
-import type { Collection } from './group'
+import { labelOf, type Collection } from './group'
 
 /** `New key group`, `New HTTP API`: the kind's name, its first letter lowered unless it starts an acronym. */
 const newLabel = (name: string) => `New ${/^.[A-Z]/.test(name) ? name : name[0]!.toLowerCase() + name.slice(1)}`
 
 /**
- * `Contracts / <title>`, then its instances: Name, Address and the kind's summary (`summaries`, by alias); a row opens
+ * `Contracts / <title>`, then its instances (in display order): Name (the label), Address and the kind's summary (`summaries`, by alias); a row opens
  * that instance. A round ＋ `New <kind name>` (a known kind, once `canInstall` is read or while signed out) opens the Install
  * dialog; without Deploy permission it shows disabled with why (`denied`, the chain's reason; else `Sign in to add` while signed out). No gear here.
  */
@@ -17,7 +17,7 @@ export function CollectionView(p: { entry: Collection; summaries?: Record<string
   const { entry: e } = p
   const type = e.kind?.type ?? 'Custom'
   const columns = [
-    { title: 'Name', cell: (c: ContractView) => <button type="button" onClick={() => p.onOpen(c.name)} style={{ ...link, fontWeight: 600 }}>{c.name}</button> },
+    { title: 'Name', cell: (c: ContractView) => <button type="button" onClick={() => p.onOpen(c.name)} style={{ ...link, fontWeight: 600 }}>{labelOf(e.collection, c.name)}</button> },
     { title: 'Address', cell: (c: ContractView) => <code style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{c.address}</code> },
     ...(e.kind?.summary ? [{ title: 'Summary', cell: (c: ContractView) => p.summaries?.[c.name] ?? '' }] : []),
   ]

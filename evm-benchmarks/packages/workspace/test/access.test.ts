@@ -15,14 +15,15 @@ const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ p
 const aStorage = new MemoryWorkspaceStorage()
 const open = (me: Address, storage = me === A.a.address ? aStorage : new MemoryWorkspaceStorage()) =>
   Workspace.open({ workerUrl: w.url, keys, me, storage, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
-/** A's deployed chain id. */
-let id: string
+/** A's deployed chain id; its `admins` KeyGroup (A a member) is its ChainAccess admin, as it was locally. */
+let id: string, admins: Address
 
 beforeAll(async () => {
   w = await startWorker()
   for (const k of [A.key, B.key, C.key, W.key, O.key, adminKey]) await keys.importKey(k)
   const a = await open(A.a.address)
   id = (await a.deploy((await a.createChain('A chain', '')).id, { code: await w.issue() })).id
+  admins = (await a.contracts(id)).find((c) => c.name === 'admins')!.address
 })
 afterAll(() => w.stop())
 
@@ -32,10 +33,10 @@ describe('chain access', () => {
     await a.grant(id, B.a.address, 'read')
     await a.grant(id, C.a.address, 'write')
     const v = await a.access(id)
-    expect(v.admin).toBe(A.a.address)
+    expect(v.admin).toBe(admins)
     expect(v.me).toBe('admin')
-    expect(v.members).toHaveLength(2)
-    expect(v.members).toEqual(expect.arrayContaining([{ address: B.a.address, role: 'reader' }, { address: C.a.address, role: 'writer' }]))
+    expect(v.members).toHaveLength(3)
+    expect(v.members).toEqual(expect.arrayContaining([{ address: A.a.address, role: 'admin' }, { address: B.a.address, role: 'reader' }, { address: C.a.address, role: 'writer' }]))
     expect((await (await open(B.a.address)).access(id)).me).toBe('reader')
     expect((await (await open(C.a.address)).access(id)).me).toBe('writer')
     // a key that reads only because readOpen is on is a reader
@@ -46,7 +47,7 @@ describe('chain access', () => {
     }
   })
 
-  test('grant refuses bad address, already a reader, already a writer, already the admin', async () => {
+  test('grant refuses bad address, already a reader, already a writer, already the admin or an admin', async () => {
     const a = await open(A.a.address)
     for (const k of [B, C]) await a.revoke(id, k.a.address) // from the test before
     await a.grant(id, ` ${B.a.address.toLowerCase()} `, 'read')
@@ -56,7 +57,8 @@ describe('chain access', () => {
     await a.grant(id, C.a.address.toLowerCase(), 'write')
     await expect(a.grant(id, C.a.address, 'read')).rejects.toThrow('already a writer')
     await expect(a.grant(id, C.a.address, 'write')).rejects.toThrow('already a writer')
-    await expect(a.grant(id, A.a.address.toLowerCase(), 'write')).rejects.toThrow('already the admin')
+    await expect(a.grant(id, admins.toLowerCase(), 'write')).rejects.toThrow('already the admin')
+    await expect(a.grant(id, A.a.address.toLowerCase(), 'write')).rejects.toThrow('already an admin')
   })
 
   test('revoke removes every role; B can\'t read afterwards', async () => {
@@ -75,13 +77,24 @@ describe('chain access', () => {
 
   test('revoke refuses the admin and me', async () => {
     const a = await open(A.a.address)
-    await expect(a.revoke(id, A.a.address.toLowerCase())).rejects.toThrow('can’t remove the admin')
+    await expect(a.revoke(id, admins.toLowerCase())).rejects.toThrow('can’t remove the admin')
+    await expect(a.revoke(id, A.a.address.toLowerCase())).rejects.toThrow('can’t remove yourself')
     await a.grant(id, W.a.address, 'write')
     const wr = await open(W.a.address)
     await expect(wr.revoke(id, W.a.address.toLowerCase())).rejects.toThrow('can’t remove yourself')
     await expect(wr.revoke(id, 'x')).rejects.toThrow('bad address')
     // a non-admin's revoke of someone else is refused before signing, with the contract's words
-    await expect(wr.revoke(id, C.a.address)).rejects.toThrow('admin only')
+    const grp = 'Only members of admins can change access here.'
+    await expect(wr.revoke(id, C.a.address)).rejects.toThrow(grp)
+    await expect(wr.grant(id, O.a.address, 'read')).rejects.toThrow(grp)
+    await expect(wr.grantMany(id, [O.a.address], 'read')).rejects.toThrow(grp)
+    // an admin that is a plain key (no group): its short key; an unreadable admin: the plain copy
+    const real = wr.adminOf.bind(wr)
+    wr.adminOf = async () => ({ ok: false, admin: A.a.address })
+    await expect(wr.revoke(id, C.a.address)).rejects.toThrow(`Only ${A.a.address.slice(0, 6)}…${A.a.address.slice(-4)} can change access here.`)
+    wr.adminOf = async () => { throw new Error('down') }
+    await expect(wr.revoke(id, C.a.address)).rejects.toThrow('Only an admin can change access here.')
+    wr.adminOf = real
     expect((await a.access(id)).members).toContainEqual({ address: W.a.address, role: 'writer' })
   })
 

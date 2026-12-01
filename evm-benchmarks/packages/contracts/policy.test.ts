@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import {createNode} from 'webevm'
-import {createPublicClient, createWalletClient, custom, getAddress, keccak256, parseEventLogs, toFunctionSelector, toHex, type Abi, type Address} from 'viem'
+import {createPublicClient, createWalletClient, custom, getAddress, keccak256, parseEventLogs, toFunctionSelector, toHex, type Abi, type Address, zeroAddress} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
 import {KeyGroup, Policy, type Contract} from './index.ts'
 
@@ -44,7 +44,7 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>) {
   const reverts = (from: Account, to: Address, abi: Abi, functionName: string, args: unknown[], reason: string) =>
     expect(pub.simulateContract({account: from, address: to, abi, functionName, args} as any)).rejects.toThrow(reason)
   const read = (to: Address, abi: Abi, functionName: string, args: unknown[] = []) => pub.readContract({address: to, abi, functionName, args} as any) as Promise<any>
-  const group = (k: Account) => deploy(KeyGroup, [k.address, salt()])
+  const group = (k: Account) => deploy(KeyGroup, [k.address, salt(), zeroAddress])
   const [gA, gB, gC] = [await group(A), await group(B), await group(C)]
   const policy = await deploy(Policy, [A.address, salt()])
   const p = {
@@ -123,4 +123,27 @@ test('rules() lists set rules; clearRule removes', () => setup(async ({read, pol
   await p.clear(A, T, WRITE)
   expect(await rules()).toEqual([{target: zero, action: WRITE, allows: gA}, {target: T, action: SEL, allows: gC}])
   expect(await read(policy, Policy.abi, 'ruleOf', [T, '0x12345678'])).toBe(gA)
+}), 60_000)
+
+test('rulesFor lists a key set\'s rules through set, replace, move and clear', () => setup(async ({read, policy, p, gA, gB, gC}) => {
+  const rulesFor = (g: Address) => read(policy, Policy.abi, 'rulesFor', [g])
+  const r = (target: Address, action: string, allows: Address) => ({target, action, allows})
+  await p.set(A, zero, WRITE, gA) // chain-wide rule appears under its key set
+  await p.set(A, T, WRITE, gB)
+  await p.set(A, T2, WRITE, gB)
+  await p.set(A, T, SEL, gB)
+  expect(await rulesFor(gA)).toEqual([r(zero, WRITE, gA)])
+  expect(await rulesFor(gB)).toEqual([r(T, WRITE, gB), r(T2, WRITE, gB), r(T, SEL, gB)])
+  await p.set(A, T2, WRITE, gB) // replace with the same key set: no duplicate
+  expect((await rulesFor(gB)).length).toBe(3)
+  await p.set(A, T, WRITE, gC) // move B -> C
+  expect(await rulesFor(gB)).toEqual([r(T, SEL, gB), r(T2, WRITE, gB)])
+  expect(await rulesFor(gC)).toEqual([r(T, WRITE, gC)])
+  await p.clear(A, T2, WRITE)
+  await p.set(A, T, SEL, zero as Address) // setRule(..., 0) removes
+  expect(await rulesFor(gB)).toEqual([])
+  await p.clear(A, T, WRITE)
+  expect(await rulesFor(gC)).toEqual([])
+  expect(await rulesFor(gA)).toEqual([r(zero, WRITE, gA)])
+  expect(await read(policy, Policy.abi, 'rules')).toEqual([r(zero, WRITE, gA)])
 }), 60_000)

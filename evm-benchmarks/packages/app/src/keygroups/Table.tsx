@@ -6,7 +6,7 @@ const plus = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke=
 const cell = { padding: '12px 16px', textAlign: 'left', verticalAlign: 'middle' } as const
 
 /** The tables' one style (the cards' bordered rows): a header of `columns`' titles, a row per item, `empty` when none; `action` sits under it. */
-export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[]; rows: T[]; empty: string; action?: { label: string; onClick(): void; disabled?: string }
+export function Table<T>(p: { columns: { title: ReactNode; key?: string; cell(r: T): ReactNode }[]; rows: T[]; empty: string; action?: { label: string; onClick(): void; disabled?: string }
   /** a round ＋ above the table; `disabled` is the tooltip reason it can't be used */
   add?: { label: string; onClick(): void; disabled?: string }
   /** rows open a detail (a click, Enter or Space); `selected` marks the open one */
@@ -25,7 +25,7 @@ export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14, color: C.text }}>
           <thead>
             <tr style={{ background: '#F9FAFB' }}>
-              {p.columns.map((c) => <th key={c.title} scope="col" style={{ ...cell, fontSize: 12, fontWeight: 600, color: C.muted }}>{c.title}</th>)}
+              {p.columns.map((c) => <th key={c.key ?? String(c.title)} scope="col" style={{ ...cell, fontSize: 12, fontWeight: 600, color: C.muted }}>{c.title}</th>)}
               {p.rowAction && <th aria-hidden="true" style={cell} />}
             </tr>
           </thead>
@@ -33,9 +33,9 @@ export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[
             {p.rows.length === 0
               ? <tr><td colSpan={p.columns.length + (p.rowAction ? 1 : 0)} style={{ ...cell, borderTop: '1px solid #EAECF0', color: C.muted }}>{p.empty}</td></tr>
               : p.rows.map((r, i) => (
-                  <tr key={i} style={{ borderTop: '1px solid #EAECF0', ...(p.onSelect ? { cursor: 'pointer' } : {}), ...(p.selected?.(r) ? { background: '#F9FAFB' } : {}) }}
+                  <tr key={i} style={{ borderTop: '1px solid #EAECF0', ...(p.onSelect ? { cursor: 'pointer' } : {}), ...(p.selected?.(r) ? { background: C.accentSoft } : {}) }}
                     {...(p.onSelect ? {
-                      tabIndex: 0, 'aria-selected': !!p.selected?.(r),
+                      className: 'row-select', tabIndex: 0, 'aria-selected': !!p.selected?.(r),
                       // a link or button in a cell does its own thing
                       onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest('button,a')) p.onSelect!(r) },
                       onKeyDown: (e: React.KeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); p.onSelect!(r) } },

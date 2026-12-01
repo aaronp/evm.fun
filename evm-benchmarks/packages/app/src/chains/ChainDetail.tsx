@@ -5,7 +5,7 @@ import { C, FONT, R, S } from '../theme'
 import { AccessSection } from './AccessSection'
 import { IdentityCard, Stopped } from '../identity/IdentityCard'
 import { SessionsCard } from '../identity/SessionsCard'
-import { approvedSites } from '../identity/view'
+import { approvedSites, showsIdentity } from '../identity/view'
 import type { WalletOption } from '../wallets/SignWith'
 import { MY_ACCESS, STATUS, ago, badge, glyph, initials, roleLabel } from './view'
 
@@ -25,9 +25,9 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  * The prototype's chain detail, General and Deployment only. `onSave` rejects with the message to show (e.g. a taken name).
  * A shared or deployed chain: `readable`/`role` as read for it (undefined while unknown), or the `error` that read
  * (or following it) gave; a shared one's `onForget` removes it from this browser.
- * A cloud chain (not root) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
+ * Any chain but an unfinished one (root and local ones too) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
  * removes an address, rejecting with the message to show; `onGrant` gives a contact or group (from `contacts`/`groups`) a role.
- * After it, Identity (a local chain's says it needs the cloud; a cloud chain's once its access is read) and, once set
+ * After it, Identity (once its access is read) and, once set
  * up, Sessions: `identity` as read (`v` undefined while unknown, null when not set up, `'unsupported'` on a chain that predates sessions); `onSetupIdentity`/`onRevokeSession` reject with the message to show.
  * Revoke is signed through the wallet chosen in Sessions' Sign with, from `identity.signers.sessions`.
  * Once identity is set up, `keyGroups` (the Wallets and Key groups cards) last.
@@ -89,7 +89,7 @@ export function ChainDetail(p: {
         </div>
       </section>
 
-      {(shared || deployed) && p.error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}><Stopped t={p.error} /></p>}
+      {p.error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}><Stopped t={p.error} /></p>}
       {/* nothing until the read says it's readable: a pending or cancelled read isn't access */}
       {shared && !p.error && (p.readable === false
         ? state({ title: 'Your key can’t read this chain any more.', tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' } })
@@ -112,17 +112,12 @@ export function ChainDetail(p: {
           title: 'Deployed and syncing', text: `Deployed ${c.deployedAt === undefined ? '' : ago(Date.now(), c.deployedAt)}`,
           tone: { bg: '#F6FEF9', border: '#ABEFC6', title: '#054F31' },
         })}
-        {/* the deploy's copy of the local chain's names failed: retry copies only the missing ones */}
-        {deployed && c.error?.startsWith('names not copied') && state({
-          title: c.error, tone: { bg: '#FFFAEB', border: '#FEDF89', title: '#93370D' },
-          action: <button type="button" onClick={p.onRetry} disabled={p.busy || no} title={why} style={S.primary(!p.busy && !no)}>Retry copying names</button>,
-        })}
       </section>}
 
-      {(deployed || shared) && c.id !== 'root' && p.access?.me === 'admin' && p.onAccess
-        && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} />}
-      {c.id !== 'root' && p.onSetupIdentity && (c.status === 'local' || ((deployed || shared) && p.access))
-        && <IdentityCard local={c.status === 'local'} identity={p.identity?.v} error={p.identity?.error} admin={p.access?.me === 'admin'} onSetup={p.onSetupIdentity} />}
+      {showsIdentity(c.status) && p.access?.me === 'admin' && p.onAccess
+        && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} local={c.status === 'local'} />}
+      {showsIdentity(c.status) && p.onSetupIdentity && p.access
+        && <IdentityCard identity={p.identity?.v} error={p.identity?.error} admin={p.access.me === 'admin'} onSetup={p.onSetupIdentity} />}
       {typeof p.identity?.v === 'object' && p.identity.v?.on && p.onRevokeSession
         && <SessionsCard sessions={p.identity.sessions} sites={approvedSites()} now={Date.now()} signers={p.identity.signers?.sessions} onRevoke={p.onRevokeSession} />}
       {typeof p.identity?.v === 'object' && p.identity.v && p.keyGroups}

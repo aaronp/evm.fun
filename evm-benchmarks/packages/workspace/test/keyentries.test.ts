@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { hexToBytes, keccak256, toBytes, toHex, type Abi, type Hex } from 'viem'
+import { hexToBytes, keccak256, toBytes, toHex, zeroAddress, type Abi, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { KeyEntries, KeyGroup, Policy } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider, type KeyVault } from '@evmb/keys'
-import { MemoryFollowerStore } from '@evmb/node'
+import { MemoryFollowerStore, prepareChain } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
 import { createNode } from 'webevm'
@@ -36,6 +36,15 @@ const bare = async () => {
   await storage.save({ id, name: 'bare', desc: '', createdAt: Date.now(), status: 'local', dump })
   return id
 }
+/** A local chain with only ChainAccess and Aliases (A their admin), none of the bundle: deployable. */
+const unbundled = async () => {
+  const { dump, aliases } = await prepareChain(A)
+  const id = crypto.randomUUID()
+  await storage.save({ id, name: 'unbundled', desc: '', createdAt: Date.now(), status: 'local', by: A.address, aliases, dump })
+  return id
+}
+/** The index a test's KeyGroup on `id` reports to: the chain's Aliases (a bare chain has none yet: no index). */
+const index = (ws: Workspace, id: string) => ws.chains().find((c) => c.id === id)?.aliases ?? zeroAddress
 const admins = async (ws: Workspace, id: string) => (await ws.keyGroups(id)).find((g) => g.name === 'admins')!
 
 beforeAll(async () => {
@@ -65,10 +74,10 @@ test('create is all or nothing', async () => {
 
 test('setupChain resumes', async () => {
   const ws = await open()
-  const id = (await ws.deploy(await bare(), { code: await w.issue() })).id
+  const id = (await ws.deploy(await unbundled(), { code: await w.issue() })).id
   expect(await ws.chainSetup(id)).toBe('missing')
   // interrupted after `policy`, before the rule
-  const g = await ws.install(id, await builtin('admins', KeyGroup, 'key-group', [A.address, salt()]))
+  const g = await ws.install(id, await builtin('admins', KeyGroup, 'key-group', [A.address, salt(), index(ws, id)]))
   await ws.install(id, await builtin('policy', Policy, 'policy', [A.address, salt()]))
   expect(await ws.chainSetup(id)).toBe('missing')
   // a cancelled unlock sends nothing: the rule goes with my registration, so the chain isn't `ready` without it
@@ -92,15 +101,15 @@ test('unregistered keys read without errors', async () => {
   const unregistered = { algorithm: '', name: 'unregistered', signingUrl: '', walletId: '', registered: false }
   // a key in a group with no entry
   const { id } = await ws.createChain('ke2', '')
-  await ws.install(id, await builtin('team', KeyGroup, 'key-group', [X, salt()]))
+  await ws.install(id, await builtin('team', KeyGroup, 'key-group', [X, salt(), index(ws, id)]))
   expect((await ws.keyGroups(id)).find((g) => g.name === 'team')!.keys).toEqual([{ key: X, ...unregistered, addedAt: expect.any(Number) }])
   // an entry removed while its key is in a group
   const keysAt = (await ws.contracts(id)).find((c) => c.name === 'keys')!.address
   await ws.write(id, keysAt, KeyEntries.abi, 'remove', [A.address])
   expect((await admins(ws, id)).keys).toEqual([{ key: A.address, ...unregistered, addedAt: expect.any(Number) }])
   // a cloud chain without the bundle
-  const bareId = (await ws.deploy(await bare(), { code: await w.issue() })).id
-  await ws.install(bareId, await builtin('team', KeyGroup, 'key-group', [X, salt()]))
+  const bareId = (await ws.deploy(await unbundled(), { code: await w.issue() })).id
+  await ws.install(bareId, await builtin('team', KeyGroup, 'key-group', [X, salt(), index(ws, bareId)]))
   expect(await ws.chainSetup(bareId)).toBe('missing')
   expect((await ws.keyGroups(bareId)).map((g) => g.keys)).toEqual([[{ key: X, ...unregistered, addedAt: expect.any(Number) }]])
 })
@@ -118,7 +127,7 @@ test('an old chain says so', async () => {
 test('a contract named keys that is not Key Entries is not read as one', async () => {
   const ws = await open()
   const id = await bare()
-  await ws.install(id, await builtin('team', KeyGroup, 'key-group', [X, salt()]))
+  await ws.install(id, await builtin('team', KeyGroup, 'key-group', [X, salt(), index(ws, id)]))
   await ws.install(id, await builtin('keys', Policy, 'policy', [A.address, salt()]))
   expect((await ws.keyGroups(id))[0]!.keys).toMatchObject([{ key: X, registered: false }])
   expect(await ws.keyEntries(id)).toEqual([])
@@ -143,7 +152,7 @@ test('register by address or public key, update, remove; entries list their grou
   const ws = await open()
   const { id } = await ws.createChain('ke4', '')
   const keysAt = (await ws.contracts(id)).find((c) => c.name === 'keys')!.address
-  await ws.install(id, await builtin('team', KeyGroup, 'key-group', [X, salt()]))
+  await ws.install(id, await builtin('team', KeyGroup, 'key-group', [X, salt(), index(ws, id)]))
   await ws.registerKey(id, X, 'Laptop', 'w1')
   await ws.registerKey(id, Y.publicKey, 'Phone', '')
   await expect(ws.registerKey(id, 'nope', 'n', '')).rejects.toThrow('bad key')
@@ -169,8 +178,8 @@ test('who may sign for keys follows the policy: admins, not a key only in me', a
   const ws = await open()
   const { id } = await ws.createChain('ke5', '')
   const cs = await ws.contracts(id)
-  await ws.install(id, await builtin('me', KeyGroup, 'key-group', [X, salt()]))
-  const team = await ws.install(id, await builtin('team', KeyGroup, 'key-group', [Y.address, salt()]))
+  await ws.install(id, await builtin('me', KeyGroup, 'key-group', [X, salt(), index(ws, id)]))
+  const team = await ws.install(id, await builtin('team', KeyGroup, 'key-group', [Y.address, salt(), index(ws, id)]))
   expect((await ws.eligible(id, cs.find((c) => c.name === 'keys')!.address, '')).map((k) => k.key)).toEqual([A.address])
   expect((await ws.eligible(id, cs.find((c) => c.name === 'policy')!.address, '')).map((k) => k.key)).toEqual([A.address])
   // a key group still governs itself
@@ -199,7 +208,8 @@ test('local chains can act', async () => {
   const ws = await open()
   const { id } = await ws.createChain('ke3', '')
   const before = ws.chains().find((c) => c.id === id)!.dump
-  await ws.addKey(id, X, 'x', '', 'ignored', (await admins(ws, id)).address)
+  await expect(ws.addKey(id, X, 'x', '', 'nope', (await admins(ws, id)).address)).rejects.toThrow('No wallet "nope" is set up in this app.')
+  await ws.addKey(id, X, 'x', '', undefined, (await admins(ws, id)).address)
   expect(ws.chains().find((c) => c.id === id)!.dump).not.toEqual(before)
   expect((await admins(ws, id)).keys.map((k) => k.key)).toEqual([A.address, X])
 })

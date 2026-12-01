@@ -1,13 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import type { ChainRecord } from '@evmb/workspace'
-import { afterCreate, afterDeployError, checkChainName, codeFromSearch, linkDialog, refusalCopy } from '../src/chains/view'
+import { afterCreate, afterDeployError, checkChainName, deployedNotice, codeFromSearch, linkDialog, refusalCopy } from '../src/chains/view'
 import { App } from '../src/App'
 import { Modal } from '../src/shell/Modal'
 import { Ctx, type AppState } from '../src/state'
 import { ChainList } from '../src/chains/ChainList'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { DeployModal } from '../src/chains/DeployModal'
+import { defaultKey } from '../src/identity/IdentityCard'
+import { NewChainModal, govChoice } from '../src/chains/NewChainModal'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
@@ -36,6 +38,39 @@ describe('chains', () => {
     expect(h).not.toContain('Admin')
     expect(h).toContain('aria-current="true"')
     expect(html(<ChainList chains={[]} onPick={noop} onNew={noop} />)).toContain('No chains yet')
+  })
+
+  test('New chain: Governed by Wallet, Key and Name for this key; the first wallet preselected, its label the name', () => {
+    const h = html(<NewChainModal chains={[]} wallets={[{ id: 'this-browser', label: 'This browser' }, { id: 'ledger', label: 'Ledger' }]} onKeys={async () => []} onCreate={async () => {}} onClose={noop} />)
+    expect(h).toContain('Governed by')
+    expect(h).toContain('>Wallet<')
+    expect(h).toContain('Name for this key')
+    expect(h).toContain('<option value="this-browser" selected="">This browser</option>')
+    expect(h).toContain('value="This browser"')
+    expect(h).not.toContain('paste')
+  })
+
+  test('New chain: ＋ New key for a wallet that can generate (This browser), not for one that can’t', () => {
+    const tb = { id: 'this-browser', label: 'This browser' }, led = { id: 'ledger', label: 'Ledger' }
+    const m = (wallets: typeof tb[]) => html(<NewChainModal chains={[]} wallets={wallets} generators={['this-browser']} onNewKey={async () => '0x1' as never} onKeys={async () => []} onCreate={async () => {}} onClose={noop} />)
+    expect(m([tb, led])).toMatch(/<button[^>]*>＋ New key<\/button>/)
+    expect(m([led, tb])).not.toContain('New key')
+  })
+
+  test('New chain: with a protection, ＋ New key is the Generate split button (choose protection)', () => {
+    const tb = { id: 'this-browser', label: 'This browser' }
+    const h = html(<NewChainModal chains={[]} wallets={[tb]} generators={['this-browser']} onNewKey={async () => '0x1' as never} protection={{ value: 'passkey-prf', onChange: noop }} onKeys={async () => []} onCreate={async () => {}} onClose={noop} />)
+    expect(h).toContain('New key</button>')
+    expect(h).toContain('aria-label="Choose protection"')
+  })
+
+  test('default governor: me when the wallet holds it, else its first key; the choice is trimmed', () => {
+    const k = (address: string) => ({ address, label: '' }) as never
+    const [a, b, me] = ['0xA1', '0xB2', '0xC3']
+    expect(defaultKey([k(a), k(me)], me as never)).toBe(me)
+    expect(defaultKey([k(a), k(b)], me as never)).toBe(a)
+    expect(defaultKey([], me as never)).toBe('')
+    expect(govChoice('ledger', a, '  Ledger ')).toEqual({ wallet: 'ledger', key: a, name: 'Ledger' })
   })
 
   test('deploy modal hides Vouch for non-issuers', () => {
@@ -79,11 +114,14 @@ describe('chains', () => {
     expect(d).toContain('value="205 117"')
   })
 
-  test('a failed deploy: unfinished closes; deployed (names not copied) closes with the reason; else the modal shows it', () => {
-    expect(afterDeployError('unfinished', 'create failed')).toEqual({ close: true })
-    expect(afterDeployError('deployed', 'names not copied: x')).toEqual({ close: true, notice: 'names not copied: x' })
-    expect(afterDeployError('local', 'code expired')).toEqual({ close: false })
-    expect(afterDeployError(undefined, 'x')).toEqual({ close: false })
+  test('a deploy that lands: the notice names the chain, nothing about access (grants carry over)', () => {
+    expect(deployedNotice('Household')).toBe('Household is deployed.')
+  })
+
+  test('a failed deploy: unfinished closes; else the modal shows it', () => {
+    expect(afterDeployError('unfinished')).toEqual({ close: true })
+    expect(afterDeployError('local')).toEqual({ close: false })
+    expect(afterDeployError(undefined)).toEqual({ close: false })
   })
 
   test('a modal that can\'t close (deploy in flight) disables Close and Cancel', () => {

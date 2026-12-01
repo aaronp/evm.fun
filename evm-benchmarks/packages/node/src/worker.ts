@@ -7,7 +7,7 @@ import { LiveHub, PING, PONG, headMessage } from './live'
 import type { BlockSummary } from './client'
 import { doSql } from './doSql'
 import type { SerializedState } from 'webevm'
-import type { Hex } from 'viem'
+import type { Address, Hex } from 'viem'
 
 interface Env { CHAIN: DurableObjectNamespace; ROOT_ADMIN: string }
 
@@ -44,7 +44,7 @@ export class ChainDO extends DurableObject<Env> {
   webSocketClose(ws: WebSocket, code: number) { ws.close(code === 1005 || code === 1006 ? 1000 : code) }
 
   serve(r: ChainRequest) { return this.host.serve(r) }
-  create(chainId: string, signer: string, dump: SerializedState, setup: [Hex, Hex]) { return this.host.create(chainId, signer, dump, setup) }
+  create(chainId: string, dump: SerializedState, aliases: Address) { return this.host.create(chainId, dump, aliases) }
   rootInfo() { return this.host.rootInfo() }
   exists(chainId: string) { return this.host.exists(chainId) }
 }

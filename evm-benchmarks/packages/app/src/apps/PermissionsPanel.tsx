@@ -4,12 +4,13 @@ import type { ContractView } from '@evmb/workspace'
 import { card } from '../contracts/view'
 import { Stopped } from '../identity/IdentityCard'
 import { C, FONT, short } from '../theme'
+import { labelOf } from './group'
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
-/** `a` by its installed name, else short */
+/** `a` by its installed label, else short */
 const named = (a: Address, installed: ContractView[]) => {
   const c = installed.find((x) => same(x.address, a))
-  return c ? <b>{c.name}</b> : <span title={a} style={{ fontFamily: FONT.mono }}>{short(a)}</span>
+  return c ? <b>{labelOf(installed, c.name)}</b> : <span title={a} style={{ fontFamily: FONT.mono }}>{short(a)}</span>
 }
 
 /**

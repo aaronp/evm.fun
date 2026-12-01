@@ -1,12 +1,13 @@
 // The Wallets section: the registered wallets (the list) and the selected one's keys, Generate and Import (the detail).
-import { useEffect, useState } from 'react'
-import type { KeyGroupView } from '@evmb/workspace'
+import { useEffect, useRef, useState } from 'react'
+import type { KeyGroupView, KeyUse } from '@evmb/workspace'
 import type { Mechanism } from '@evmb/keys'
 import type { Address } from 'viem'
 import type { KeyInfo, Wallet } from '@mychain/signer'
 import { glyph, initials } from '../chains/view'
 import { alert, card, h3, muted } from '../identity/IdentityCard'
 import { Table } from '../keygroups/Table'
+import { NavLink } from '../shell/NavLink'
 import { cancelled, text } from '../state'
 import { C, FONT, R, S, short } from '../theme'
 import { GenerateButton } from '../keys/GenerateButton'
@@ -49,16 +50,46 @@ export function DeleteButton(p: { address: string; last: boolean; onClick(): voi
 }
 
 /** The keys table: with `onOpen` and `onAsk` (only where keys can be deleted) rows open the drawer and show a hover trash button. */
-export function KeysTable(p: { rows: KeyRow[]; label: string; chain?: string; withGroups: boolean; open?: Address; onOpen?(a: Address): void; onAsk?(a: Address): void }) {
+export function KeysTable(p: { rows: KeyRow[]; label: string; chain?: string; withGroups: boolean; open?: Address; onOpen?(a: Address): void; onAsk?(a: Address): void
+  /** a column per chain (`uses`: where each key is used, by lowercase address): the header links to the chain, each cell
+   * names the key's entry there (or `not registered`) and links to it in Key entries */
+  uses?: Record<string, KeyUse[]> }) {
+  const chains = [...new Map(Object.values(p.uses ?? {}).flat().map((u) => [u.chain, u.name])).entries()]
   // Protection only when the wallet labels its keys (This browser: how each is protected)
   const columns = [{ title: 'Key', cell: keyCell }, ...(p.rows.some((r) => r.label) ? [{ title: 'Protection', cell: protectionCell }] : []), ...(p.withGroups ? [
     { title: 'Algorithm', cell: (r: KeyRow) => r.algorithm },
     { title: 'Name', cell: (r: KeyRow) => r.name === 'unregistered' ? <span style={{ color: C.muted }}>{r.name}</span> : r.name },
     { title: `In key groups (${p.chain})`, cell: (r: KeyRow) => r.groups },
-  ] : [])]
+  ] : []), ...chains.map(([id, name]) => ({ key: `chain:${id}`, title: <NavLink to={{ s: 'chains', on: id }}>{name}</NavLink>, cell: (r: KeyRow) => {
+    const e = p.uses?.[r.address.toLowerCase()]?.find((u) => u.chain === id)?.entry
+    return <NavLink to={{ s: 'contracts', on: id, app: 'keys', sel: r.address.toLowerCase() }}>{e ? e.name || '—' : <span style={{ color: C.muted }}>not registered</span>}</NavLink>
+  } }))]
   return <Table rows={p.rows} columns={columns} empty={`${p.label} holds no keys it can list.`}
     {...(p.onOpen && p.onAsk ? { onSelect: (r: KeyRow) => p.onOpen!(r.address), selected: (r: KeyRow) => r.address === p.open,
       rowAction: (r: KeyRow) => <DeleteButton address={r.address} last={p.rows.length < 2} onClick={() => p.onAsk!(r.address)} /> } : {})} />
+}
+
+/** The wallet's name as the page heading; with `onRename`, a pencil (on hover or focus) edits it in place: Enter or leaving saves, Escape cancels. */
+function WalletName(p: { label: string; onRename?(name: string): void }) {
+  const [editing, setEditing] = useState<string>()
+  const done = useRef(false) // Escape (or a save) already ended this edit: the blur that follows doesn't save
+  const h2 = { margin: 0, fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em' } as const
+  if (editing !== undefined) {
+    const save = () => { if (done.current) return; done.current = true; setEditing(undefined); if (editing.trim() !== p.label) p.onRename!(editing) }
+    return <input aria-label="Wallet name" autoFocus value={editing} onChange={(e) => setEditing(e.target.value)} onBlur={save}
+      onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { done.current = true; setEditing(undefined) } }} style={{ ...S.input, ...h2, padding: '2px 8px' }} />
+  }
+  return (
+    <div className="hover-reveal" style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+      <h2 style={h2}>{p.label}</h2>
+      {p.onRename && <button type="button" aria-label="Rename" title="Rename (on this device)" onClick={() => { done.current = false; setEditing(p.label) }} className="row-action hov"
+        style={{ display: 'inline-grid', placeItems: 'center', width: 28, height: 28, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: C.muted, cursor: 'pointer' }}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+        </svg>
+      </button>}
+    </div>
+  )
 }
 
 /** The second tier for Wallets: the wallets the app registers, `selected` marked. */
@@ -96,6 +127,11 @@ export function WalletPage(p: {
   /** forget a key (only for the wallet the app owns): its rows open a drawer with Delete key */
   onDelete?(a: Address): Promise<void>
   chain?: string; groups?: KeyGroupView[]; groupsError?: string; onLoadGroups?(): void
+  /** name this wallet on this device (blank: its own name) */
+  onRename?(name: string): void
+  /** This browser: a key's drawer changes its protection and shows where it's used */
+  onReprotect?(a: Address, m: Mechanism): Promise<void>
+  keyUse?(a: Address): Promise<KeyUse[]>
 }) {
   const [keys, setKeys] = useState<KeyInfo[]>()
   const [error, setError] = useState('')
@@ -117,12 +153,22 @@ export function WalletPage(p: {
   }
   const ready = !p.connects || keys !== undefined
   const rows = keyRows(keys ?? [], p.groups)
+  // where each key is used, one column per chain (keyUse: one entry read and one index read per chain)
+  const [uses, setUses] = useState<Record<string, KeyUse[]>>()
+  const addrs = (keys ?? []).map((k) => k.address.toLowerCase()).join()
+  useEffect(() => {
+    if (!p.keyUse || !keys?.length) return setUses(undefined)
+    let live = true
+    Promise.all(keys.map((k) => p.keyUse!(k.address).then((u) => [k.address.toLowerCase(), u] as const)))
+      .then((all) => { if (live) setUses(Object.fromEntries(all)) }, () => { if (live) setUses(undefined) })
+    return () => { live = false }
+  }, [addrs, p.keyUse])
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: '28px 24px 64px', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <section style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <span aria-hidden="true" style={glyph(p.id, 56)}>{initials(p.label)}</span>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 260px', minWidth: 0 }}>
-          <h2 style={{ margin: 0, fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em' }}>{p.label}</h2>
+          <WalletName label={p.label} onRename={p.onRename} />
           <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13, color: C.muted }}>
             <span style={{ fontFamily: FONT.mono }}>{p.id}</span>
             {p.connects && <span>Opens in a popup</span>}
@@ -155,12 +201,13 @@ export function WalletPage(p: {
           : p.chain && !p.groups && p.onLoadGroups && <div><button type="button" onClick={p.onLoadGroups} className="hov" style={S.secondary()}>Show key groups</button></div>}
         {!ready ? muted(`Connect to read ${p.label}’s keys.`)
           : keys === undefined ? muted('Reading the wallet’s keys…')
-          : <KeysTable rows={rows} label={p.label} chain={p.chain} withGroups={!!p.groups} open={open} onOpen={p.onDelete && setOpen} onAsk={p.onDelete && setAsking} />}
+          : <KeysTable rows={rows} label={p.label} chain={p.chain} withGroups={!!p.groups} uses={uses} open={open} onOpen={p.onDelete && setOpen} onAsk={p.onDelete && setAsking} />}
       </section>
       {p.onDelete && asking && <DeleteKeyModal address={asking} groups={p.groups} chain={p.chain} onDelete={(a) => p.onDelete!(a).then(() => read())}
         onDone={() => { if (open === asking) setOpen(undefined); setAsking(undefined) }} onClose={() => setAsking(undefined)} />}
       {p.onDelete && open && rows.find((r) => r.address === open) && <KeyDetail row={rows.find((r) => r.address === open)!} groups={p.groups} chain={p.chain} canDelete={rows.length > 1}
-        onDelete={(a) => p.onDelete!(a).then(() => read())} onClose={() => setOpen(undefined)} />}
+        onDelete={(a) => p.onDelete!(a).then(() => read())} onClose={() => setOpen(undefined)} keyUse={p.keyUse}
+        onReprotect={p.onReprotect && ((a, m) => p.onReprotect!(a, m).then(() => read()))} />}
     </div>
   )
 }

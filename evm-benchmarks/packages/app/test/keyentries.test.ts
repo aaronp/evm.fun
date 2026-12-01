@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { PREDATES, type KeyEntryView, type KeyGroupView } from '@evmb/workspace'
 import { EntryDetail, KeyEntriesCard } from '../src/keyentries/KeyEntriesCard'
 import { entryRows, keyEntryError } from '../src/keyentries/view'
+import { RegisterKeyModal } from '../src/keyentries/RegisterKeyModal'
 import { keyRows } from '../src/wallets/view'
 
 const A = '0x00000000000000000000000000000000000000aa' as Address
@@ -56,16 +57,32 @@ describe('KeyEntriesCard', () => {
     const other = html({ setup: 'missing', canSetup: false, entries: [entry({})] })
     expect(other).not.toContain('Set up this chain')
     expect(other).not.toContain('Register key')
-    expect(other).not.toContain('>Edit<')
+    expect(other).not.toContain('aria-label="Edit"')
     expect(other).not.toContain('>Remove<')
   })
   test('rows have no inline Edit or Remove; the selected row’s drawer has both', () => {
     const rows = html({ setup: 'ready', entries: [entry({})] })
-    expect(rows).not.toContain('>Edit<'); expect(rows).not.toContain('>Remove<')
+    expect(rows).not.toContain('aria-label="Edit"'); expect(rows).not.toContain('>Remove<')
     const d = html({ setup: 'ready', entries: [entry({})], sel: A })
-    expect(d).toContain('role="dialog"'); expect(d).toContain('>Edit<'); expect(d).toContain('>Remove<')
+    expect(d).toContain('role="dialog"'); expect(d).toContain('aria-label="Edit"'); expect(d).toContain('>Remove<')
     expect(d).toMatch(/<button[^>]*>me<\/button>/)
-    expect(html({ setup: 'missing', entries: [entry({})], sel: A })).not.toContain('>Edit<')
+    expect(html({ setup: 'missing', entries: [entry({})], sel: A })).not.toContain('aria-label="Edit"')
+  })
+  test('rows link their wallet (on this device) and their key groups', () => {
+    const rows = html({ setup: 'ready', entries: [entry({})], wallets: [{ id: 'this-browser', label: 'This browser' }], onOpenGroup: () => {} })
+    expect(rows).toMatch(/<a [^>]*href="\?s=wallets&amp;app=this-browser"[^>]*>This browser<\/a>/)
+    expect(rows).toMatch(/<button[^>]*>me<\/button>/)
+  })
+  test('rows and the drawer name groups by their label (plan 42)', () => {
+    const installed = [{ name: 'me', address: A, recipe: '', params: '', access: A, meta: { label: 'My keys' } }]
+    expect(html({ setup: 'ready', entries: [entry({})], onOpenGroup: () => {}, installed })).toMatch(/<button[^>]*>My keys<\/button>/)
+    expect(html({ setup: 'ready', entries: [entry({})], sel: A, installed })).toMatch(/<button[^>]*>My keys<\/button>/)
+  })
+  test('the drawer links a wallet on this device to its page; an unknown wallet stays text', () => {
+    const d = html({ setup: 'ready', entries: [entry({})], sel: A, wallets: [{ id: 'this-browser', label: 'This browser' }] })
+    expect(d).toContain('href="?s=wallets&amp;app=this-browser"')
+    expect(d).toMatch(/<a [^>]*>This browser<\/a>/)
+    expect(html({ setup: 'ready', entries: [entry({ walletId: 'zeta' })], sel: A })).not.toContain('s=wallets')
   })
   test('the Edit dialog belongs to the open entry: EntryDetail holds it, so another selection starts with none', () => {
     const d = (o: Partial<Parameters<typeof EntryDetail>[0]>) => renderToStaticMarkup(createElement(EntryDetail, {
@@ -87,5 +104,25 @@ describe('KeyEntriesCard', () => {
     const old = html({ setup: 'old', entries: [entry({})] })
     expect(old).toContain(PREDATES)
     expect(old).not.toContain('In key groups')
+  })
+  test('a sel with no entry: a drawer with the key and Register (disabled with why when I can’t write)', () => {
+    const B = '0x00000000000000000000000000000000000000bb' as Address
+    const TB = [{ id: 'this-browser', label: 'This browser' }]
+    const d = html({ setup: 'ready', entries: [entry({})], signers: TB, sel: B })
+    expect(d).toContain('role="dialog"'); expect(d).toContain(B)
+    expect(d).toMatch(/<button[^>]*>Register<\/button>/); expect(d).not.toContain('aria-label="Edit"')
+    expect(html({ setup: 'ready', entries: [entry({})], signers: [], sel: B })).toMatch(/title="Only admins can change key entries."[^>]*>Register</)
+    expect(html({ setup: 'ready', entries: [entry({})], signers: [], signedOut: true, sel: B })).toMatch(/title="Sign in to add"[^>]*>Register</)
+    // not an address: no drawer
+    expect(html({ setup: 'ready', entries: [entry({})], signers: TB, sel: 'nope' })).not.toContain('role="dialog"')
+  })
+  test('Register prefilled: the key pasted, or under the wallet that holds it when known', () => {
+    const B = '0x00000000000000000000000000000000000000bb' as Address
+    const W = [{ id: 'simple-wallet', label: 'Simple wallet' }, { id: 'this-browser', label: 'This browser' }]
+    const r = (prefill: { key: Address; wallet?: string }) => renderToStaticMarkup(createElement(RegisterKeyModal, {
+      chain: 'root', entries: [], wallets: W, onKeys: () => new Promise(() => {}), onRegister: async () => {}, onClose: () => {}, prefill }))
+    expect(r({ key: B })).toContain(`value="${B}"`)
+    const held = r({ key: B, wallet: 'this-browser' })
+    expect(held).toContain('<option value="this-browser" selected="">'); expect(held).not.toContain(`value="${B}"`)
   })
 })

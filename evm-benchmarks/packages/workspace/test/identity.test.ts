@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, type Abi, type Address, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
+import { createNode } from 'webevm'
+import { createRevmEngine } from 'webevm/revm'
 import { Aliases, KeyGroup, Profile } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, mined, redeemTx } from '@evmb/node'
@@ -18,7 +20,7 @@ const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => (prompts++, 'pw') }) })
 const storage = new MemoryWorkspaceStorage()
 // signs identity actions with the first key of `me` this store holds, without asking
-const wallets = () => { const ws = createWallets(); ws.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true })); return ws }
+const wallets = () => { const ws = createWallets(); ws.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }), 'This browser'); return ws }
 const open = (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore(), wallets: wallets(), defaultWallet: 'this-browser' })
 /** The names every new chain starts with. */
 const BUNDLE = ['admins', 'policy', 'keys']
@@ -72,9 +74,9 @@ describe('identity', () => {
     expect((await a.contracts(other)).map((c) => c.name)).toEqual([...BUNDLE, 'me', 'profile', 'sessions'])
   })
 
-  test('a local chain is refused', async () => {
+  test('a local chain sets up identity too', async () => {
     const a = await open(A.a.address)
-    await expect(a.setupIdentity((await a.createChain('local', '')).id)).rejects.toThrow('Identity needs a cloud chain.')
+    expect((await a.setupIdentity((await a.createChain('local', '')).id)).on).toBe(true)
   })
 
   test('addKey: listed and B can write; removeKey: B can\'t', async () => {
@@ -116,8 +118,18 @@ describe('identity', () => {
       A.a.signTransaction({ type: 'eip1559', chainId: 31337, nonce, data: encodeDeployData({ abi: abi as Abi, bytecode: bytecode as Hex, args } as never), gas: 3_000_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })
     // A's nonce after the dump's bootstrap (ChainAccess, Aliases, three installs, the rule, the entry, setAdmin)
     const n = 11
-    const setup = [await deploy(v2.abi, v2.bytecode, n), await deploy(Aliases.abi, Aliases.bytecode, n + 1, [getContractAddress({ from: A.a.address, nonce: BigInt(n) })])] as [Hex, Hex]
-    await c.createChain({ chainId: old, dump: dump!, setup, redeem: await redeemTx(A.a, await c.nonce('root'), w.onb, await w.issue(), old) })
+    const setup = [await deploy(v2.abi, v2.bytecode, n), await deploy(Aliases.abi, Aliases.bytecode, n + 1, [getContractAddress({ from: A.a.address, nonce: BigInt(n) })])]
+    // the old ChainAccess and an Aliases on it, mined into the dump: the chain is served through them
+    const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, blockEnv: { baseFeePerGas: 0n }, engine: await createRevmEngine({ wasm }) })
+    let oldDump
+    try {
+      await node.loadState(dump!)
+      for (const t of setup) await node.request({ method: 'eth_sendRawTransaction', params: [t] })
+      await node.mine()
+      oldDump = await node.dumpState()
+    } finally { await node.dispose() }
+    const aliases = getContractAddress({ from: A.a.address, nonce: BigInt(n + 1) })
+    await c.createChain({ chainId: old, dump: oldDump, aliases, redeem: await redeemTx(A.a, await c.nonce('root'), w.onb, await w.issue(), old) })
     const b = await open(A.a.address, new MemoryWorkspaceStorage())
     await b.openShared(old)
     expect(await b.identity(old)).toBe('unsupported')

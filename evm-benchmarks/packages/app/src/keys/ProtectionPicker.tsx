@@ -3,7 +3,7 @@ import { C } from '../theme'
 import { PROTECTIONS } from './protection'
 import { ProtectionIcon } from './ProtectionIcon'
 
-/** "Protect with": Passkey · Passphrase · Nothing (Passkey disabled where this browser has no WebAuthn). */
+/** "Protect with": Passkey · Passphrase · No protection (Passkey disabled where this browser has no WebAuthn). */
 export function ProtectionPicker(p: { value: Mechanism; onChange(m: Mechanism): void; disabled?: boolean }) {
   const noPasskey = typeof PublicKeyCredential === 'undefined'
   return (

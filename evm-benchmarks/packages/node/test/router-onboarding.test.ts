@@ -3,7 +3,7 @@ import { encodeFunctionData, keccak256, toBytes, type Address, type Hex } from '
 import { privateKeyToAccount } from 'viem/accounts'
 import { Onboarding } from '@evmb/contracts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { NodeClient, NodeError, claimTx, codeHash, inviteTx, mined, setupTxs, GRANT_CREATE_CHAIN } from '../src/client'
+import { NodeClient, NodeError, claimTx, codeHash, inviteTx, mined, prepareChain, GRANT_CREATE_CHAIN } from '../src/client'
 import { CHAIN_ID_RE, ensureRootIdentity, issueTx, redeemTx, revokeTx } from '../src/onboarding'
 import { NodeFault } from '../src/node'
 import { bunSql } from './bunSql'
@@ -31,13 +31,16 @@ const issue = async (uses = 1, ttl = 600) => {
   mined(await a.submit('root', [await issueTx(admin, await a.nonce('root'), onb, code, `label ${n}`, now() + ttl, uses)]))
   return code
 }
-/** The redeem form of POST /chains, sent by `who` for `chainId` (a fresh one if omitted). */
-const create = async (who: typeof admin, o: { code?: string; chainId?: string; txChainId?: string; dump?: SerializedState } = {}) => {
+/** The redeem form of POST /chains, sent by `who` for `chainId` (a fresh one if omitted), with a chain `who` prepared unless `dump`/`aliases` say otherwise. */
+const create = async (who: typeof admin, o: { code?: string; chainId?: string; txChainId?: string; dump?: SerializedState; aliases?: Address } = {}) => {
   const chainId = o.chainId ?? crypto.randomUUID()
   const c = as(who)
   const redeem = o.code ? await redeemTx(who, await c.nonce('root'), onb, o.code, o.txChainId ?? chainId) : undefined
-  return c.createChain({ dump: o.dump ?? dump, setup: await setupTxs(who, 0, 31337), chainId, redeem })
+  const p = o.dump && o.aliases ? { dump: o.dump, aliases: o.aliases } : await prepareChain(who, o.dump)
+  return c.createChain({ dump: o.dump ?? p.dump, aliases: o.aliases ?? p.aliases, chainId, redeem })
 }
+const BOGUS = { bogus: true } as never
+const NOT_ALIASES = 'aliases is not an Aliases contract in this chain'
 const usesLeft = async (code: string) => {
   const all = await (hosts.get('root')!.service as any).call(Onboarding.abi, 'codes', [], onb) as { hash: Hex; usesLeft: number }[]
   return all.find((c) => c.hash === codeHash(code))!.usesLeft
@@ -49,8 +52,10 @@ beforeAll(async () => {
   const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
   dump = await node.dumpState()
   await node.dispose()
-  await as(admin).createChain({ dump, setup: await setupTxs(admin, 0, 31337) })
+  rootChain = await prepareChain(admin, dump)
+  await as(admin).createChain({ dump: rootChain.dump, aliases: rootChain.aliases })
 })
+let rootChain: Awaited<ReturnType<typeof prepareChain>>
 afterAll(() => { srv.stop(true); globalThis.fetch = realFetch })
 // each test its own rate-limit bucket (cf-connecting-ip), so refusals in one test don't 429 the next
 const realFetch = fetch
@@ -81,14 +86,12 @@ describe('onboarding on root', () => {
     expect(r.url).toBe(`${url}/chains/${chainId}`)
     expect((await as(sue).info(chainId)).admin.toLowerCase()).toBe(sue.address.toLowerCase())
     expect(await hosts.get('root')!.service!.isDeployAllowed(sue.address, chainId)).toBe(true)
-    // no SQL redeems row for this form
-    expect((hosts.get('root')!.service as any).sql.exec('SELECT * FROM redeems')).toEqual([])
   })
 
   test('failed create after the redeem → 502 "chain not created: …"; retry without redeem creates it; code spent once', async () => {
     const code = await issue(2)
     const chainId = crypto.randomUUID()
-    const bad = await err(create(sue, { code, chainId, dump: { bogus: true } as never }))
+    const bad = await err(create(sue, { code, chainId, dump: BOGUS, aliases: sue.address }))
     expect(bad.status).toBe(502)
     expect(bad.error).toStartWith('chain not created: ')
     expect(await usesLeft(code)).toBe(1)
@@ -100,7 +103,7 @@ describe('onboarding on root', () => {
   test('Bob with Sue\'s chainId and no redeem → 403 "not allowed to create this chain"', async () => {
     const code = await issue()
     const chainId = crypto.randomUUID()
-    expect((await err(create(sue, { code, chainId, dump: { bogus: true } as never }))).status).toBe(502)
+    expect((await err(create(sue, { code, chainId, dump: BOGUS, aliases: sue.address }))).status).toBe(502)
     expect(await err(create(bob, { chainId }))).toEqual({ status: 403, error: 'not allowed to create this chain' })
     expect(await err(create(bob, {}))).toEqual({ status: 403, error: 'not allowed to create this chain' })
     expect((await create(sue, { chainId })).chainId).toBe(chainId)
@@ -140,7 +143,7 @@ describe('onboarding on root', () => {
     const nonce = await s.nonce('root')
     const data = encodeFunctionData({ abi: Onboarding.abi, functionName: 'redeem', args: [code, chainId] })
     const signed = (to: Address, value = 0n) => sue.signTransaction({ type: 'eip1559', chainId: 31337, nonce, to, data, value, gas: 500_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })
-    const send = async (redeem: Hex) => err(s.createChain({ dump, setup: await setupTxs(sue, 0, 31337), chainId, redeem }))
+    const send = async (redeem: Hex) => err(s.createChain({ dump, aliases: rootChain.aliases, chainId, redeem }))
     const h = await head()
     expect(await send(await signed(access))).toEqual({ status: 400, error: "bad redeem tx: not sent to root's Onboarding" })
     expect(await send(await redeemTx(bob, 0, onb, code, chainId))).toEqual({ status: 403, error: 'redeem tx must be sent by the request signer' })
@@ -167,12 +170,6 @@ describe('onboarding on root', () => {
     expect((await err(create(sue, { code }))).status).toBe(200)
   })
 
-  test('claim and chainId together → 400', async () => {
-    const { access } = (await as(admin).health()).root!
-    const r = await err(as(bob).createChain({ dump, setup: await setupTxs(bob, 0, 31337), chainId: crypto.randomUUID(), claim: await claimTx(bob, 0, 'whatever', access) }))
-    expect(r).toEqual({ status: 400, error: 'send claim or chainId, not both' })
-  })
-
   test('existing chainId → 409 before mining', async () => {
     const chainId = (await create(sue, { code: await issue() })).chainId
     const code = await issue()
@@ -182,12 +179,47 @@ describe('onboarding on root', () => {
     expect(await usesLeft(code)).toBe(1)
   })
 
-  test('old claim form still works', async () => {
+  test('root is created by its admin from a prepared dump and served with that dump\'s contracts', async () => {
+    const root = (await as(admin).health()).root!
+    expect(root.access).toBe(rootChain.access)
+    const info = await as(admin).info('root')
+    expect([info.access, info.aliases]).toEqual([rootChain.access, rootChain.aliases])
+  })
+
+  test('a deployed chain keeps its own ChainAccess and Aliases; its admin need not be the signer', async () => {
+    const bobs = await prepareChain(bob) // Bob's chain (Bob is its ChainAccess admin), deployed by Sue
+    const r = await create(sue, { code: await issue(), ...bobs })
+    const info = await as(bob).info(r.chainId)
+    expect([info.access, info.aliases]).toEqual([bobs.access, bobs.aliases])
+    expect(info.admin.toLowerCase()).toBe(bob.address.toLowerCase())
+    // the chain's own ChainAccess governs: Sue isn't a reader of Bob's chain
+    expect((await err(as(sue).info(r.chainId))).status).toBe(403)
+  })
+
+  test('aliases that is not an Aliases → 400 (not an address: before the redeem; after it: 502)', async () => {
+    const code = await issue()
+    const chainId = crypto.randomUUID()
+    const mine = await prepareChain(sue)
+    const h = await head()
+    expect(await err(create(sue, { code, chainId, dump: mine.dump, aliases: 'nope' as Address }))).toEqual({ status: 400, error: NOT_ALIASES })
+    expect(await head()).toBe(h)
+    expect(await usesLeft(code)).toBe(1)
+    // redeemed, then an EOA: the existing 502 path, the grant stays
+    expect(await err(create(sue, { code, chainId, dump: mine.dump, aliases: sue.address }))).toEqual({ status: 502, error: `chain not created: ${NOT_ALIASES}` })
+    expect(await usesLeft(code)).toBe(0)
+    // no redeem sent: the check's own 400 — an EOA, and a contract without access() (ChainAccess)
+    for (const aliases of [bob.address, mine.access]) expect(await err(create(sue, { chainId, dump: mine.dump, aliases }))).toEqual({ status: 400, error: NOT_ALIASES })
+    expect((await create(sue, { chainId, ...mine })).chainId).toBe(chainId)
+  })
+
+  test('the claim form is gone: a claim without chainId is the root form (403); with chainId, the grant decides (403)', async () => {
     const { access } = (await as(admin).health()).root!
     const a = as(admin)
-    await a.submit('root', [await inviteTx(admin, await a.nonce('root'), access, 'old-claim', 600, 1, GRANT_CREATE_CHAIN)])
-    const r = await as(bob).createChain({ dump, setup: await setupTxs(bob, 0, 31337), claim: await claimTx(bob, await as(bob).nonce('root'), 'old-claim', access) })
-    expect(CHAIN_ID_RE.test(r.chainId)).toBe(true)
-    expect((hosts.get('root')!.service as any).sql.exec('SELECT chainId FROM redeems')).toEqual([{ chainId: r.chainId }])
+    mined(await a.submit('root', [await inviteTx(admin, await a.nonce('root'), access, 'old-claim', 600, 1, GRANT_CREATE_CHAIN)]))
+    const bobs = await prepareChain(bob)
+    const claim = await claimTx(bob, await as(bob).nonce('root'), 'old-claim', access)
+    const send = (body: object) => err(as(bob).createChain({ ...bobs, ...body } as never))
+    expect(await send({ claim })).toEqual({ status: 403, error: 'only the root admin can create a chain without a code' })
+    expect(await send({ claim, chainId: crypto.randomUUID() })).toEqual({ status: 403, error: 'not allowed to create this chain' })
   })
 })

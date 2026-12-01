@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { getAddress, decodeFunctionResult, encodeFunctionData, keccak256, toBytes, type Hex } from 'viem'
+import { getAddress, getContractAddress, decodeFunctionResult, encodeFunctionData, keccak256, toBytes, type Hex } from 'viem'
 import { createNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { privateKeyToAccount } from 'viem/accounts'
 import { Aliases, ChainAccess } from '@evmb/contracts'
 import { ChainNode, ChainStore } from '../src'
-import { claimTx, codeHash, generateCode, inviteTx, mined, NodeClient, NodeError, setupTxs, type SubmitResult } from '../src/client'
+import { claimTx, codeHash, generateCode, inviteTx, mined, NodeClient, NodeError, prepareChain, setupTxs, type SubmitResult } from '../src/client'
 import { WORDS } from '../src/words'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
@@ -68,11 +68,23 @@ describe('set-up txs on a fresh node', () => {
   })
 })
 
+test('prepareChain: ChainAccess (admin = the account) and Aliases pointing at it, mined into the dump', async () => {
+  const p = await prepareChain(admin)
+  const node = await ChainNode.create(new ChainStore(bunSql(new Database(':memory:'))), p.dump, cfg)
+  expect(await call(node, p.access, ChainAccess.abi, 'admin')).toBe(admin.address)
+  expect(await call(node, p.aliases, Aliases.abi, 'access')).toBe(p.access)
+  await node.dispose()
+  // on top of an existing dump: the account's next nonces
+  const again = await prepareChain(admin, p.dump)
+  expect(again.dump.blocks.at(-1)!.number).toBe(p.dump.blocks.at(-1)!.number + 1)
+  expect(again.access).toBe(getContractAddress({ from: admin.address, nonce: 2n }))
+})
+
 test('NodeClient signs and throws NodeError on non-2xx', async () => {
   let seen: Headers | undefined
   const srv = Bun.serve({ port: 0, fetch: (r) => ((seen = r.headers), Response.json({ error: 'nope' }, { status: 403 })) })
   const c = new NodeClient(`http://localhost:${srv.port}`, admin)
-  const e = await c.codes().catch((x) => x)
+  const e = await c.nodes('root').catch((x) => x)
   srv.stop(true)
   expect(e).toBeInstanceOf(NodeError)
   expect(e).toMatchObject({ status: 403, error: 'nope' })

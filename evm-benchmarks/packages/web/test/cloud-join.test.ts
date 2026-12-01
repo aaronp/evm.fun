@@ -1,9 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { ChainHost, handle, type ChainHandleLike } from '@evmb/node/src/router'
-import { GRANT_CREATE_CHAIN, GRANT_READER, NodeClient, claimTx, generateCode, inviteTx, setupTxs } from '@evmb/node/src/client'
-import { bunSql } from '@evmb/node/test/bunSql'
-import { freshDump, wasm } from '@evmb/node/scripts/bootstrap'
+import { GRANT_CREATE_CHAIN, GRANT_READER, NodeClient, generateCode, inviteTx } from '@evmb/node/src/client'
+import { wasm } from '@evmb/node/scripts/bootstrap'
+import { startWorker } from './cloud-worker'
 import { createKv } from '../src/store/kv'
 import { createChainRegistry } from '../src/chain/registry'
 import { heldCodeFor, joinChain, joinLink, joinName, joinPrefill, stripCode } from '../src/cloud/join'
@@ -12,13 +11,7 @@ import type { FollowerStatus } from '../src/cloud/followerChain'
 // The worker stand-in, as in cloud-deploy.test.ts: packages/node's router over in-process ChainHosts on bun:sqlite.
 const admin = privateKeyToAccount(generatePrivateKey())
 const owner = privateKeyToAccount(generatePrivateKey())
-const hosts = new Map<string, ChainHost>()
-const chainHost = (id: string): ChainHandleLike => {
-  let h = hosts.get(id)
-  if (!h) hosts.set(id, (h = new ChainHost(bunSql(), wasm, { rootAdmin: admin.address, chain: chainHost })))
-  return h
-}
-let srv: ReturnType<typeof Bun.serve>
+let w: Awaited<ReturnType<typeof startWorker>>
 let url: string
 let chainId: string
 let access: `0x${string}`
@@ -31,17 +24,12 @@ async function invite(grants: number) {
 }
 
 beforeAll(async () => {
-  srv = Bun.serve({ port: 0, fetch: (r) => handle(r, { chain: chainHost }) })
-  url = `http://localhost:${srv.port}`
-  const a = new NodeClient(url, admin)
-  await a.createChain({ dump: await freshDump(), setup: await setupTxs(admin, 0, 31337) })
-  const rootAccess = (await a.health()).root!.access
-  const deploy = generateCode()
-  await a.submit('root', [await inviteTx(admin, await a.nonce('root'), rootAccess, deploy, 600, 1)])
-  chainId = (await o().createChain({ dump: await freshDump(), setup: await setupTxs(owner, 0, 31337), claim: await claimTx(owner, await o().nonce('root'), deploy, rootAccess) })).chainId
+  w = await startWorker(admin)
+  url = w.url
+  chainId = await w.deploy(owner)
   access = (await o().info(chainId)).access
 })
-afterAll(() => srv.stop(true))
+afterAll(() => w.stop())
 
 /** A second browser whose only key is `phone`. */
 function phoneBrowser() {

@@ -5,7 +5,7 @@ import { Empty } from '../shell/Empty'
 import { Stopped } from '../identity/IdentityCard'
 import { TYPES, tile, type ContractType } from '../contracts/view'
 import { C, R } from '../theme'
-import { groupApps } from './group'
+import { groupApps, iconOf, labelOf } from './group'
 import { available, kindOf, type Kind, type Market } from './kinds'
 
 const VIEWS = ['All', 'Installed', 'Available'] as const
@@ -48,8 +48,8 @@ const icon = (type: ContractType, ghost = false) => (
 const PLUS = 'M12 5v14M5 12h14'
 
 /**
- * The Contracts screen for `chain`: installed apps (`installed` once read, or `error`, e.g. the sign-in notice), one per
- * single (its alias, `summaries` line and kind's look) and one per collection (its title and count; Other contracts has
+ * The Contracts screen for `chain`: installed apps (`installed` once read, or `error`, e.g. the sign-in notice) in display
+ * order, one per single (its label, `summaries` line and icon) and one per collection (its title and count; Other contracts has
  * the Custom look); `onOpen` gets the app id. Then, under Available, the kinds
  * `available` lists (no read needed) as wireframes with + Install, and Create your own last. A toggle (remembered)
  * shows All, Installed or Available. Without Deploy permission + Install is disabled, with why (`denied`, the chain's reason) as a note and on hover.
@@ -89,10 +89,10 @@ export function AppsPage(p: {
         {apps && (apps.length
           ? <div style={grid}>
               {apps.map((e) => {
-                const [name, sub] = 'single' in e ? [e.app, [p.summaries?.[e.app], e.kind.name].filter(Boolean).join(' · ')] : [e.title, e.count]
+                const [name, sub] = 'single' in e ? [labelOf(p.installed!, e.app), [p.summaries?.[e.app], e.kind.name].filter(Boolean).join(' · ')] : [e.title, e.count]
                 return (
                   <button key={e.app} type="button" className="card" onClick={() => p.onOpen(e.app)} style={{ ...card, background: '#FFFFFF', border: `1px solid ${C.field}`, cursor: 'pointer' }}>
-                    {icon(e.kind?.type ?? 'Custom')}<b style={{ fontSize: 14 }}>{name}</b><small style={small}>{sub}</small>
+                    {icon('single' in e ? iconOf(e.single, e.kind) : e.kind?.type ?? 'Custom')}<b style={{ fontSize: 14, overflowWrap: 'anywhere' }}>{name}</b><small style={small}>{sub}</small>
                   </button>
                 )
               })}

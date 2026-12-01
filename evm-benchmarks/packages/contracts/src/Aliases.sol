@@ -51,11 +51,48 @@ contract Aliases {
         _all[i - 1] = last;
         _all.pop();
         delete _idx[k];
+        delete _meta[k];
         emit Removed(name);
     }
     function get(string calldata name) external view returns (Alias memory a) {
         uint256 i = _idx[keccak256(bytes(name))];
         if (i != 0) a = _all[i - 1];
     }
+
+    /// key => the contracts that reported holding it, with a 1-based position map for swap-and-pop
+    mapping(address => address[]) private _groups;
+    mapping(address => mapping(address => uint256)) private _gpos;
+
+    /// ponytail: any contract may report, so this lists reporters, not verified key groups; readers filter to listed key groups
+    function joined(address key) external {
+        if (_gpos[key][msg.sender] != 0) return;
+        _groups[key].push(msg.sender);
+        _gpos[key][msg.sender] = _groups[key].length;
+    }
+    function left(address key) external {
+        uint256 i = _gpos[key][msg.sender];
+        if (i == 0) return;
+        address[] storage l = _groups[key];
+        address last = l[l.length - 1];
+        l[i - 1] = last; // swap-and-pop: order is not stable
+        _gpos[key][last] = i;
+        l.pop();
+        delete _gpos[key][msg.sender];
+    }
+    function groupsOf(address key) external view returns (address[] memory) { return _groups[key]; }
     function all() external view returns (Alias[] memory) { return _all; }
+
+    /// display metadata JSON ({ label?, icon?, position? }) by keccak(name); kept by name, so remove's swap-and-pop can't misalign it
+    mapping(bytes32 => string) private _meta;
+    function meta(string calldata name) external view returns (string memory) { return _meta[keccak256(bytes(name))]; }
+    function setMeta(string calldata name, string calldata m) external onlyAdmin {
+        bytes32 k = keccak256(bytes(name));
+        require(_idx[k] != 0, "no such alias");
+        _meta[k] = m;
+    }
+    /// every alias's meta, in all() order
+    function metas() external view returns (string[] memory r) {
+        r = new string[](_all.length);
+        for (uint256 i; i < r.length; i++) r[i] = _meta[keccak256(bytes(_all[i].name))];
+    }
 }

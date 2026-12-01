@@ -5,7 +5,7 @@ import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
 import { AddKeyForm, pickedKey, ChainKeysCard, addable, IdentityCard, loseAccess, noKeys, ownKeyConfirm, stopsApproving } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
-import { approvedSites, keyActions, offersChainKeys, rememberSite, siteFor, stillSelected } from '../src/identity/view'
+import { approvedSites, keyActions, showsIdentity, rememberSite, siteFor, stillSelected } from '../src/identity/view'
 import { SignWith, chosen } from '../src/wallets/SignWith'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -78,6 +78,11 @@ describe('identity card', () => {
     expect(html(<SessionsCard sessions={[]} sites={[]} now={NOW} onRevoke={done} />)).not.toContain('Sign with')
   })
 
+  test('an opened key group\'s heading is its label (plan 42)', () => {
+    const group = { name: 'ops', address: ME, keys: [], meta: { label: 'Ops team' } }
+    expect(html(<ChainKeysCard chain="Ledger" group={group} me={ME} {...W} onAdd={done} onRemove={done} />)).toContain('>Key group Ops team</h3>')
+  })
+
   test('Add key: which wallet (this browser first), then which of its keys, or paste an address', () => {
     const h = html(<ChainKeysCard chain="Ledger" identity={ident()} me={ME} {...W} onAdd={done} onRemove={done} />)
     expect(options(h)).toEqual(WALLETS.map((w) => [w.id, w.label]))
@@ -110,12 +115,11 @@ describe('identity card', () => {
     expect(form({ held: { error: 'The wallet isn’t reachable. Is its window open?' } })).toContain('The wallet isn’t reachable. Is its window open?')
   })
 
-  test('set up: Identity set up and the key count; a local chain needs the cloud', () => {
+  test('set up: Identity set up and the key count', () => {
     const h = html(<IdentityCard identity={ident()} admin onSetup={done} />)
     expect(h).toContain('Identity set up')
     expect(h).toContain('2 keys')
     expect(h).not.toContain('>Set up identity<')
-    expect(html(<IdentityCard local admin onSetup={done} />)).toContain('Identity needs a cloud chain.')
   })
 
   test('a chain that predates sessions: says so, with no Set up identity; the You page\'s keys say the same', () => {
@@ -125,7 +129,7 @@ describe('identity card', () => {
     expect(html(<ChainKeysCard chain="Ledger" identity="unsupported" me={ME} {...W} onAdd={done} onRemove={done} />)).toContain(OLD_CHAIN)
   })
 
-  test('on the chain detail after Who has access, with Sessions when set up; local shows the cloud message', () => {
+  test('on the chain detail after Who has access, with Sessions when set up; local and root alike', () => {
     const g = globalThis as { location?: unknown }
     g.location = { origin: 'http://localhost:5174', pathname: '/' }
     const detail = (c: ChainRecord, o: object = {}) => html(<ChainDetail chain={c} me={ME} access={access()} onAccess={done} onSave={done} onDeploy={noop} onRetry={noop} {...o} />)
@@ -133,13 +137,21 @@ describe('identity card', () => {
     expect(h.indexOf('Who has access')).toBeLessThan(h.indexOf('Identity set up'))
     expect(h.indexOf('Identity set up')).toBeLessThan(h.indexOf('No sessions yet'))
     expect(detail(chain(), { identity: { v: null }, onSetupIdentity: done })).not.toContain('Sessions')
-    expect(detail(chain({ status: 'local' }), { onSetupIdentity: done })).toContain('Identity needs a cloud chain.')
-    expect(detail(chain({ id: 'root', status: 'shared' }), { identity: { v: null }, onSetupIdentity: done })).not.toContain('Identity')
-    // root with identity: Sessions shows; Set up and Who has access never do
+    // a local chain: Set up identity, Who has access, no cloud message
+    const local = detail(chain({ status: 'local' }), { identity: { v: null }, onSetupIdentity: done })
+    expect(local).toContain('>Set up identity<')
+    expect(local).toContain('Who has access')
+    expect(local).not.toContain('Identity needs a cloud chain.')
+    // root: Identity and Access like any chain, as its ChainAccess says
+    expect(detail(chain({ id: 'root', status: 'shared' }), { identity: { v: null }, onSetupIdentity: done })).toContain('>Set up identity<')
     const root = detail(chain({ id: 'root', status: 'shared' }), { identity: { v: ident([ME, PHONE]), sessions: [] }, onSetupIdentity: done, onRevokeSession: done })
     expect(root).toContain('No sessions yet')
-    expect(root).not.toContain('Set up identity')
-    expect(root).not.toContain('Who has access')
+    expect(root).toContain('Identity set up')
+    expect(root).toContain('Who has access')
+    // an unfinished chain: no Identity or Who has access, even with an access view
+    const unfinished = detail(chain({ status: 'unfinished', error: 'network' }), { identity: { v: null }, onSetupIdentity: done })
+    expect(unfinished).not.toContain('Set up identity')
+    expect(unfinished).not.toContain('Who has access')
     delete g.location
   })
 })
@@ -226,17 +238,14 @@ describe('your keys on a chain', () => {
     expect(gone).not.toContain('Add key')
   })
 
-  test('the You page offers keys on a local or cloud chain, root included', () => {
-    expect(offersChainKeys('shared', true)).toBe(true)
-    expect(offersChainKeys('deployed', true)).toBe(true)
-    expect(offersChainKeys('local', false)).toBe(true)
-    expect(offersChainKeys('error' as never, false)).toBe(false)
+  test('a chain\'s identity and access are shown on every chain but an unfinished one (it has none yet)', () => {
+    for (const st of ['local', 'deployed', 'shared'] as const) expect(showsIdentity(st)).toBe(true)
+    expect(showsIdentity('unfinished')).toBe(false)
   })
 
-  test('not read yet, not set up, local; Add key and Remove whatever this browser holds (the wallet signs)', () => {
+  test('not read yet, not set up; Add key and Remove whatever this browser holds (the wallet signs)', () => {
     expect(html(<ChainKeysCard chain="Ledger" me={ME} {...W} onLoad={noop} onAdd={done} onRemove={done} />)).toContain('>Show keys<')
     expect(html(<ChainKeysCard chain="Ledger" identity={null} me={ME} {...W} onAdd={done} onRemove={done} />)).toContain('Identity isn’t set up on Ledger.')
-    expect(html(<ChainKeysCard chain="Ledger" local me={ME} {...W} onAdd={done} onRemove={done} />)).toContain('Identity needs a cloud chain.')
     const other = html(<ChainKeysCard chain="Ledger" identity={ident([PHONE])} me={ME} {...W} onAdd={done} onRemove={done} />)
     expect(other).toContain('0xbbbb…bbbb')
     expect(other).toContain('>Add key<')

@@ -4,7 +4,7 @@ import type { Abi } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { browserWallet } from '../src/wallets/wallets'
 import { SignInNeeded, abiHash, type ContractView, type SessionRequest } from '@evmb/workspace'
-import { ApproveForm, identityRead, type Loaded } from '../src/identity/ApprovePage'
+import { ApproveForm, identityChains, identityRead, type Loaded } from '../src/identity/ApprovePage'
 import { NOT_HELD, approve, candidates, durations, receive, refusal, reply, ttlLabel, type Inbox } from '../src/identity/approve'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -20,7 +20,7 @@ const req = (o: Partial<SessionRequest> = {}): SessionRequest =>
 const opener = {}
 const empty = (): Inbox => ({ seen: new Set() })
 const ev = (data: unknown, source: unknown = opener, origin = SITE) => ({ source, origin, data })
-const contract = (name: string, address: `0x${string}`): ContractView => ({ name, address, recipe: '', params: '', access: OTHER })
+const contract = (name: string, address: `0x${string}`): ContractView => ({ name, address, recipe: '', params: '', access: OTHER, meta: {} })
 const got = (): Inbox => receive(empty(), ev(req()), opener)
 
 describe('the request', () => {
@@ -123,11 +123,30 @@ describe('approve', () => {
   })
 })
 
+describe('identityChains', () => {
+  test('every chain whose identity is on, root and local included, oldest first', async () => {
+    const rec = (id: string, status: string, createdAt: number) => ({ id, name: id.toUpperCase(), desc: '', createdAt, status })
+    const on: Record<string, boolean> = { root: true, loc: true, dep: true, off: false }
+    const ws = {
+      chains: () => [rec('dep', 'deployed', 3), rec('loc', 'local', 2), rec('off', 'shared', 4), rec('root', 'shared', 1), rec('bad', 'unfinished', 5)],
+      identity: async (id: string) => { if (id === 'bad') throw new Error('nope'); return { on: on[id] } },
+    }
+    expect(await identityChains(ws as never)).toEqual([{ id: 'root', name: 'ROOT' }, { id: 'loc', name: 'LOC', local: true }, { id: 'dep', name: 'DEP' }])
+  })
+})
+
 describe('the approval page', () => {
   const loaded = (o: Partial<Loaded> = {}): Loaded => ({ options: [contract('kv', KV)], member: false, ...o })
   const form = (o: Partial<Parameters<typeof ApproveForm>[0]> = {}) =>
     html(<ApproveForm request={req()} origin={SITE} chains={[{ id: 'c1', name: 'Ledger' }, { id: 'c2', name: 'Notes' }]} chain="c1" loaded={loaded()} deployName="Open key–value store"
       onChain={noop} onApprove={noop} onRefuse={noop} {...o} />)
+
+  test('a local chain picked: Works after you deploy. under the picker (sites reach chains through the server)', () => {
+    const chains = [{ id: 'c1', name: 'Ledger', local: true }, { id: 'c2', name: 'Notes' }]
+    expect(form({ chains, chain: 'c1' })).toContain('Works after you deploy.')
+    expect(form({ chains, chain: 'c1' })).not.toContain('set up identity there')
+    expect(form({ chains, chain: 'c2' })).not.toContain('Works after you deploy')
+  })
 
   test('a chains read stopped for sign-in: the notice with Sign in, not "no identity"', () => {
     expect(() => identityRead(new SignInNeeded())).toThrow(SignInNeeded)
@@ -154,6 +173,10 @@ describe('the approval page', () => {
     expect(h).toMatch(/type="radio" name="duration" checked=""[^>]*\/>1 hour/)
     expect(h).not.toMatch(/<button[^>]*disabled[^>]*>Approve</)
     expect(h).not.toContain('already a member')
+  })
+
+  test('an existing contract is offered by its label (plan 42)', () => {
+    expect(form({ loaded: loaded({ options: [{ ...contract('kv', KV), meta: { label: 'Notes' } }] }) })).toMatch(/name="contract"[^>]*\/>Notes </)
   })
 
   test('no match: deploy is the choice; no market entry either: nothing to approve', () => {

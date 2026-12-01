@@ -2,7 +2,7 @@
 import type { Mechanism } from '@evmb/keys'
 
 export const PROTECTIONS: { id: Mechanism; label: string }[] = [
-  { id: 'passkey-prf', label: 'Passkey' }, { id: 'passphrase', label: 'Passphrase' }, { id: 'none', label: 'Nothing' },
+  { id: 'passkey-prf', label: 'Passkey' }, { id: 'passphrase', label: 'Passphrase' }, { id: 'none', label: 'No protection' },
 ]
 const LABELS: Record<Mechanism, string> = { 'passkey-prf': 'Passkey', passphrase: 'Passphrase', none: 'No protection' }
 export const protectionLabel = (m?: Mechanism): string | undefined => (m ? LABELS[m] : undefined)

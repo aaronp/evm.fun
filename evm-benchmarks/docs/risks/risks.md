@@ -1168,7 +1168,7 @@ A typed code (`let-sue-in`) or a generated 6-digit one can be guessed within its
 
 `@evmb/app` keeps private keys in IndexedDB, each encrypted with AES-256-GCM under a key derived (PBKDF2-SHA256, 600,000 iterations) from the secret of its own protection: a passphrase, a passkey's PRF output or, for no protection, a random secret stored beside it. A decrypted signer lives in memory while unlocked, so script on the app's origin could use it. A forgotten passphrase loses the keys for good (no recovery); a chain owned by a lost key can no longer be administered. (ADR-0026)
 
-Plan 37 (ADR-0034): each key is now protected with a passkey, a passphrase or nothing, chosen per key. A key protected with nothing (the first-run key) is stored encrypted under a random secret kept beside it, so anything that can read this origin's storage (XSS, a browser extension, local disk) can open it; use a passphrase or passkey for keys that matter. The first-run passphrase limits below apply only to passphrase-protected keys. Opening the app doesn't prompt only while "You" is a no-protection key: with a passkey or passphrase "You", loading and signing after Lock prompt (the passkey sheet or the passphrase dialog; in Safari a passkey unlock not started by a click may fail and read as cancelled). A browser upgraded from before plan 37, whose first key is passphrase-protected, still prompts on load until its protection can be changed (t-192). A deleted passkey also reads as cancelled; its keys can't be opened and the browser's site data has to be cleared (t-192).
+Plan 37 (ADR-0034): each key is now protected with a passkey, a passphrase or nothing, chosen per key. A key protected with nothing (the first-run key) is stored encrypted under a random secret kept beside it, so anything that can read this origin's storage (XSS, a browser extension, local disk) can open it; use a passphrase or passkey for keys that matter. The first-run passphrase limits below apply only to passphrase-protected keys. Opening the app doesn't prompt only while "You" is a no-protection key: with a passkey or passphrase "You", loading and signing after Lock prompt (the passkey sheet or the passphrase dialog; in Safari a passkey unlock not started by a click may fail and read as cancelled). A browser upgraded from before plan 37, whose first key is passphrase-protected, still prompts on load until its protection is changed: protection can now be changed from the key's drawer (Change ▾, plan 50, ADR-0045). A deleted passkey also reads as cancelled; its keys can't be opened, and Change ▾ can't rescue them (it needs the current unlock), so the browser's site data has to be cleared.
 
 Known limits (plan 24):
 - Two passphrase prompts at once hang the first. The startup "Read root" prompt (isIssuer) can overlap a deploy or follow prompt and stall root reads.
@@ -1314,14 +1314,18 @@ A contract installed from a draft records `draft:<id>` and the source's sha256, 
 - category: Reliability
 - driver: Claude
 - approver: Aaron
+- status: closed
+- closed: 2026-12-01
 
-A local chain makes its own ChainAccess and Aliases on its first install. Cloud deploy sends that state plus a fresh pair, and the fresh pair becomes the chain's real one; the local pair stays in state, unused. A contract that stored the local ChainAccess address itself (rather than `access = 0`, "the chain's") keeps checking the unused list. Built-ins and the example don't.
+A local chain makes its own ChainAccess and Aliases on its first install. Cloud deploy sends that state plus a fresh pair, and the fresh pair becomes the chain's real one; the local pair stays in state, unused. A contract that stored the local ChainAccess address itself (rather than `access = 0`, "the chain's") keeps checking the unused list. Built-ins and the example don't. The sessions pointer and the key roles (`addDeployer`, writers) aren't carried over either, so deploying a local chain turns its identity and sessions off until identity is set up again (plan 47 fixes it).
+
+Closed 2026-12-01 (plan 47, ADR-0042): deploy sends the chain as it is, with its Aliases address, and the worker serves it through that Aliases and its ChainAccess. No fresh pair is made, nothing is left unused, and `admins`, grants, sessions and identity carry over. Name copying and `Retry copying names` are gone. The playground installs the pair into a copy of its chain, and takes the worker's dump back.
 
 ### Controls
 | Control | Type | Effectiveness |
 |---|---|---|
 | Built-ins and the example use access = 0 | Preventive | Strong |
-| Names are copied into the real Aliases at deploy; failures show `names not copied: <reason>` with Retry copying names | Corrective | Strong |
+| The deployed chain keeps its own ChainAccess and Aliases (plan 47) | Preventive | Strong |
 
 ## R72 · A cloud deploy sends state, not blocks, so past events are missing
 - impact: 2

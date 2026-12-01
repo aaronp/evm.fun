@@ -1,4 +1,4 @@
-// UI-free client for the chain worker: deploy codes, set-up txs and a signing HTTP client.
+// UI-free client for the chain worker: deploy codes, set-up txs, prepareChain and a signing HTTP client.
 import { encodeAbiParameters, encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, type Address, type Hex, type LocalAccount } from 'viem'
 import type { SerializedState } from 'webevm'
 import { Aliases, ChainAccess } from '@evmb/contracts'
@@ -38,8 +38,12 @@ export function mined(r: SubmitResult): SubmitResult {
   if (no?.reverted) throw new Error(no.reverted)
   return r
 }
-/** Three forms: neither `claim` nor `chainId` (root admin creates root); `claim` (evm.fun's ChainAccess code); `chainId` (+ `redeem`, an Onboarding `redeem(code, chainId)` tx, unless already granted). */
-export interface CreateChainRequest { dump: SerializedState; setup: [Hex, Hex]; claim?: Hex; chainId?: string; redeem?: Hex }
+/**
+ * A chain to serve as is: `aliases` is its Aliases (whose `access()` is its ChainAccess). No `chainId`: the root admin
+ * creates root. With `chainId` (+ `redeem`, an Onboarding `redeem(code, chainId)` tx, unless already granted): root's
+ * Onboarding must allow the signer to deploy it.
+ */
+export interface CreateChainRequest { dump: SerializedState; aliases: Address; chainId?: string; redeem?: Hex }
 export interface CreateChainResult { chainId: string; url: string; head: BlockSummary; dump: SerializedState }
 export interface RemoteChainInfo { chainId: string; head: BlockSummary; admin: Address; access: Address; aliases: Address }
 export interface CodeRecord { hash: Hex; expiry: number; usesLeft: number; redeemed: { by: Address; chainId: string; at: number }[] }
@@ -63,8 +67,33 @@ export async function setupTxs(account: LocalAccount, nonce: number, chainId: nu
   const data = (c: typeof ChainAccess, args?: unknown[]) => encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args } as never)
   return Promise.all([
     account.signTransaction({ ...tx, chainId, nonce, data: data(ChainAccess), gas: 3_000_000n }),
-    account.signTransaction({ ...tx, chainId, nonce: nonce + 1, data: data(Aliases, [access]), gas: 1_500_000n }),
+    account.signTransaction({ ...tx, chainId, nonce: nonce + 1, data: data(Aliases, [access]), gas: 3_000_000n }),
   ])
+}
+
+/**
+ * Install ChainAccess + Aliases into `dump` (or a fresh chain), signed by `account` (ChainAccess's admin), as one block,
+ * in an in-process node; for a chain that has none yet (root's bootstrap, scripts, tests, the playground).
+ */
+export async function prepareChain(account: LocalAccount, dump?: SerializedState): Promise<{ dump: SerializedState; aliases: Address; access: Address }> {
+  // loaded here, so the worker (which imports this module) never evaluates the wasm URL
+  const [{ createNode }, { createRevmEngine }, { wasmUrl }] = await Promise.all([import('webevm'), import('webevm/revm'), import('revm-wasm/wasm-url')])
+  const chainId = dump?.chainId ?? 31337
+  const node = await createNode({
+    chainId, computeStateRoot: true, miningConfig: { type: 'manual' }, blockEnv: { baseFeePerGas: 0n },
+    genesisTimestamp: BigInt(Math.floor(Date.now() / 1000)), engine: await createRevmEngine({ wasm: wasmUrl }),
+  })
+  try {
+    if (dump) await node.loadState(dump)
+    const nonce = Number(await node.request({ method: 'eth_getTransactionCount', params: [account.address, 'latest'] }))
+    for (const raw of await setupTxs(account, nonce, chainId)) await node.request({ method: 'eth_sendRawTransaction', params: [raw] })
+    await node.mine()
+    const [access, aliases] = [0, 1].map((i) => getContractAddress({ from: account.address, nonce: BigInt(nonce + i) })) as [Address, Address]
+    if ((await node.request({ method: 'eth_getCode', params: [aliases, 'latest'] })) === '0x') throw new Error('installing ChainAccess and Aliases failed')
+    return { dump: await node.dumpState(), aliases, access }
+  } finally {
+    await node.dispose()
+  }
 }
 
 const call = (account: LocalAccount, nonce: number, to: Address, data: Hex) =>
@@ -73,7 +102,7 @@ const call = (account: LocalAccount, nonce: number, to: Address, data: Hex) =>
 export const claimTx = (account: LocalAccount, nonce: number, code: string, access: Address) =>
   call(account, nonce, access, encodeFunctionData({ abi: ChainAccess.abi, functionName: 'claim', args: [code] }))
 
-export const inviteTx = (account: LocalAccount, nonce: number, access: Address, code: string, ttlS: number, uses: number, grants = GRANT_CREATE_CHAIN) =>
+export const inviteTx = (account: LocalAccount, nonce: number, access: Address, code: string, ttlS: number, uses: number, grants = GRANT_READER) =>
   call(account, nonce, access, encodeFunctionData({ abi: ChainAccess.abi, functionName: 'invite', args: [codeHash(code), BigInt(ttlS), uses, grants] }))
 
 export const accessTx = (account: LocalAccount, nonce: number, access: Address, fn: 'addReader' | 'addWriter' | 'removeReader' | 'removeWriter' | 'addDeployer' | 'removeDeployer' | 'setReadOpen' | 'revokeInvite', arg: Address | boolean | Hex) =>
@@ -144,5 +173,4 @@ export class NodeClient {
     const { res, body } = await this.request('GET', `/chains/${chainId}/api/${api}/${path}${q ? `?${q}` : ''}`)
     return { status: res.status, body }
   }
-  codes() { return this.req<CodeRecord[]>('GET', '/chains/root/codes') }
 }

@@ -5,7 +5,7 @@ import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { ChainAccess } from '@evmb/contracts'
 import { ChainService, ServiceError } from '../src/service'
-import { claimTx, codeHash, GRANT_CREATE_CHAIN, GRANT_DEPLOY, GRANT_READER, GRANT_WRITER, setupTxs } from '../src/client'
+import { claimTx, codeHash, GRANT_CREATE_CHAIN, GRANT_DEPLOY, GRANT_READER, GRANT_WRITER, prepareChain } from '../src/client'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
 
@@ -27,7 +27,8 @@ beforeAll(async () => {
   const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, genesisTimestamp: BigInt(T0), engine: await createRevmEngine({ wasm }) })
   dump = await node.dumpState()
   await node.dispose()
-  s = await ChainService.create(bunSql(), wasm, { chainId: 'chain-1', signer: me, dump, setup: await setupTxs(admin, 0, 31337), timestamp: t })
+  const p = await prepareChain(admin, dump)
+  s = await ChainService.create(bunSql(), wasm, { chainId: 'chain-1', dump: p.dump, aliases: p.aliases })
   access = (await s.info()).access
 })
 afterAll(() => s.dispose())

@@ -25,7 +25,7 @@ const abi = parseAbi([
   'function writers() view returns (address[])',
   'function tip() payable',
 ])
-const kv: ContractView = { name: 'kv', address: '0x9999000000000000000000000000000000005678', recipe: `market:${URL_}#kv@v0.1;contract=KeyValueStore;sha256=${SHA}`, params: '', access: me }
+const kv: ContractView = { name: 'kv', address: '0x9999000000000000000000000000000000005678', recipe: `market:${URL_}#kv@v0.1;contract=KeyValueStore;sha256=${SHA}`, params: '', access: me, meta: {} }
 const market = { url: URL_, entries: [{ id: 'kv', name: 'Key–value store', type: 'Storage', version: 'v0.1', roles: [], desc: '', source: 'KeyValueStore.sol' }] }
 type Got = { resolved?: Parameters<typeof ReadWritePanel>[0]['resolved']; events?: Parameters<typeof EventsPanel>[0]['events'] }
 // the app view's Read & write, Events and ABI panels together
@@ -97,11 +97,10 @@ describe('contract panels', () => {
     expect(typeOf(v('kv@1', 'ledger'))).toBe('Custom')
   })
 
-  test('a deployed chain whose names weren\'t copied offers Retry copying names', () => {
+  test('a deployed chain offers no Retry: nothing is copied at deploy', () => {
     const c: ChainRecord = { id: 'c1', name: 'Household', desc: '', createdAt: 0, status: 'deployed', deployedAt: 0, error: 'names not copied: x' }
     const h = html(<ChainDetail chain={c} me={me} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
-    expect(h).toContain('names not copied: x')
-    expect(h).toContain('>Retry copying names</button>')
-    expect(html(<ChainDetail chain={{ ...c, error: undefined }} me={me} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)).not.toContain('Retry copying names')
+    expect(h).not.toContain('names not copied')
+    expect(h).not.toContain('Retry')
   })
 })

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Address } from 'viem'
 import { PREDATES, type KeyGroupView, type KeyView } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
+import { labelOf } from '../contracts/view'
 import { ChainKeysCard, alert, card, h3, muted } from '../identity/IdentityCard'
 import { C, FONT, short } from '../theme'
 import type { WalletOption } from '../wallets/SignWith'
@@ -13,7 +14,7 @@ const link = { padding: 0, border: 0, background: 'none', font: 'inherit', fontW
 
 /**
  * Chain `chain`'s key groups (`groups`: undefined while read; `me` first) with the wallets holding their keys
- * (`walletOf`, labelled from `wallets`). New key group creates one; a group's name opens its keys in ChainKeysCard,
+ * (`walletOf`, labelled from `wallets`), each by its label (plan 42). New key group creates one; a group's name opens its keys in ChainKeysCard,
  * signed through its members' wallets (`signersOf`), with Remove group for all but `me`. Each change rejects with the
  * message to show.
  */
@@ -47,7 +48,7 @@ export function KeyGroupsCard(p: {
         </div>
         {p.error === PREDATES ? muted(PREDATES) : p.error ? alert(p.error) : !p.groups ? muted('Reading…') : (
           <Table rows={p.groups} empty="No key groups yet." action={{ label: 'New key group', onClick: () => setCreating(true), disabled: p.denied }} columns={[
-            { title: 'Name', cell: (r) => <button type="button" onClick={() => setOpen(r.name)} aria-label={`Open key group ${r.name}`} style={link}>{r.name}</button> },
+            { title: 'Name', cell: (r) => <button type="button" onClick={() => setOpen(r.name)} aria-label={`Open key group ${labelOf(p.groups!, r.name)}`} style={link}>{labelOf(p.groups!, r.name)}</button> },
             { title: 'Address', cell: (r) => <span title={r.address} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.address)}</span> },
             { title: 'Keys', cell: (r) => r.keys.length },
             { title: 'Wallets', cell: (r) => walletMix(r.keys, p.walletOf, p.wallets) },

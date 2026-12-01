@@ -9,7 +9,7 @@ const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->
 const noop = () => {}
 const ONB = '0x5000000000000000000000000000000000000005'
 const me = '0x1234567890abcdef1234567890abcdef12345678' as const
-const ledger: ContractView = { name: 'ledger', address: '0x9999000000000000000000000000000000005678', recipe: 'kv@1', params: '{"owner":"me"}', access: me }
+const ledger: ContractView = { name: 'ledger', address: '0x9999000000000000000000000000000000005678', recipe: 'kv@1', params: '{"owner":"me"}', access: me, meta: {} }
 const profile = { open: false, me, keys: [me], onToggle: noop, onChoose: noop, onLock: noop }
 const shell = (o: { section?: 'chains' | 'contracts'; contractCount?: number }) => html(
   <Shell navOpen onToggleNav={noop} section={o.section ?? 'chains'} onSection={noop} chainCount={2} contractCount={o.contractCount} profile={profile} workerUrl="http://127.0.0.1:8799" />,
@@ -19,7 +19,7 @@ describe('contracts', () => {
   test('nav shows Contracts under Chains with the selected chain\'s count, and no Onboarding item', () => {
     const h = shell({ section: 'contracts', contractCount: 3 })
     const labels = [...h.matchAll(/<nav[\s\S]*?<\/nav>/g)][0]![0]
-    expect([...labels.matchAll(/aria-label="([^"]*)" title/g)].map((m) => m[1])).toEqual(['Contacts', 'Chains', 'Contracts', 'Wallets'])
+    expect([...labels.matchAll(/aria-label="([^"]*)" title/g)].map((m) => m[1])).toEqual(['Wallets', 'Contacts', 'Chains', 'Contracts'])
     expect(labels).toMatch(/aria-current="page"[^>]*aria-label="Contracts"[\s\S]*>3<\/span><\/button>/)
     expect(h).not.toContain('Onboarding')
     // not loaded yet: no number

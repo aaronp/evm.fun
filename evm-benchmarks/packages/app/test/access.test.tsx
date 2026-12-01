@@ -30,7 +30,7 @@ describe('who has access', () => {
     expect(accessErrorCopy('already a writer')).toBe('already a writer')
   })
 
-  test('the section shows on a deployed chain where me is admin, not on root, not for a reader', () => {
+  test('the section shows wherever me is admin (root and local too), not for a reader', () => {
     const g = globalThis as { location?: unknown }
     g.location = { origin: 'http://localhost:5174', pathname: '/' }
     const h = detail(chain(), view())
@@ -43,10 +43,11 @@ describe('who has access', () => {
     // no Remove on the admin's own row: one Remove each for the two members
     expect(h.match(/>Remove</g)?.length).toBe(2)
     expect(detail(chain({ status: 'shared' }), view())).toContain('Who has access')
-    expect(detail(chain({ id: 'root', status: 'shared' }), view())).not.toContain('Who has access')
+    // root and local chains alike: their ChainAccess decides
+    expect(detail(chain({ id: 'root', status: 'shared' }), view())).toContain('Who has access')
     expect(detail(chain(), view('reader'))).not.toContain('Who has access')
     expect(detail(chain())).not.toContain('Who has access')
-    expect(detail(chain({ status: 'local' }), view())).not.toContain('Who has access')
+    expect(detail(chain({ status: 'local' }), view())).toContain('Who has access')
     delete g.location
   })
 

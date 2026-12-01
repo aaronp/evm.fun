@@ -56,10 +56,10 @@ describe('contacts', () => {
     expect(html(<ContactsList sections={contactRows([], [], [], '')} onPick={noop} onNewContact={noop} onNewGroup={noop} />)).toContain('No groups yet')
   })
 
-  test('nav: Contacts first with its count', () => {
+  test('nav: Wallets first, then Contacts with its count', () => {
     const h = html(<Nav open section="contacts" chainCount={2} contactCount={5} onPick={noop} />)
     const labels = [...h.matchAll(/aria-label="([^"]+)" title/g)].map((m) => m[1])
-    expect(labels).toEqual(['Contacts', 'Chains', 'Contracts', 'Wallets'])
+    expect(labels).toEqual(['Wallets', 'Contacts', 'Chains', 'Contracts'])
     expect(h).toMatch(/Contacts<\/span><span[^>]*>5</)
     expect(h).toMatch(/aria-current="page" aria-label="Contacts"/)
   })

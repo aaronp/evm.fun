@@ -6,9 +6,11 @@ import { zeroAddress } from 'viem'
 import type { ChainRecord, ContractView, Workspace } from '@evmb/workspace'
 import { ActivityPanel } from '../src/apps/ActivityPanel'
 import { EventsPanel } from '../src/contracts/ContractDetail'
-import { AppView, studioDraft, urlPanel, writeRule } from '../src/apps/AppView'
+import { AppView, GovernedBy, moveAmong, studioDraft, urlPanel, writeRule } from '../src/apps/AppView'
 import { GearMenu } from '../src/apps/GearMenu'
 import { PermissionsPanel } from '../src/apps/PermissionsPanel'
+import { MetaDialog } from '../src/apps/MetaDialog'
+import { TYPES } from '../src/contracts/view'
 import type { Kind } from '../src/apps/kinds'
 import { Ctx, type AppState } from '../src/state'
 
@@ -17,7 +19,7 @@ const noop = () => {}
 const SHA = 'ab'.repeat(32)
 const root: ChainRecord = { id: 'root', name: 'Root', desc: '', createdAt: 0, status: 'shared' }
 const view = (name: string, recipe: string, n: number, access: string = zeroAddress): ContractView =>
-  ({ name, address: `0x${String(n).padStart(40, '0')}`, recipe, params: '', access: access as ContractView['address'] })
+  ({ name, address: `0x${String(n).padStart(40, '0')}`, recipe, params: '', access: access as ContractView['address'], meta: {} })
 const kv = view('kv', '', 9)
 const admins = view('admins', `builtin:key-group;sha256=${SHA}`, 2)
 const state = { signins: 0, me: undefined, held: [], workerUrl: '', wallets: { list: () => [] } } as unknown as AppState
@@ -147,5 +149,66 @@ describe('urlPanel', () => {
     expect(urlPanel(undefined, true)).toBeUndefined()
     expect(urlPanel('Read & write', true)).toBe('Read & write')
     expect(urlPanel('Events', false)).toBe('Events')
+  })
+})
+
+describe('Governed by', () => {
+  const g = (gov?: { keySet: ContractView['address']; alias?: string } | null) => html(<GovernedBy gov={gov} onOpen={noop} />)
+  test('ws.governedBy: a listed key set by its alias, a link to its app; another by its short address; none: nothing', () => {
+    expect(g({ keySet: admins.address, alias: 'admins' })).toMatch(/Governed by <button[^>]*>admins<\/button>/)
+    expect(g({ keySet: kv.address })).toMatch(/Governed by <span[^>]*>0x0000…0009</)
+    for (const r of [null, undefined]) expect(g(r)).toBe('')
+  })
+})
+
+describe('display metadata (plan 42)', () => {
+  const at = (c: ContractView, meta: ContractView['meta']): ContractView => ({ ...c, meta })
+  const tok = view('tok', `builtin:token;sha256=${SHA}`, 5)
+  test('the title and breadcrumb show the label; the icon is the chosen one', () => {
+    const c = at(kv, { label: 'Ledger', icon: 'Token' })
+    const h = app({ c, installed: [c, admins] })
+    expect(h).toMatch(/<h2[^>]*>Ledger</); expect(h).toMatch(/>Contracts<\/button>\s*\/\s*<span>Ledger</)
+    expect(h).toContain(TYPES.Token.icon); expect(h).not.toContain(TYPES.Custom.icon)
+  })
+  test('the gear offers Rename, icon & position first, only when the chain\'s Aliases keeps metadata', () => {
+    const gear = (o: Partial<Parameters<typeof GearMenu>[0]>) => items(html(<GearMenu open admin name="kv" studio onToggle={noop} onChoose={noop} {...o} />))
+    expect(gear({ meta: true })[0]).toBe('Rename, icon & position')
+    expect(gear({ meta: false })).not.toContain('Rename, icon & position')
+    expect(gear({})).not.toContain('Rename, icon & position')
+    // not an admin: there, disabled with why
+    expect(html(<GearMenu open admin={false} denied="No." meta name="kv" studio onToggle={noop} onChoose={noop} />)).toMatch(/disabled="" title="No."[^>]*>Rename, icon & position/)
+  })
+  test('the dialog: Label (the current label, the alias as placeholder) and an Icon picker of every type, the current one checked', () => {
+    const h = html(<MetaDialog c={at(kv, { label: 'Ledger', icon: 'Token' })} onSave={async () => {}} onClose={noop} />)
+    expect(h).toContain('Rename, icon & position')
+    expect(h).toMatch(/<label[^>]*>Label<input[^>]*value="Ledger"/); expect(h).toContain('placeholder="kv"')
+    expect(h).toContain('aria-label="Icon"')
+    for (const t of Object.keys(TYPES)) expect(h).toContain(`aria-label="${t}"`)
+    expect(h).toMatch(/aria-checked="true"[^>]*aria-label="Token"/)
+    // none chosen: the kind's
+    expect(html(<MetaDialog c={kv} onSave={async () => {}} onClose={noop} />)).toMatch(/aria-checked="true"[^>]*aria-label="Custom"/)
+  })
+  test('Move up / Move down move within what the user sees: a collection\'s rows, else the grid\'s apps; disabled at the ends', () => {
+    const b = (name: string, id: string, n: number) => view(name, `builtin:${id};sha256=${SHA}`, n)
+    const keys = b('keys', 'key-entries', 1), g1 = b('g1', 'key-group', 2), policy = b('policy', 'policy', 3), g2 = b('g2', 'key-group', 4)
+    const list = [keys, g1, policy, g2, kv]
+    // a single between the two groups is skipped; the grid moves by each app's first contract
+    expect(moveAmong(list, 'g2')).toEqual(['g1', 'g2'])
+    expect(moveAmong(list, 'policy')).toEqual(['keys', 'g1', 'policy', 'kv'])
+    const arrows = (c: ContractView, o: Partial<Parameters<typeof AppView>[0]> = {}) => app({ c, installed: list, canAdd: true, meta: true, ...o })
+    const disabled = (h: string, a: string) => new RegExp(`aria-label="${a}"[^>]*disabled`).test(h)
+    expect(disabled(arrows(g2), 'Move up')).toBe(false); expect(disabled(arrows(g2), 'Move down')).toBe(true)
+    expect(disabled(arrows(g1), 'Move up')).toBe(true); expect(disabled(arrows(g1), 'Move down')).toBe(false)
+    expect(disabled(arrows(keys), 'Move up')).toBe(true); expect(disabled(arrows(policy), 'Move up')).toBe(false)
+    // the ends follow position, not Aliases order
+    const first = at(g2, { position: 0 })
+    expect(disabled(arrows(first, { installed: [keys, g1, policy, first, kv] }), 'Move up')).toBe(true)
+    expect(arrows(keys, { canAdd: false })).not.toContain('Move up')
+    expect(arrows(keys, { canAdd: undefined })).not.toContain('Move up')
+    expect(arrows(keys, { meta: false })).not.toContain('Move up')
+  })
+  test('Governed by names the group by its label; the link opens its alias', () => {
+    const h = html(<GovernedBy gov={{ keySet: admins.address, alias: 'admins' }} installed={[at(admins, { label: 'Admins team' })]} onOpen={noop} />)
+    expect(h).toMatch(/Governed by <button[^>]*>Admins team<\/button>/)
   })
 })

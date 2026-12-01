@@ -14,10 +14,12 @@ import { builtinSources } from '../studio/builtinSources'
 import { flatten } from '../studio/flatten'
 import { loadIndex, loadSource } from '../studio/market'
 import { resolveAbi, type Resolved } from '../studio/resolve'
-import { C, link } from '../theme'
+import { C, FONT, R, link, short } from '../theme'
 import { ActivityPanel } from './ActivityPanel'
 import { GearMenu, type GearItem, type Panel } from './GearMenu'
+import { groupApps, iconOf, labelOf } from './group'
 import { kindOf, kinds, type Kind, type Market } from './kinds'
+import { MetaDialog } from './MetaDialog'
 import { PermissionsPanel } from './PermissionsPanel'
 
 /** Policy's WRITE action: `bytes4(keccak256("mychain.write"))`. */
@@ -37,6 +39,28 @@ export async function writeRule(ws: Workspace, id: string, c: ContractView, poli
   return typeof at === 'string' && same(at, policy.address) ? await ws.read(id, policy.address, Policy.abi as Abi, 'ruleOf', [c.address, WRITE]) as Address : null
 }
 
+/**
+ * `Governed by <label>` for `ws.governedBy`'s answer (a link opening that alias's app; the label from `installed`), else
+ * `Governed by <short address>`; nothing when it's null (not guarded, or no rule) or not read yet.
+ */
+export function GovernedBy(p: { gov?: { keySet: Address; alias?: string } | null; installed?: ContractView[]; onOpen(alias: string): void }) {
+  const g = p.gov
+  if (!g) return null
+  return <p style={{ margin: 0, fontSize: 13, color: C.muted }}>Governed by {g.alias
+    ? <button type="button" onClick={() => p.onOpen(g.alias!)} style={link}>{labelOf(p.installed ?? [], g.alias)}</button>
+    : <span title={g.keySet} style={{ fontFamily: FONT.mono }}>{short(g.keySet)}</span>}</p>
+}
+
+/**
+ * What `name` moves among, as the user sees it (display order): its collection's rows when it's an instance, else the grid's
+ * apps, each by its first contract.
+ */
+export function moveAmong(installed: ContractView[], name: string, market?: Market): string[] {
+  const apps = groupApps(installed, market)
+  const mine = apps.find((e) => 'collection' in e && e.collection.some((x) => x.name === name))
+  return mine && 'collection' in mine ? mine.collection.map((x) => x.name) : apps.map((e) => ('single' in e ? e.single.name : e.collection[0]!.name))
+}
+
 /** `c`'s source as a new draft (`from` its recipe): a built-in's flattened Solidity, a marketplace entry's or this browser's draft; else undefined. */
 export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof fetch, sources = builtinSources): Promise<NewDraft | undefined> {
   const r = parseRecipe(c.recipe)
@@ -48,22 +72,25 @@ export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof f
 }
 
 /**
- * App `c` on `chain`: `Contracts / <name>` (an instance: `Contracts / <collection> / <name>`, the collection a link), its icon and label, the gear; below, its own view (`body`, else its kind's
+ * App `c` on `chain`: `Contracts / <label>` (an instance: `Contracts / <collection> / <label>`, the collection a link), its icon and label,
+ * Move up and Move down (among what the user sees, `moveAmong`; when `canAdd` and the chain's Aliases keeps metadata, `meta`), the gear; below, its own view (`body`, else its kind's
  * View, else Read & write) or the panel chosen from the gear. `installed`: the chain's contracts (names, APIs, the policy);
  * `onChanged` re-reads them; `onInstalled` after Add API; `onUninstalled` after Uninstall (back to its collection, or the grid); `onStudio` opens a fork in the editor.
  * `panel`: the gear's panel shown (none: its own view, else Read & write), chosen with `onPanel` (App keeps it in the URL); `sel`/`onSel`: its view's selected row (also in the URL).
  */
 export function AppView(p: {
-  ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; collection?: { title: string; onOpen(): void }; installed: ContractView[]; market: Market; canAdd?: boolean; denied?: string; body?: ReactNode; panel?: Panel; sel?: string
-  onBack(): void; onOpen(alias: string): void; onChanged(): void; rereadAccess?(): Promise<void>; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void; onPanel?(p?: Panel): void; onSel?(sel?: string, replace?: boolean): void
+  ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; meta?: boolean; collection?: { title: string; onOpen(): void }; installed: ContractView[]; market: Market; canAdd?: boolean; denied?: string; body?: ReactNode; panel?: Panel; sel?: string
+  onBack(): void; onOpen(alias: string, sel?: string): void; onChanged(): void; rereadAccess?(): Promise<void>; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void; onPanel?(p?: Panel): void; onSel?(sel?: string, replace?: boolean): void
 }) {
   const { ws, chain, c } = p
   const signins = useContext(Ctx)?.signins
   const View = p.kind?.View
-  const own = p.body ?? (View && <View ws={ws} chain={chain} c={c} open={p.onOpen} refresh={p.onChanged} rereadAccess={p.rereadAccess} sel={p.sel} onSel={p.onSel} />)
+  const own = p.body ?? (View && <View ws={ws} chain={chain} c={c} installed={p.installed} open={p.onOpen} refresh={p.onChanged} rereadAccess={p.rereadAccess} sel={p.sel} onSel={p.onSel} />)
   const panel = p.panel ?? (own ? undefined : 'Read & write')
   const setPanel = (x?: Panel) => p.onPanel?.(urlPanel(x, !!own))
   const [menu, setMenu] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [moving, setMoving] = useState(false)
   const [error, setError] = useState('')
   // the ABI, my routes (a draft's or market entry's) and the source to fork, read once
   const [got, setGot] = useState<{ resolved?: Resolved; routes?: string; studio?: NewDraft }>({})
@@ -84,7 +111,14 @@ export function AppView(p: {
   const loadEvents = (a: Abi) => ws.events(chain.id, c.address, a).then((list) => setEv({ list }), (e) => setEv(cancelled(e) ? {} : { error: readError(e, chain.name) }))
   const wantsEvents = panel === 'Events' || panel === 'Block explorer'
   useEffect(() => { if (abi && wantsEvents) void loadEvents(abi) }, [abi, wantsEvents, signins])
-  // Permissions: for a contract guarded by the chain's policy, the key group its WRITE rule resolves to (null: not guarded)
+  // Governed by: the chain's answer (a read error shows nothing; Permissions says why)
+  const [gov, setGov] = useState<{ keySet: Address; alias?: string } | null>()
+  useEffect(() => {
+    let live = true
+    ws.governedBy(chain.id, c.address).then((g) => { if (live) setGov(g) }, () => {})
+    return () => { live = false }
+  }, [signins])
+  // Permissions: for a contract guarded by the chain's policy, the key group its WRITE rule resolves to (null: not guarded; zero: no rule yet)
   const [perm, setPerm] = useState<{ rule?: Address | null; error?: string }>({})
   useEffect(() => {
     if (panel !== 'Permissions') return
@@ -97,8 +131,9 @@ export function AppView(p: {
   const choose = (i: GearItem) => {
     setError('')
     if (i === 'Open in Studio') { if (got.studio) p.onStudio(got.studio) }
+    else if (i === 'Rename, icon & position') setEditing(true)
     else if (i === 'Uninstall') {
-      if (!confirm(`Uninstall ${c.name}? The contract stays on the chain; only its entry goes.`)) return
+      if (!confirm(`Uninstall ${name}? The contract stays on the chain; only its entry goes.`)) return
       ws.uninstall(chain.id, c.name).then(() => p.onUninstalled(c.name), (e) => { if (!cancelled(e)) setError(text(e)) })
     } else setPanel(i)
   }
@@ -108,23 +143,41 @@ export function AppView(p: {
     await k.install!(ws, chain, { name: a.name, values: { routes_: a.routes }, target: c, abi: async () => got.resolved ?? { none: true } })
     p.onInstalled(a.name)
   }
-  const type = p.kind?.type ?? 'Custom'
+  const type = iconOf(c, p.kind)
+  const name = labelOf([c], c.name)
+  // Move up / Move down: my place among what the user sees (`moveAmong`); each disabled at its end and while a move is sent
+  const among = moveAmong(p.installed, c.name, p.market), at = among.indexOf(c.name)
+  const move = (dir: -1 | 1) => { setError(''); setMoving(true); ws.move(chain.id, c.name, dir, among).then(p.onChanged, (e) => { if (!cancelled(e)) setError(text(e)) }).finally(() => setMoving(false)) }
+  const arrow = (dir: -1 | 1, label: string, d: string, off: boolean) => (
+    <button type="button" aria-label={label} title={label} disabled={off || moving} onClick={() => move(dir)} className="hov"
+      style={{ width: 28, height: 28, border: `1px solid ${C.field}`, borderRadius: R.md, display: 'grid', placeItems: 'center', background: '#FFFFFF', color: off ? C.faint : C.text, cursor: off ? 'default' : 'pointer' }}>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
+    </button>
+  )
   return (
     <div style={{ maxWidth: 880, margin: '0 auto', padding: '20px 24px 64px', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <nav aria-label="Breadcrumb" style={{ fontSize: 13, color: C.muted }}>
         <button type="button" onClick={p.onBack} style={link}>Contracts</button> / {p.collection && <><button type="button" onClick={p.collection.onOpen} style={link}>{p.collection.title}</button> / </>}{panel && own
-          ? <><button type="button" onClick={() => setPanel(undefined)} style={link}>{c.name}</button> / {panel}</>
-          : <span>{c.name}</span>}
+          ? <><button type="button" onClick={() => setPanel(undefined)} style={link}>{name}</button> / {panel}</>
+          : <span>{name}</span>}
       </nav>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
           <span aria-hidden="true" style={tile(type, 40, 10)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={TYPES[type].icon} /></svg>
           </span>
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600, overflowWrap: 'anywhere' }}>{c.name}</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</h2>
+            <GovernedBy gov={gov} installed={p.installed} onOpen={p.onOpen} />
+          </div>
+          {p.canAdd && p.meta && at >= 0 && <div style={{ display: 'flex', gap: 4, flex: 'none' }}>
+            {arrow(-1, 'Move up', 'M12 19V5M5 12l7-7 7 7', at === 0)}
+            {arrow(1, 'Move down', 'M12 5v14M19 12l-7 7-7-7', at === among.length - 1)}
+          </div>}
         </div>
-        <GearMenu open={menu} name={c.name} admin={p.canAdd} denied={p.denied} studio={!!got.studio} onToggle={() => setMenu((o) => !o)} onChoose={choose} />
+        <GearMenu open={menu} name={c.name} admin={p.canAdd} meta={p.meta} denied={p.denied} studio={!!got.studio} onToggle={() => setMenu((o) => !o)} onChoose={choose} />
       </div>
+      {editing && <MetaDialog c={c} kind={p.kind} onClose={() => setEditing(false)} onSave={(m) => ws.setMeta(chain.id, c.name, m).then(p.onChanged)} />}
       {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, overflowWrap: 'anywhere' }}>{error}</p>}
       {!panel ? own : (
         <div role="region" aria-label={panel} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>

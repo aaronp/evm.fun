@@ -85,6 +85,13 @@ describe('onboarding', () => {
     expect(html(<OnboardingPage chainName="Root" issuer plain={new Map()} onNotice={noop} prime={noop} contract={ONB} />)).not.toContain('Issuer role can see its codes')
   })
 
+  test('a non-root Onboarding: the server note, no issue form or codes; root\'s unchanged', () => {
+    const h = html(<OnboardingPage chainName="Ledger" issuer notRoot plain={new Map()} onNotice={noop} prime={noop} contract={ONB} />)
+    expect(h).toContain("The server accepts codes only from root's Onboarding.")
+    expect(h).not.toContain('Issue code')
+    expect(html(<OnboardingPage chainName="Root" issuer plain={new Map()} onNotice={noop} prime={noop} contract={ONB} />)).not.toContain('accepts codes only from root')
+  })
+
   test('issue and revoke sign through the wallet chosen in Sign with, primed first (none chosen: the default)', async () => {
     const log: unknown[] = []
     const ws = {

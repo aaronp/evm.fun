@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import {createNode} from 'webevm'
-import {createPublicClient, createWalletClient, custom, getAddress, keccak256, parseEventLogs, toHex, type Address} from 'viem'
+import {createPublicClient, createWalletClient, custom, getAddress, keccak256, parseEventLogs, toHex, type Address, zeroAddress} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
 import {Aliases, ChainAccess, KeyGroup, Profile, Session} from './index.ts'
 
@@ -162,7 +162,7 @@ test('canCall: chain roles, then a session key on its granted targets only', () 
   const [T1, T3] = [getAddress(`0x${'a1'.repeat(20)}`), getAddress(`0x${'a3'.repeat(20)}`)]
   const t = blockEnv.timestamp
   const canCall = (a: Address, target: Address, write: boolean, at = t + 1n) => read('canCall', [a, target, write, at])
-  const kg = await deploy(KeyGroup, [admin.address, toHex(crypto.getRandomValues(new Uint8Array(32)))])
+  const kg = await deploy(KeyGroup, [admin.address, toHex(crypto.getRandomValues(new Uint8Array(32))), zeroAddress])
   const session = await deploy(Session, [await deploy(Profile, [kg]), toHex(crypto.getRandomValues(new Uint8Array(32)))])
   await send(admin, session, Session.abi, 'approve', [C, keccak256(toHex('site')), t + 100n, true, [{target: T1, read: true, write: true}]])
 
@@ -194,7 +194,7 @@ test('plain-key admin: isAdmin and admins', () => setup(async ({read}) => {
 }), 60_000)
 
 test('a KeyGroup admin: members are admin, removed members are not', () => setup(async ({send, acc, read, deploy, pub, access}) => {
-  const kg = await deploy(KeyGroup, [admin.address, toHex(crypto.getRandomValues(new Uint8Array(32)))])
+  const kg = await deploy(KeyGroup, [admin.address, toHex(crypto.getRandomValues(new Uint8Array(32))), zeroAddress])
   const kgs = (from: Account, fn: string, args: unknown[]) => send(from, kg, KeyGroup.abi, fn, args)
   expect((await acc(admin, 'setAdmin', [kg])).status).toBe('success')
   expect(await read('admin')).toBe(kg)
@@ -222,7 +222,7 @@ test('a non-KeyGroup admin: isAdmin false, admins is [admin], no revert', () => 
 }), 60_000)
 
 test('Aliases on a KeyGroup-admin ChainAccess: a member registers and removes, a non-member gets admin only', () => setup(async ({send, acc, deploy, pub, aliases, access}) => {
-  const kg = await deploy(KeyGroup, [admin.address, toHex(crypto.getRandomValues(new Uint8Array(32)))])
+  const kg = await deploy(KeyGroup, [admin.address, toHex(crypto.getRandomValues(new Uint8Array(32))), zeroAddress])
   await acc(admin, 'setAdmin', [kg])
   const args = ['demo', access, 'recipe', '{}', '0x0000000000000000000000000000000000000000']
   expect((await send(admin, aliases, Aliases.abi, 'register', args)).status).toBe('success')
@@ -238,4 +238,46 @@ test('Aliases paired with an older ChainAccess (no isAdmin): its plain admin reg
   const args = ['demo', old, 'recipe', '{}', '0x0000000000000000000000000000000000000000']
   expect((await send(admin, al, Aliases.abi, 'register', args)).status).toBe('success')
   await expect(pub.simulateContract({account: joiner, address: al, abi: Aliases.abi, functionName: 'register', args} as any)).rejects.toThrow('admin only')
+}), 60_000)
+
+test('Aliases indexes which groups hold a key', () => setup(async ({send, deploy, aliases, pub}) => {
+  const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
+  const groupsOf = (k: Address) => pub.readContract({address: aliases, abi: Aliases.abi, functionName: 'groupsOf', args: [k]} as any)
+  const kg = (g: Address, fn: string, args: unknown[], from: Account = admin) => send(from, g, KeyGroup.abi, fn, args)
+  const g1 = await deploy(KeyGroup, [admin.address, salt(), aliases])
+  const g2 = await deploy(KeyGroup, [admin.address, salt(), aliases])
+  expect(await groupsOf(admin.address)).toEqual([g1, g2]) // the constructor key is listed; in two groups lists both
+  await kg(g1, 'add', [joiner.address])
+  expect(await groupsOf(joiner.address)).toEqual([g1])
+  await kg(g1, 'remove', [admin.address])
+  expect(await groupsOf(admin.address)).toEqual([g2]) // removed from g1, still in g2
+  // index zero: no reports
+  const plain = await deploy(KeyGroup, [admin.address, salt(), zeroAddress])
+  await kg(plain, 'add', [keyC.address])
+  expect(await groupsOf(keyC.address)).toEqual([])
+  expect(await groupsOf(joiner.address)).toEqual([g1])
+  // a non-group caller is recorded; readers filter. left without a record and a repeated joined are no-ops
+  const a = (fn: string, k: Address) => send(joiner, aliases, Aliases.abi, fn, [k])
+  expect((await a('left', keyC.address)).status).toBe('success')
+  await a('joined', keyC.address); await a('joined', keyC.address)
+  expect(await groupsOf(keyC.address)).toEqual([joiner.address])
+  await a('left', keyC.address)
+  expect(await groupsOf(keyC.address)).toEqual([])
+}), 60_000)
+
+test('Aliases meta: admin sets it, others get admin only, unknown name reverts; remove keeps metas aligned with all', () => setup(async ({send, pub, aliases, access}) => {
+  const z = '0x0000000000000000000000000000000000000000'
+  const view = (fn: string, args: unknown[] = []) => pub.readContract({address: aliases, abi: Aliases.abi, functionName: fn, args} as any) as Promise<any>
+  for (const n of ['a', 'b', 'c']) await send(admin, aliases, Aliases.abi, 'register', [n, access, 'r', '{}', z])
+  for (const n of ['a', 'b', 'c']) expect((await send(admin, aliases, Aliases.abi, 'setMeta', [n, `{"label":"${n.toUpperCase()}"}`])).status).toBe('success')
+  await expect(pub.simulateContract({account: joiner, address: aliases, abi: Aliases.abi, functionName: 'setMeta', args: ['a', '{}']} as any)).rejects.toThrow('admin only')
+  await expect(pub.simulateContract({account: admin, address: aliases, abi: Aliases.abi, functionName: 'setMeta', args: ['nope', '{}']} as any)).rejects.toThrow('no such alias')
+  expect(await view('meta', ['b'])).toBe('{"label":"B"}')
+  expect(await view('metas')).toEqual(['{"label":"A"}', '{"label":"B"}', '{"label":"C"}'])
+  await send(admin, aliases, Aliases.abi, 'remove', ['a']) // swap-and-pop: c moves into a's slot
+  expect((await view('all')).map((x: any) => x.name)).toEqual(['c', 'b'])
+  expect(await view('metas')).toEqual(['{"label":"C"}', '{"label":"B"}'])
+  expect(await view('meta', ['a'])).toBe('')
+  await send(admin, aliases, Aliases.abi, 'register', ['a', access, 'r', '{}', z]) // re-added: no stale meta
+  expect(await view('metas')).toEqual(['{"label":"C"}', '{"label":"B"}', ''])
 }), 60_000)

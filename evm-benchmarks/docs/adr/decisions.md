@@ -2186,9 +2186,295 @@ Cons:
 contracts-decide. Claude's calls: Generate (and Import) no longer switch "You" (in the approved design, marked there as Claude's call); the first run's generated key still becomes "You", as the only key; the app reads `adminOf` once per chain and key (an unfinished chain can't install, with `This chain wasn’t created; retry its deploy first.`, as the workspace refuses it); the admin answer is re-read after a change on the chain (so adding "You" to `admins` enables the ＋) and is read for the selected chain in every section (the picker shows it); a ＋ whose signers are still being read stays hidden rather than flashing a refusal; one precedence for the reason everywhere: the chain's, else `Sign in to add` signed out, else `You don’t have Deploy permission…`; Uninstall in the gear and Add API show disabled with it too (kept names still have no Uninstall); the chain list drops `· Admin`.
 
 ## Consequences
-- Known limit: a deployed chain's cloud ChainAccess admin is the key that deployed it, so `admins` governs a chain only while it is local; to be addressed in design B (one way of talking to every chain).
+- Known limit: a deployed chain's cloud ChainAccess admin is the key that deployed it, so `admins` governs a chain only while it is local; to be addressed in design B (one way of talking to every chain); resolved by ADR-0042 (a deployed chain keeps its own ChainAccess).
 - The worker is unchanged (it already reads ChainAccess); root's access codes stay with Onboarding's issuers group.
 - A retry's 403 (`not allowed to create this chain`: the first attempt never reached the worker, so no grant) puts the record back to `local`, so it can be deployed again; it runs only after `adminOf` found "You" an admin, never by comparing with `by`. Cost: another admin's 403 resets a chain whose grant was the deployer's, who then needs a fresh code (final-review re-ruling).
 - A cloud chain's `adminOf` is signed reads through the worker (`info`, then `POST call` eth_calls to Aliases and ChainAccess), not a state download.
 - Design `docs/superpowers/specs/2026-11-30-contracts-decide-design.md`, plan `docs/superpowers/plans/2026-11-30-plan44-contracts-decide.md`.
+- approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0041
+title: "The same on every chain"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, contracts, architecture
+decision: same-on-every-chain
+---
+
+## Goal
+The smart contracts hold the logic, and the app behaves the same on a local, deployed or shared chain; "deployment" depends only on whether the deploying key can redeem an access code against root's Onboarding.
+
+## Hypothesis
+If every contract kind is offered on every chain and only the contracts refuse, and the app reads a chain through one path whose transport (dump or worker) can't change the answer, then a screen that branched on `ChainRecord.status` or on `chain.id === 'root'` has nothing left to branch on, and a chain never loses a feature because of where it runs.
+
+## People
+- Aaron: "We really need to get to a simple place, where the smart contracts hold the logic, and our 'deployment' logic only depends on whether the deploying contract is able to successfully redeem an access code against an onboarding contract: that the on-chain check logic passes (the code hashes and remaining allocations and ttl all pass)."
+
+## Criteria
+- A local chain: Set up identity installs Profile and Sessions; the Identity card shows keys; site approvals list it
+- Root's chain page shows Identity and Access like any chain, governed by its ChainAccess
+- A grant on a local chain lands in the dump's ChainAccess; its Access list is read from there
+- Signing with another wallet's key on a local chain signs with that key, not "You"
+- Onboarding installs on any chain; on a non-root one its view says `The server accepts codes only from root's Onboarding.`
+
+## Solution: audit the where-it-runs branches and remove them
+- Entity diagram (`docs/architecture.md`) redrawn from the contracts and the workspace bootstrap; Identity marked `not built (plan 39)`.
+- Fixed in plan 46 (audit smells #2 to #11): `lookup` no longer returns null on a local chain and reads `access` from the chain; Profile and Sessions are no longer `can: cloud`; the app loads identity for every chain; the Identity card and its `Identity needs a cloud chain.` copy are gone; Identity and Access are no longer hidden on root or on local chains; `access`, `grant`, `revoke`, `accessTxs` and `groupAdmin` work on a local chain through the dump (`calls`); the approval page lists root and local chains; `act` on a local chain honours `signWith` and the eligible-key check; the wallet page loads key groups for every chain; Onboarding installs on any chain (`Onboarding can only be installed on Root.` is gone).
+- Approved exceptions (no branch on status or root id beyond these): root's Onboarding as the code issuer; opening someone else's chain (needs the worker); the `unfinished` install refusal; presence fields (`seenAt`, `behind`), shown `—` on a local chain; and `Works after you deploy.` on the API page's copyable URL and on site approvals (a worker URL, a worker-side origin check), where a local chain keeps Try it.
+
+Pros:
+- One answer per question, from the contracts; the local chain is a full chain
+- Less code that has to be kept in step with the worker
+
+Cons:
+- Until plan 47, deploying a local chain still created a new ChainAccess and Aliases with the deploying key as admin, so local `admins` and grants didn't carry over (resolved by ADR-0042)
+
+## Decision
+same-on-every-chain. The deploy half, the worker keeping the chain's own ChainAccess and Aliases so that deploy depends only on redeeming a code against root's Onboarding, lands in plan 47 (not in this plan). Claude's calls: the wording `Works after you deploy.` and `The server accepts codes only from root's Onboarding.`; presence columns show `—` on a local chain; keeping Try it on a local chain's API; the list of approved exceptions above.
+
+## Consequences
+- Known limit until plan 47, resolved by ADR-0042: deploy replaced the chain's ChainAccess and Aliases (risk R71, closed), so identity and sessions were off after deploy. A deployed chain now keeps its own ChainAccess and Aliases, and the approval page says `Works after you deploy.` again.
+- Supersedes the "cloud only" notes for Identity in the app and workspace READMEs.
+- Plan `docs/superpowers/plans/2026-12-01-plan46-same-on-every-chain.md`.
+- approver: Aaron, for the principle and the audit items listed (the diagram redraw, every kind on every chain, smells #2 to #11). The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0042
+title: "Deploy keeps the chain"
+status: accepted
+date: 2026-12-01
+tags: node, workspace, app, playground, deploy, contracts
+decision: deploy-keeps-the-chain
+---
+
+## Goal
+A deployed chain is served with its own ChainAccess and Aliases, and a chain is created only when its deploying key has redeemed a code against root's Onboarding.
+
+## Hypothesis
+If the create request carries the chain's dump and its Aliases address, and the worker reads `Aliases.access()` from that dump instead of mining a fresh set-up pair, then `admins`, grants, the sessions pointer and identity carry over to the deployed chain with nothing to copy, and the only rule left for deploying is the on-chain redeem.
+
+## People
+- Aaron: "our 'deployment' logic only depends on whether the deploying contract is able to successfully redeem an access code against an onboarding contract: that the on-chain check logic passes (the code hashes and remaining allocations and ttl all pass)."
+- Aaron chose approach A: the worker adopts the chain's own contracts, one Onboarding rule, and the evm.fun playground moves onto it.
+
+## Criteria
+- A local chain with `admins`, a reader grant and identity, once deployed: the same ChainAccess admin (`admins`), the reader and `sessions` are in force on the worker; no names are copied and there is nothing to retry
+- A create whose `aliases` isn't an Aliases contract in the dump (an EOA, a token): `400` `aliases is not an Aliases contract in this chain`, and the code is not spent when no redeem was sent
+- A create with a granted chain id but another signer: `403` `not allowed to create this chain`
+- The playground deploys a chain that had none of our contracts: it gets ChainAccess and Aliases with its key as admin, then deploys with a code redeemed on root's Onboarding
+- Root bootstrap still creates root (the root admin, no code)
+
+## Solution: send the chain as it is; one deploy rule
+- `CreateChainRequest = { dump, aliases, chainId?, redeem? }`. The worker checks that `aliases` and `Aliases.access()` have code in the dump, records both, and mines nothing. There is no check that the signer is the admin.
+- One deploy rule: a non-root chain is created only when root's `Onboarding.isDeployAllowed(signer, chainId)` is true, after the signed `redeem` when one is sent. Root is created by the root admin without a code. The `claim` form (codes on root's ChainAccess) is gone from the router, the client and `NodeClient.createChain`. `claimTx` stays, because joining a chain claims an invite on that chain's ChainAccess.
+- `prepareChain(account, dump?)` (`@evmb/node`, client side) installs ChainAccess and Aliases into a dump, or into a fresh chain, with `account` as admin. Root's bootstrap, the scripts, the tests and the playground use it.
+- Workspace and app: `create` sends `{ dump, aliases, chainId, redeem }`. `copyNames`, the `names not copied` state, `Retry copying names` and plan 46's deploy caveats are gone.
+- Playground (`packages/web`): Deploy prepares a copy of the chain (its key is ChainAccess's admin), redeems the code on root's Onboarding for a new UUID, uploads that copy, and replaces the browser's chain with the worker's dump. Cloud → Issue a deploy code issues on root's Onboarding, and its list reads Onboarding's `codes()` and `grants()`.
+
+Pros:
+- Governance, grants and identity survive deploy; the deployed chain is the local chain
+- One deploy rule, decided on chain; less worker code (no set-up check, no claim form)
+
+Cons:
+- Chains already deployed with the old set-up keep their worker-made pair (not migrated)
+- The worker trusts the dump's ChainAccess: a dump whose admin is another key is that key's chain
+
+## Decision
+deploy-keeps-the-chain (approach A). Claude's calls:
+- The request names the Aliases address instead of the worker scanning the dump for it.
+- There is no signer-is-admin check.
+- A redeemed code with a bad dump or a non-Aliases `aliases` is `502 chain not created: …`, and the grant stays, so the body can be resent without `redeem`. Without a redeem, the target's own `4xx` passes through.
+- The playground leaves the browser chain untouched until the cloud chain exists. It prepares a copy, and the worker's returned dump, which holds that copy's ChainAccess and Aliases, replaces the browser chain as before. It does not `replaceState` with the prepared dump first. A refused code therefore changes nothing, and a retry does not install a second pair.
+- The playground normalizes a typed code (it drops spaces and `-` and upper-cases) and generates 6-digit codes, as the app does.
+- The playground's code issuing moved to Onboarding. Without that move it could only issue codes that no longer deploy.
+
+## Consequences
+- Resolves ADR-0041's known limit and closes risk R71.
+- The worker's claim path is gone: `GET /chains/root/codes`, `ChainService.redeem`, `recordRedeem` and the `redeems` table are removed. Onboarding's codes are read with `POST /chains/root/call`. `inviteTx` now defaults to `GRANT_READER`; `GRANT_CREATE_CHAIN` invites are refused by join.
+- The playground keeps `{ chainId, prepared }` after a `502` and Try again resends them without `redeem`, as the workspace does.
+- Design `docs/superpowers/specs/2026-12-01-deploy-keeps-the-chain-design.md`, plan `docs/superpowers/plans/2026-12-01-plan47-deploy-keeps-the-chain.md`.
+- approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0043
+title: "A new chain's governor is chosen"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, identity, architecture
+decision: new-chain-governed-by
+---
+
+## Goal
+Whoever creates a chain chooses which key governs it, instead of "You" always doing.
+
+## Hypothesis
+If `createChain` takes the governing key, its wallet and its name, and that key signs its own Key entry through its wallet, then `admins` holds the chosen key, and "You" (which only sends the block) gains no power from creating the chain.
+
+## Criteria
+- Governed by a key in another wallet: `admins` is that key, the entry's wallet is that wallet, "You" is neither a member nor an admin
+- A cancelled approval in the chosen wallet: no chain is saved
+- No choice made: the default wallet and "You", named for the wallet's label
+
+## Solution
+- `createChain(name, desc, gov?: { wallet, key, name })`; the New chain form's `Governed by` picks a `Wallet`, one of its `Key`s and a `Name for this key` (the wallet's label until edited), reusing Add key's wallet and key picker without the paste field (the governor must sign).
+- The block is still sent by "You", all or nothing; the chosen key's `register` goes through `keys.act` signed by it (This browser: from the key store, no popup; a popup wallet is primed in the Create chain click).
+
+## Consequences
+- Claude's calls: the copy `Governed by`, `Wallet`, `Key`, `Name for this key`; no paste field; the name defaulting to the wallet's label.
+- Design `docs/superpowers/specs/2026-12-01-new-chain-governed-by-design.md`.
+- approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0044
+title: "Key groups link to what they control"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, contracts, architecture
+decision: group-linkage
+---
+
+## Goal
+From a key group, see what it controls and reach each key's entry; from a guarded contract, see which group governs it; and choose (or make) the governing key when creating a chain.
+
+## Hypothesis
+If Policy keeps a reverse index of its rules by key set, then one read answers "what does this group control?", `ruleOf` already answers "who governs this contract?", and the app can link key groups, key entries and contracts through its existing URL navigation (`app`, `sel`) with no state of its own.
+
+## People
+- Aaron: "a clear linkage from the wallet-owned keys, to then be able to add that to a 'key group' which controls the 'key entry' smart contract … a 'Key Group' can show the groups it controls (i.e. Key Entries), and an 'edit' link on a key to create or update its entry in the key entries contract."
+
+## Criteria
+- A rule moved from group A to group B leaves A's `rulesFor` and appears in B's; a cleared rule leaves nothing behind
+- A new chain: `admins` controls `all contracts · write`; Key entries shows `Governed by admins`
+- `Edit entry` on a member with no entry opens Key entries with that key's drawer offering Register; with an entry, Edit
+- `＋ New key` in New chain makes a This browser key and selects it; cancelling the protection prompt changes nothing
+
+## Solution
+- Contracts: `Policy.rulesFor(IAllows keySet) → Rule[]`, kept by `setRule` and `clearRule` with swap-and-pop (order not stable). `rules()`, `ruleOf`, `allows`, lock-out and bootstrap unchanged.
+- Workspace: `controls(id, keySet)` (`ControlView { target, alias?, action, label }`, sorted) and `governedBy(id, contract)`.
+- App: a key group's **Controls** section; **Edit entry** on member rows and in the member drawer (a link: Key entries' alias `keys`, `sel` the key, lowercase); Key entries' drawer for a `sel` with no entry, with **Register** (prefilled; disabled with why, plan 44); **Governed by** under a guarded contract's title; New chain's **＋ New key** for This browser.
+- Policy changed, so a fresh local deploy (`make clear-local`, `make dev-services`); no migration.
+
+Approaches:
+- A. A reverse index in Policy (chosen): one read per group; the list is that group's rules only. Cost: a fresh local deploy, and more storage writes per `setRule`.
+- B. Scan `rules()` in the app and group by key set: no contract change, but O(rules) per view, and every group view reads every rule.
+
+## Decision
+A reverse index in Policy (approach A). Claude's calls:
+- A reverse index rather than scanning, because Aaron asked for O(1) contract queries.
+- A selector rule shows the function name from a built-in's ABI, else the 4-byte selector (marketplace and draft contracts show hex).
+- `Edit entry` is shown to everyone; Key entries' actions carry plan 44's disabled-with-reason.
+- Edit entry is a real link (open in a new tab works); a plain click navigates in place.
+- A `sel` in Key entries that isn't an entry stays open with Register (only a `sel` that isn't an address is dropped).
+- Register is prefilled under This browser only when this browser holds the key (another wallet may need a popup, which can't open outside a click); otherwise the key is pasted.
+- `governedBy` asks the contract's `policy()` first (as `eligible` does), so a self-governing contract (a key group) isn't reported as governed by the chain-wide rule; the app's Governed by line shows its answer.
+- ＋ New key is offered only for wallets that generate without a popup (This browser).
+
+## Consequences
+- Local chains made before plan 49 have a Policy without `rulesFor`; Controls says `This chain’s policy predates key group links; create a new chain.` (the same on every chain). Run `make clear-local`.
+- Design `docs/superpowers/specs/2026-12-01-group-linkage-design.md`, plan `docs/superpowers/plans/2026-12-01-plan49-group-linkage.md`.
+- approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0045
+title: "Where a key is used; change its protection; rename a wallet"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, contracts, keys, architecture
+decision: key-use
+---
+
+## Goal
+From a This browser key's drawer, see every chain where the key is used (its Key entry and the key groups that hold it), change how the key is protected, and rename a wallet on this device.
+
+## Hypothesis
+If the chain's Aliases also keeps a membership index that key groups report into, then one read per chain answers "which groups hold this key?", and with `KeyEntries.has`/`entry` the drawer can list every chain's use without reading any group's members. Protection is a local re-encryption, and a wallet's name is a local label, so neither touches a chain.
+
+## People
+- Aaron: "add an option to update the protection", "be able to edit the 'this browser' name", and "O(1) query the chains … to see where the key is used … if it's in multiple places, we can show all of them"; "Add the reverse index now too, go ahead".
+
+## Criteria
+- A key removed from a group leaves `groupsOf`; a key in two groups lists both; a group's first (constructor) key is listed
+- `keyUse` over two chains reports each chain's entry and listed groups; an unlisted contract that reported the key is not shown
+- `reprotect` none → passphrase → none keeps the address and the key still signs; a cancelled prompt leaves the stored key unchanged
+- Renaming This browser survives a reload, and New chain's default key name uses the new label
+
+## Solution
+- Contracts: `Aliases.joined(key)` / `left(key)` record `msg.sender` as a group holding `key` (`joined` twice is a no-op, `left` without a record is a no-op), `groupsOf(key) → address[]`; O(1) per change (swap-and-pop with a 1-based position map). `KeyGroup(key, salt, index)` reports its first key, each `add` and each `remove` to `index` (zero: no reports). Every KeyGroup the workspace deploys gets the chain's Aliases.
+- Workspace: `keyUse(key) → KeyUse[]` (`{ chain, name, entry?: { name, walletId }, groups: { name, address }[] }`), per chain one `has` (and `entry` when registered) and one `groupsOf`, kept to listed key groups; a chain that can't be read is left out.
+- Keys: `BrowserKeyVault.reprotect(a, m)`: unlock with the current mechanism (a cached signer can't give back its private key, so this asks even when open, unless it's `none`), encrypt under `m` (a passphrase must open the passphrase keys already held, as `add` checks), store with the same address and `createdAt`; plaintext zeroed; any failure or cancel leaves storage as it was; the cached signer stays.
+- App: the key drawer's Protection has `Change ▾` (`Passkey`, `Passphrase`, `No protection`), and the Keys table re-reads after; **Used on** lists each chain with the entry's name or `not registered` (a link to Key entries with `sel`) and its groups (links to each group's app), else `Not used on any chain yet.`. A wallet's page has a pencil (`Rename`, on hover or focus) by its name; names are kept in this browser's localStorage (`evmb-wallet-names`) and applied when the wallets are registered; blank restores the wallet's own name.
+- Aliases and KeyGroup changed, so a fresh local deploy (`make clear-local`, `make dev-services`); an older Aliases keeps no index and its chains show no groups.
+
+Approaches:
+- A. The index in Aliases (chosen): Aliases is deployed before `admins`, so the first group can report into it; no new contract, alias or app kind.
+- B. A separate KeyIndex contract: a cleaner single purpose, but a new alias and kind, and the bootstrap order changes.
+- C. Ask each group `isMember`: no contract change, but one read per group.
+
+## Decision
+The index in Aliases (approach A). Claude's calls:
+- The index lives in Aliases, not a separate contract.
+- Any contract can report into the index (a group reports from its own constructor, before it is listed); readers filter to listed key groups. Ceiling: a hostile contract can make a key's list longer.
+- Rename applies to every wallet, not only This browser (same code).
+- `reprotect` always asks for the current unlock (unless `none`), rather than keeping private keys in memory to skip it.
+- Group links in Used on open the group as an item of Key groups (`app=key-group&item=<name>`), the shape the URL navigation already uses for collections.
+
+## Consequences
+- Closes t-192: a key's protection can be changed after it is made.
+- Key groups created on a chain whose Aliases predates plan 50 report to no index (the workspace passes zero, since that Aliases has no `joined`), so they never appear in Used on; a fresh local deploy indexes everything.
+- `reprotect` re-reads the stored key just before writing; one removed or re-encrypted while a prompt was open fails with KeyNotFound and isn't written back.
+- `keyUse` leaves out only chains that can't be read (removed, gone, no access); signed out it rejects with SignInNeeded, and Used on says `Sign in to read where this key is used.`
+- Names already written in Key entries don't change on a rename; chains record the wallet's id.
+- Design `docs/superpowers/specs/2026-12-01-key-use-design.md`, plan `docs/superpowers/plans/2026-12-01-plan50-key-use.md`.
+- approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0046
+title: "Display metadata in Aliases: label, icon and order"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, contracts, architecture
+decision: alias-meta
+---
+
+## Goal
+Each installed contract has a label, an icon and a place in the order, the same for everyone on the chain, shown wherever the app names or lists it, and the chain admin can change them.
+
+## Hypothesis
+If the chain's Aliases keeps a small JSON meta per entry, read in one extra call per chain, then every view can show labels, icons and order without a new contract, and the alias stays the stable key for links and lookups.
+
+## People
+- Aaron: the contract-apps design's plan 42 (approved): Aliases gains `meta`/`setMeta`, the gear's **Rename, icon & position**, up/down arrows on the opened app (no drag and drop yet), and old Aliases keeps working.
+
+## Criteria
+- Removing an alias in the middle keeps `metas()` aligned with `all()`
+- `move` at either end writes nothing; down then up restores the order
+- An old Aliases (no `metas()`): `contracts()` still lists every contract with `meta: {}`; the app hides the gear item
+- Renaming `admins` changes what the grid, breadcrumb, Controls and Key entries' "In key groups" show, but links still use `admins`
+
+## Solution
+- Contracts: Aliases `meta(name) → string`, `setMeta(name, meta)` (`onlyAdmin`; an unknown name reverts `no such alias`) and `metas() → string[]` in `all()` order. `all()` and the `Alias` struct keep their shape; removing an alias clears its meta.
+- Workspace: `ContractView.meta: { label?, icon?, position? }` (always present; `{}` when none, invalid, or `metas()` can't be read). `byPosition` sorts: lower position first, the rest after in Aliases order. `setMeta(id, name, meta)` merges into the stored JSON (unknown keys kept); `move(id, name, -1 | 1, among?)` moves past the neighbour in that order (with `among`, the next name in it): up inserts just before it, down swaps; in one block, as the chain admin. `metaSupported(id)` is false on an older Aliases. `keyUse` groups carry their `label`; `keyGroups` carry their `meta`.
+- App: one helper, `labelOf(contracts, alias)`, names a contract wherever the app shows one: the grid card, the app's title and breadcrumb, a collection's rows, Controls, Governed by, Permissions, the key drawer's and Key entries' "In key groups", and Used on. Also the APIs card, Install's contract pick, Approve's contract choice, and the chain page's Key groups card and opened group heading. Links, URLs and lookups keep the alias. `iconOf` takes the meta's icon when it is one of `TYPES`' ids, else the kind's. The grid (an app sits where its first contract sits) and a collection's rows follow `byPosition`. A collection card keeps its kind's look. The gear's **Rename, icon & position** (first, admin only, hidden when `metaSupported` is false) opens a dialog with **Label** and an **Icon** picker; **Move up** / **Move down** beside the opened app's title (admin only, disabled at the ends).
+- Aliases changed, so a fresh local deploy (`make clear-local`, `make dev-services`).
+
+Approaches:
+- A. Meta in Aliases, keyed by name, read with one `metas()` call (chosen).
+- B. Extend the `Alias` struct: `all()` changes shape and every reader breaks on older chains.
+- C. Keep meta in this browser: not shared, and per-user layouts are a non-goal for now.
+
+## Decision
+Meta in Aliases (approach A). Claude's calls:
+- Metas are keyed by name (`keccak(name)`), not by index, so remove's swap-and-pop can't misalign them; `metas()` returns them in `all()` order.
+- The first `move` renumbers every contract: each gets its index in the current order as its position, and only those whose position changes are written (two for an adjacent move; an up-move past skipped names rewrites every contract between the two places). Swapping two positions alone is wrong while others have none.
+- The Aliases deploy gas went from 1.5M to 3M (the contract grew).
+- A chain with no Aliases yet counts as supporting meta (`metaSupported` true): its first install deploys the current Aliases.
+- The arrows also need `metaSupported`, like the gear item; the dialog stores no icon when the kind's own is picked; a blank label clears it (a whitespace-only one shows the alias); a label is at most 40 characters in the dialog.
+- `move` takes `among`, the names the user sees, so a click always passes the visible neighbour: up inserts just before it (a collection passed over keeps its rows' order), down swaps with it (a row moving down never moves its collection's anchor ahead of others).
+
+## Consequences
+- Chains with an older Aliases keep working without metadata: labels are alias names, no gear item and no arrows, no refusal message. A fresh local deploy gets the new Aliases.
+- The first move on a chain with many contracts sends one `setMeta` per contract in one submit.
+- Moving moves what the user sees: `move(id, name, dir, among)` skips names not in `among` (up inserts before the neighbour, down swaps) (an instance: its collection's rows; a single: the grid's apps, each by its first contract), while the renumbering still covers every contract. The arrows' ends come from the same list.
+- Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md` (Plan 42), plan `docs/superpowers/plans/2026-12-01-plan42-alias-meta.md`.
 - approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.

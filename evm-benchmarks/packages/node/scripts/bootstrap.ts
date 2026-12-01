@@ -7,7 +7,7 @@ import type { Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
-import { NodeClient, setupTxs } from '../src/client'
+import { NodeClient, prepareChain } from '../src/client'
 import { ensureRootIdentity } from '../src/onboarding'
 
 export const wasm = readFileSync(require.resolve('revm-wasm/revm.wasm'))
@@ -49,7 +49,7 @@ export async function bootstrap(url: string, envFile: string) {
     if (!key) throw new Error(`root has no identity yet and ${basename(envFile)} has no ROOT_ADMIN_KEY to set it up`)
     const client = new NodeClient(url, privateKeyToAccount(key))
     if (!root) {
-      await client.createChain({ dump: await freshDump(), setup: await setupTxs(client.account!, 0, 31337) })
+      await client.createChain(await prepareChain(client.account!, await freshDump()))
       console.log('root chain created')
     }
     await ensureRootIdentity(client, client.account!)

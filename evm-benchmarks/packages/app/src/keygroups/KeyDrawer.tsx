@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import type { KeyEntryView, KeyView } from '@evmb/workspace'
 import { Drawer } from '../shell/Drawer'
+import { WalletLink } from '../shell/NavLink'
 import { C, FONT, S, addedOn, link } from '../theme'
 
 const copy = (t: string) => void navigator.clipboard?.writeText(t).catch(() => {})
@@ -21,17 +22,19 @@ const Hex = (p: { value: string; label: string }) => <>
 /**
  * A key's detail drawer (`entry`: a key group member, or a Key entry, whose public key shows when known): name, full address,
  * public key, wallet (`wallet`: its label), algorithm, added, the key groups it's in (`groups`, each opening that group's app
- * by alias), then `actions`. Named `entry`, not `key`: React keeps `key` for itself.
+ * by alias), then `actions`. `walletId` (a wallet on this device) links the wallet to its page; `onEditName` shows a
+ * pencil by the name on hover or focus. Named `entry`, not `key`: React keeps `key` for itself.
  */
-export function KeyDrawer(p: { entry: KeyView | KeyEntryView; wallet: string; groups: { name: string; alias: string }[]; actions: ReactNode; onOpenGroup(alias: string): void; onClose(): void }) {
+export function KeyDrawer(p: { entry: KeyView | KeyEntryView; wallet: string; groups: { name: string; alias: string }[]; actions: ReactNode; onOpenGroup(alias: string): void; onClose(): void; walletId?: string; onEditName?(): void }) {
   const k = p.entry
   const pub = 'publicKey' in k ? k.publicKey : ''
   return (
     <Drawer title={k.name || 'Key'} onClose={p.onClose}>
-      <Field label="Name">{k.name || '—'}</Field>
+      <div className="hover-reveal"><Field label="Name">{k.name || '—'}{p.onEditName &&
+        <button type="button" aria-label="Edit" title="Edit" onClick={p.onEditName} className="row-action hov" style={{ ...link, color: C.muted, lineHeight: 1 }}>✎</button>}</Field></div>
       <Field label="Address"><Hex value={k.key} label="Copy address" /></Field>
       {pub && <Field label="Public key"><Hex value={pub} label="Copy public key" /></Field>}
-      <Field label="Wallet">{p.wallet}</Field>
+      <Field label="Wallet">{p.walletId ? <WalletLink id={p.walletId}>{p.wallet}</WalletLink> : p.wallet}</Field>
       <Field label="Algorithm">{k.algorithm || '—'}</Field>
       <Field label="Added">{addedOn(k.addedAt)}</Field>
       <Field label="In key groups">{p.groups.length

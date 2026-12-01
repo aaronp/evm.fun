@@ -9,7 +9,7 @@ const PATHS: Record<Mechanism, JSX.Element> = {
   none: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 7.5-2" /></>,
 }
 
-/** A mechanism's icon: Passkey a fingerprint, Passphrase a closed lock, Nothing an open lock. */
+/** A mechanism's icon: Passkey a fingerprint, Passphrase a closed lock, No protection an open lock. */
 export function ProtectionIcon({ m, size = 16 }: { m: Mechanism; size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flex: 'none' }}>{PATHS[m]}</svg>
 }

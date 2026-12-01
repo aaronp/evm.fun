@@ -17,7 +17,7 @@ const compile = async () => ({ contracts: [{ file: 'a.sol', name: 'KeyValueStore
 const fetcher = (files: Record<string, string>): typeof fetch => (async (u: string) =>
   u in files ? new Response(files[u]) : new Response('nope', { status: 404 })) as unknown as typeof fetch
 const site = { [URL_]: indexText, 'https://m.test/market/KeyValueStore.sol': kvSource }
-const view = (recipe: string, name = 'kv'): ContractView => ({ name, address: '0x0000000000000000000000000000000000000001', recipe, params: '', access: '0x0000000000000000000000000000000000000002' })
+const view = (recipe: string, name = 'kv'): ContractView => ({ name, address: '0x0000000000000000000000000000000000000001', recipe, params: '', access: '0x0000000000000000000000000000000000000002', meta: {} })
 const market = (sha256: string, index = URL_) => formatRecipe({ kind: 'market', index, id: 'kv', version: 'v0.1', contract: 'KeyValueStore', sha256 })
 
 describe('market', () => {

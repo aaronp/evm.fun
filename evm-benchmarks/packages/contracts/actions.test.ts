@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import {createNode} from 'webevm'
-import {createPublicClient, createWalletClient, custom, encodeFunctionData, getAddress, keccak256, parseEventLogs, toHex, type Abi, type Address, type Hex} from 'viem'
+import {createPublicClient, createWalletClient, custom, encodeFunctionData, getAddress, keccak256, parseEventLogs, toHex, type Abi, type Address, type Hex, zeroAddress} from 'viem'
 import {getEip712Domain} from 'viem/actions'
 import {privateKeyToAccount} from 'viem/accounts'
 import {KeyGroup, Profile, Session, type Contract} from './index.ts'
@@ -49,7 +49,7 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>) {
     const message = {data: encodeFunctionData({abi, functionName, args} as any), nonce: salt() as Hex, deadline}
     return [message, await signer.signTypedData({domain, types, primaryType: 'Action', message})] as const
   }
-  const kg = await deploy(KeyGroup, [A.address, salt()])
+  const kg = await deploy(KeyGroup, [A.address, salt(), zeroAddress])
   return {deploy, send, reverts, read, sign, kg}
 }
 
@@ -75,7 +75,7 @@ test('KeyGroup: act refuses non-members, expired, reused, bad and wrong-domain s
   await act([m, `0x${'ab'.repeat(65)}`], 'bad signature')
   await act([m, '0x1234'], 'bad signature')
   // same args, another salt: the signature is for kg2's domain, so on kg it recovers to some non-member
-  const kg2 = await deploy(KeyGroup, [A.address, salt()])
+  const kg2 = await deploy(KeyGroup, [A.address, salt(), zeroAddress])
   const other = await sign(A, kg2, KeyGroup.abi, 'add', addArgs(C.address))
   await act(other, /members only|bad signature/)
   expect(await read(kg, KeyGroup.abi, 'isMember', [C.address])).toBe(false)
@@ -93,7 +93,7 @@ test('KeyGroup: a signed remove of the last key reverts "last key"; direct calls
 
 test('KeyGroup and Session expose their EIP-712 domain with the constructor salt', () => setup(async ({deploy, read}) => {
   const s = salt()
-  const kg = await deploy(KeyGroup, [A.address, s])
+  const kg = await deploy(KeyGroup, [A.address, s, zeroAddress])
   const session = await deploy(Session, [await deploy(Profile, [kg]), s])
   for (const at of [kg, session])
     expect(await read(at, KeyGroup.abi, 'eip712Domain')).toEqual(['0x1f', 'mychain', '1', 31337n, at, s, []])

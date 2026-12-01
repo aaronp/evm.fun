@@ -1,10 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from 'bun:test'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { keccak256, type LocalAccount } from 'viem'
-import { ChainHost, handle, type ChainHandleLike } from '@evmb/node/src/router'
-import { GRANT_DEPLOY, GRANT_READER, GRANT_WRITER, NodeClient, accessTx, claimTx, generateCode, inviteTx, setupTxs } from '@evmb/node/src/client'
-import { bunSql } from '@evmb/node/test/bunSql'
-import { freshDump, wasm } from '@evmb/node/scripts/bootstrap'
+import { GRANT_DEPLOY, GRANT_READER, GRANT_WRITER, NodeClient, accessTx, claimTx, generateCode, inviteTx } from '@evmb/node/src/client'
+import { wasm } from '@evmb/node/scripts/bootstrap'
+import { startWorker } from './cloud-worker'
 import { Follower } from '@evmb/node/src/follower'
 import { deletePrompt, kvFollowerStore, storedTxs, unsentChanges, unsentWarning } from '../src/cloud/followerStore'
 import { createKv } from '../src/store/kv'
@@ -31,13 +30,7 @@ const until = async (c: () => boolean) => { for (let i = 0; i < 600 && !c(); i++
 // The worker stand-in (as cloud-deploy.test.ts): packages/node's router over in-process ChainHosts on bun:sqlite.
 const admin = privateKeyToAccount(generatePrivateKey())
 const phone = privateKeyToAccount(generatePrivateKey())
-const hosts = new Map<string, ChainHost>()
-const chainHost = (id: string): ChainHandleLike => {
-  let h = hosts.get(id)
-  if (!h) hosts.set(id, (h = new ChainHost(bunSql(), wasm, { rootAdmin: admin.address, chain: chainHost })))
-  return h
-}
-let srv: ReturnType<typeof Bun.serve>, url: string, cid: string, access: `0x${string}`
+let w: Awaited<ReturnType<typeof startWorker>>, url: string, cid: string, access: `0x${string}`
 const adminClient = () => new NodeClient(url, admin)
 const g = globalThis as any
 const realFetch = globalThis.fetch
@@ -52,19 +45,14 @@ const cloudHead = async () => (await adminClient().state(cid)).head
 beforeAll(async () => {
   const m = new Map<string, string>()
   g.localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }
-  srv = Bun.serve({ port: 0, fetch: (r) => handle(r, { chain: chainHost }) })
-  url = `http://localhost:${srv.port}`
-  const c = adminClient()
-  await c.createChain({ dump: await freshDump(), setup: await setupTxs(admin, 0, 31337) })
-  const rootAccess = (await c.health()).root!.access
+  w = await startWorker(admin)
+  url = w.url
   // the admin deploys a chain with a code, as evm.fun's Deploy does
-  const code = generateCode()
-  await c.submit('root', [await inviteTx(admin, await c.nonce('root'), rootAccess, code, 600, 1)])
-  cid = (await c.createChain({ dump: await freshDump(), setup: await setupTxs(admin, 0, 31337), claim: await claimTx(admin, await c.nonce('root'), code, rootAccess) })).chainId
-  access = (await c.info(cid)).access
+  cid = await w.deploy(admin)
+  access = (await adminClient().info(cid)).access
 })
 afterAll(() => {
-  srv.stop(true)
+  w.stop()
   delete g.localStorage
 })
 afterEach(() => {

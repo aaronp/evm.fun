@@ -5,7 +5,7 @@ import { isAddress, isHex, type Address, type Hex } from 'viem'
 import type { SerializedState } from 'webevm'
 import { recoverSigner, SKEW_S } from './auth'
 import type { Sql } from './sql'
-import { ChainService, ServiceError, checkSetup } from './service'
+import { ChainService, NOT_ALIASES, ServiceError } from './service'
 import type { NodeConfig } from './node'
 import { CHAIN_ID_RE } from './onboarding'
 import { serveApi } from './api'
@@ -20,7 +20,7 @@ type RootInfo = { chainId: 'root'; admin: string; access: string; head: number; 
 /** What the router needs from a chain; a Durable Object stub of `ChainDO`, or a `ChainHost` itself. */
 export interface ChainHandleLike {
   serve(r: ChainRequest): Promise<Reply>
-  create(chainId: string, signer: string, dump: SerializedState, setup: [Hex, Hex]): Promise<Reply>
+  create(chainId: string, dump: SerializedState, aliases: Address): Promise<Reply>
   rootInfo(): Promise<RootInfo | null>
   /** Whether this handle (for `chainId`) holds a created chain. */
   exists(chainId: string): Promise<boolean>
@@ -179,7 +179,7 @@ export class ChainHost implements ChainHandleLike {
     const isRoot = id === 'root'
     await this.#ready(id)
     const isApi = r.method === 'GET' && rest[0] === 'api' && rest.length >= 3
-    const known = url.pathname === '/chains' ? isRoot && r.method === 'POST' : isApi || ['GET ', 'POST submit', 'POST call', 'GET nonce', 'GET state', 'GET blocks', 'GET subscribe', 'GET nodes', 'POST join', ...(isRoot ? ['GET codes'] : [])].includes(route)
+    const known = url.pathname === '/chains' ? isRoot && r.method === 'POST' : isApi || ['GET ', 'POST submit', 'POST call', 'GET nonce', 'GET state', 'GET blocks', 'GET subscribe', 'GET nodes', 'POST join'].includes(route)
     if (!known) return { status: 404, body: { error: 'not found' } }
     if (url.pathname !== '/chains' && !this.service) return { status: 404, body: { error: 'no such chain' } }
     const signer = await this.#auth(r)
@@ -230,9 +230,6 @@ export class ChainHost implements ChainHandleLike {
       case 'GET nonce':
         // access isn't secret: a joining device needs it to build its claim before it can read the chain
         return { status: 200, body: { nonce: await s.nonceOf(signer), access: s.access } }
-      default: // GET codes
-        if (!(await s.acl.isAdmin(signer as Address))) throw new ServiceError(403, 'only the root admin can list codes')
-        return { status: 200, body: await s.codes() }
     }
   }
 
@@ -263,46 +260,29 @@ export class ChainHost implements ChainHandleLike {
   }
 
   /**
-   * Root only. No claim or chainId: the root admin creates `root`. With a claim: redeem it here, then create a new chain.
-   * With a chainId: redeem `redeem` (if sent) on root's Onboarding, then create that chain if root grants it to the signer.
+   * Root only. No chainId: the root admin creates `root`. With a chainId: redeem `redeem` (if sent) on root's Onboarding,
+   * then create that chain if root's Onboarding allows the signer to deploy it.
    */
   async #createChain(signer: string, r: ChainRequest): Promise<Reply> {
-    const { dump, setup, claim, chainId, redeem } = parse<CreateChainRequest>(r.body)
-    const url = (id: string) => new URL(`/chains/${id}`, r.url).href
-    const done = (out: Reply, id: string) => (out.status === 201 ? { status: 201, body: { ...(out.body as object), url: url(id) } } : out)
-    if (claim && chainId !== undefined) throw new ServiceError(400, 'send claim or chainId, not both')
-    if (chainId !== undefined) return this.#createGranted(signer, r, { dump, setup, chainId, redeem }, done)
-    if (!claim) {
-      if (signer !== this.cfg.rootAdmin.toLowerCase()) throw new ServiceError(403, 'only the root admin can create a chain without a code')
-      if (this.service) throw new ServiceError(409, 'the root chain already exists')
-      return done(await this.create('root', signer, dump, setup), 'root')
-    }
-    if (!this.service) throw new ServiceError(404, 'no root chain yet')
-    // stateless set-up checks first, so a malformed upload never spends the code (a bad dump or a reverting tx still can)
-    await checkSetup(signer, setup)
-    const t = now()
-    const { codeHash: hash } = await this.#limited(r.ip, () => this.service!.redeem(signer, claim, t))
-    // ponytail: if the create below fails the code is spent (design risk R53); it is recorded as failed and the admin issues another
-    const id = crypto.randomUUID()
-    const record = (chainId: string) => this.service!.recordRedeem(hash, signer, chainId, now())
-    let out: Reply
-    try {
-      out = await this.cfg.chain(id).create(id, signer, dump, setup)
-    } catch (e) {
-      record(`failed: ${e instanceof Error ? e.message : String(e)}`)
-      throw e
-    }
-    record(out.status === 201 ? id : `failed: ${(out.body as { error?: string }).error ?? out.status}`)
-    return done(out, id)
+    const b = parse<CreateChainRequest>(r.body)
+    const done = (out: Reply, id: string) => (out.status === 201 ? { status: 201, body: { ...(out.body as object), url: new URL(`/chains/${id}`, r.url).href } } : out)
+    if (b.chainId !== undefined) return this.#createGranted(signer, r, b, done)
+    if (signer !== this.cfg.rootAdmin.toLowerCase()) throw new ServiceError(403, 'only the root admin can create a chain without a code')
+    if (this.service) throw new ServiceError(409, 'the root chain already exists')
+    return done(await this.create('root', b.dump, b.aliases), 'root')
   }
 
-  /** The redeem form: the grant on root's Onboarding is the token; a create that fails after it is a 502 (resend without `redeem`). */
+  /**
+   * The grant on root's Onboarding is the token. A create that fails after a redeem is a 502 (resend without `redeem`);
+   * without one, the target's own refusal (a 4xx) is the reply.
+   */
   async #createGranted(signer: string, r: ChainRequest, b: CreateChainRequest, done: (out: Reply, id: string) => Reply): Promise<Reply> {
     const s = this.service
     if (!s) throw new ServiceError(404, 'no root chain yet')
-    await checkSetup(signer, b.setup)
     const { chainId } = b
     if (typeof chainId !== 'string' || !CHAIN_ID_RE.test(chainId)) throw new ServiceError(400, 'bad chain id')
+    // stateless, so a malformed request never spends the code (a bad dump or an address that isn't an Aliases still can)
+    if (typeof b.aliases !== 'string' || !isAddress(b.aliases)) throw new ServiceError(400, NOT_ALIASES)
     const target = this.cfg.chain(chainId)
     if (await target.exists(chainId)) throw new ServiceError(409, 'chain already exists')
     if (!(await s.onboarding())) throw new ServiceError(503, 'onboarding not set up on root')
@@ -315,18 +295,19 @@ export class ChainHost implements ChainHandleLike {
     const failed = (why: string): Reply => ({ status: 502, body: { error: `chain not created: ${why}` } })
     let out: Reply
     try {
-      out = await target.create(chainId, signer, b.dump, b.setup)
+      out = await target.create(chainId, b.dump, b.aliases)
     } catch (e) {
       return failed(e instanceof Error ? e.message : String(e))
     }
-    return out.status === 201 ? done(out, chainId) : failed((out.body as { error?: string }).error ?? String(out.status))
+    if (out.status === 201) return done(out, chainId)
+    return b.redeem === undefined && out.status < 500 ? out : failed((out.body as { error?: string }).error ?? String(out.status))
   }
 
-  /** Create this chain from `dump` + the two set-up txs; the reply carries the new chain's dump. */
-  async create(chainId: string, signer: string, dump: SerializedState, setup: [Hex, Hex]): Promise<Reply> {
+  /** Create this chain from `dump`, served with its own Aliases at `aliases`; the reply carries the new chain's dump. */
+  async create(chainId: string, dump: SerializedState, aliases: Address): Promise<Reply> {
     try {
       await this.#ready(chainId)
-      const s = await ChainService.create(this.sql, this.wasm, { chainId, signer, dump, setup, timestamp: now() })
+      const s = await ChainService.create(this.sql, this.wasm, { chainId, dump, aliases })
       this.service = s
       this.#announce(-1)
       const info = await s.info()

@@ -1,19 +1,19 @@
 // The app layer, UI-free: this device's chains (local webevm chains kept as dumps), deploying one with an
 // onboarding code (or vouched for), retrying an unfinished deploy, following a deployed one, and root's codes.
 import { toAccount } from 'viem/accounts'
-import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, parseTransaction, toHex, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, toFunctionSelector, parseTransaction, toHex, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyVault } from '@evmb/keys'
 import { WalletError, type Grant, type GrantRequest, type Payload, type Scope, type Wallet, type Wallets } from '@mychain/signer'
-import { Aliases, ChainAccess, HttpApi, KeyEntries, KeyGroup, Onboarding, Policy, Profile, Session } from '@evmb/contracts'
-import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, liveSync, mined, parseMapping, redeemTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
+import { Aliases, ChainAccess, HttpApi, KeyEntries, KeyGroup, MintableToken, Onboarding, Policy, Profile, Session } from '@evmb/contracts'
+import { CHAIN_ID_RE, Follower, absent, FollowerGone, FollowerRemoved, noSuchChain, NodeClient, NodeError, accessTx, callAs, codeHash, liveSync, mined, parseMapping, redeemTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
 import { SELF_ID, checkDeleteContact, keyAddress, parseKeyList, type Contact, type Group } from './contacts'
 import { formatRecipe, parseRecipe, sha256Hex, validName } from './recipes'
 import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
-import { checkSignature, pendingAction, type ActionMessage } from './actions'
+import { actionFor, checkSignature, pendingAction, type ActionMessage, type PendingAction } from './actions'
 
 /** A read on a cloud chain while "You" is locked: reads never unlock; sign in (or start an action) first. */
 export class SignInNeeded extends Error {
@@ -28,7 +28,9 @@ export type Role = 'admin' | 'writer' | 'reader'
 export type AdminView = { ok: boolean; admin: Address; group?: string }
 export type AccessView = { admin: Address; members: { address: Address; role: Role }[]; me: Role }
 export type GrantResult = { granted: Address[]; skipped: Address[]; failed: { address: Address; reason: string }[] }
-export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address }
+/** An installed contract's display metadata, from its Aliases `meta` (JSON; unknown keys are kept as stored). */
+export type Meta = { label?: string; icon?: string; position?: number }
+export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address; meta: Meta }
 /** A contract to install: `args` are its constructor's; `recipe` as recipes.ts formats it; `params` what Aliases records (default: `args` as JSON). */
 export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; recipe: string; params?: string }
 export type ApiView = { target: Address; routes: string; admin: Address; editors: Address[]; callers: Address[] }
@@ -39,13 +41,21 @@ export type EventView = { name: string; args: Record<string, unknown>; block: nu
  * app's default wallet). With no entry: `registered` false, named `unregistered`, the rest empty.
  */
 export type KeyView = { key: Address; algorithm: string; name: string; signingUrl: string; walletId: string; addedAt: number; registered: boolean }
-export type KeyGroupView = { name: string; address: Address; keys: KeyView[] }
+/** `meta`: its Aliases display metadata (from `keyGroups`) */
+export type KeyGroupView = { name: string; address: Address; keys: KeyView[]; meta?: Meta }
+/** One policy rule whose key set is the one asked about: `alias` is the target's Aliases name (`all contracts` for the chain-wide target), `label` the action. */
+export type ControlView = { target: Address; alias?: string; action: Hex; label: string }
+/** Where a key is used on one of my chains (`chain` its id, `name` its name): its Key entry, if any, and the listed key groups holding it. */
+/** `groups`: by alias (`name`) with its display `label` when it has one */
+export type KeyUse = { chain: string; name: string; entry?: { name: string; walletId: string }; groups: { name: string; label?: string; address: Address }[] }
 /** A `keys` entry; `groups`: the names of the listed key groups holding its key. */
 export type KeyEntryView = { key: Address; publicKey: Hex | ''; algorithm: string; name: string; walletId: string; addedAt: number; groups: string[] }
 /** Why identity can't be set up on a chain whose ChainAccess predates sessions. */
 export const OLD_CHAIN = 'This chain was created before sessions; create a new chain to use identity.'
 /** Why a chain's key groups can't be read: one has the KeyGroup from before Key Entries (pre plan 38). */
 export const PREDATES = 'This chain predates key entries; create a new one.'
+/** Deploy of a local chain with no ChainAccess/Aliases yet (an install adds them). */
+export const INSTALL_FIRST = 'Install a contract on this chain first, then deploy.'
 /** A chain's identity: its `me` KeyGroup, Profile and Session; `on` when ChainAccess points at that Session. */
 export type IdentityView = { keyGroup: Address; profile: Address; sessions: Address; on: boolean; keys: KeyView[] }
 export type SessionView = { key: Address; siteHash: Hex; expiry: number; chainWrite: boolean; grants: { target: Address; name?: string; read: boolean; write: boolean }[]; approvedBy: Address; approvedAt: number; revoked: boolean }
@@ -86,6 +96,8 @@ const cloud = <A>(p: Promise<A>): Promise<A> => p.catch((e) => {
   if (e instanceof NodeError && (e.status === 403 || e.status === 404)) throw new Error(e.status === 403 ? 'no access to this chain' : 'no such chain', { cause: e })
   throw e
 })
+/** `cloud`'s refusal: 403 or 404 from the worker. */
+const noAccess = (e: unknown) => e instanceof Error && e.cause instanceof NodeError && (e.cause.status === 403 || e.cause.status === 404)
 /** A local node read as a Follower is. */
 const reader = (n: SlimNode): Reader => ({ read: (fn) => fn(n) })
 const NOT_ALLOWED = 'not allowed to create this chain'
@@ -118,6 +130,25 @@ const installTxs = (a: LocalAccount, nonce: number, c: Install, aliases: Address
 const nonceOf = async (n: SlimNode, a: Address) => Number(BigInt(await n.request({ method: 'eth_getTransactionCount', params: [a, 'latest'] }) as string))
 const succeeded = async (n: SlimNode, t: Hex) => Number((await n.request({ method: 'eth_getTransactionReceipt', params: [keccak256(t)] }) as { status: string }).status) === 1
 const names = (f: Reader, me: Address, aliases: Address) => call<Alias[]>(f, me, aliases, Aliases.abi as Abi, 'all')
+/** The Aliases at `aliases`'s meta strings in `all()` order; null on one without `metas()` (before plan 42). */
+const metasOf = (f: Reader, me: Address, aliases: Address) =>
+  call<string[]>(f, me, aliases, Aliases.abi as Abi, 'metas').catch((e) => { if (absent(e)) return null; throw e })
+/** A stored meta: its JSON object, known keys of the wrong type dropped; anything else (invalid JSON, none) `{}`. */
+const parseMeta = (s: string): Meta => {
+  let m: Record<string, unknown>
+  try { m = JSON.parse(s) } catch { return {} }
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return {}
+  for (const [k, t] of [['label', 'string'], ['icon', 'string'], ['position', 'number']] as const) if (k in m && typeof m[k] !== t) delete m[k]
+  return m as Meta
+}
+/** The contracts listed in the Aliases at `aliases`, each with its meta (`{}` on an Aliases without `metas()`). */
+const listed = async (f: Reader, me: Address, aliases: Address): Promise<ContractView[]> => {
+  const [as, ms] = await Promise.all([names(f, me, aliases), metasOf(f, me, aliases)])
+  return as.map(({ name, target, recipe, params, access }, i) => ({ name, address: target, recipe, params, access, meta: parseMeta(ms?.[i] ?? '') }))
+}
+/** `cs` in display order: lower `meta.position` first, then those without one, each tie in Aliases order. */
+export const byPosition = (cs: ContractView[]) =>
+  [...cs].sort((a, b) => (a.meta.position ?? Infinity) - (b.meta.position ?? Infinity) || 0)
 /** The pre-38 KeyGroup's `keys()` (each key with its metadata), enough to tell one apart: the current `keys()` doesn't decode as it. */
 const OLD_KEYS = [{ type: 'function', name: 'keys', stateMutability: 'view', inputs: [], outputs: [{ type: 'tuple[]', components: [{ name: 'key', type: 'address' }, { name: 'algorithm', type: 'string' }] }] }] as const satisfies Abi
 const isOld = (f: Reader, me: Address, group: Address) => call(f, me, group, OLD_KEYS, 'keys').then(() => true, () => false)
@@ -132,6 +163,17 @@ const keysOf = async (f: Reader, me: Address, group: Address, entries?: Address)
     return { key, algorithm: e?.algorithm ?? '', name: e?.name ?? 'unregistered', signingUrl: e?.walletId ?? '', walletId: e?.walletId ?? '', addedAt: Number(addedAt), registered: !!e }
   })
 }
+/**
+ * ChainAccess `at`'s admin and members as the worker's GET /nodes lists them (admins, writers, readers; `access` keeps each
+ * address's first, highest, role), without the presence only the worker knows.
+ */
+const membersOf = async (f: Reader, me: Address, at: Address) => {
+  const get = <A>(fn: string) => call<A>(f, me, at, ChainAccess.abi, fn)
+  const [admin, writers, readers] = await Promise.all([get<Address>('admin'), get<Address[]>('writers'), get<Address[]>('readers')])
+  const admins = await get<Address[]>('admins').catch((e) => { if (absent(e)) return [admin]; throw e })
+  const as = (role: Role) => (address: Address) => ({ address, role })
+  return { admin, members: [...admins.map(as('admin')), ...writers.map(as('writer')), ...readers.map(as('reader'))] }
+}
 const isKeyGroup = (c: ContractView) => parseRecipe(c.recipe)?.id === 'key-group'
 /** The contract named `name` of built-in recipe `recipe` in `cs`, if any (another recipe under that name isn't it). */
 const named = (cs: ContractView[], name: string, recipe: string) => cs.find((c) => c.name === name && parseRecipe(c.recipe)?.id === recipe)?.address
@@ -143,6 +185,10 @@ const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 /** Built-in contract `k` to install as `name`, its recipe `builtin:<id>`. */
 const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string, args: unknown[]): Promise<Install> =>
   ({ name, abi: k.abi, bytecode: k.bytecode, args, recipe: formatRecipe({ kind: 'builtin', id, sha256: await sha256Hex(hexToBytes(k.bytecode)) }) })
+/** Policy's READ action: `bytes4(keccak256("mychain.read"))`. */
+const READ = keccak256(toHex('mychain.read')).slice(0, 10) as Hex
+/** The ABIs of the built-in recipes that have function rules worth naming. */
+const BUILTIN_ABIS: Record<string, Abi> = { 'key-group': KeyGroup.abi, policy: Policy.abi, 'key-entries': KeyEntries.abi, profile: Profile.abi, sessions: Session.abi, token: MintableToken.abi, onboarding: Onboarding.abi, 'http-api': HttpApi.abi }
 /** Policy's WRITE action: `bytes4(keccak256("mychain.write"))`. */
 const WRITE = keccak256(toHex('mychain.write')).slice(0, 10) as Hex
 /** The bootstrap's rule: chain WRITE → `admins`. */
@@ -150,10 +196,10 @@ const ruleCall = (policy: Address, admins: Address): Call => ({ to: policy, abi:
 /** `key`'s entry in the Key Entries at `entries` (`publicKey` `0x` when unknown). */
 const entryCall = (entries: Address, key: Address, publicKey: Hex, name: string, walletId: string): Call =>
   ({ to: entries, abi: KeyEntries.abi, fn: 'register', args: [key, publicKey, 'secp256k1', name, walletId] })
-/** My key's entry. */
-const registerMe = (entries: Address, me: Address, publicKey: Hex) => entryCall(entries, me, publicKey, 'This browser', 'this-browser')
 /** The public key in a pasted key (an address or 0x04 public key), else `0x`. */
 const publicKeyIn = (raw: string): Hex => (/^0x04/i.test(raw.trim()) ? raw.trim() : '0x') as Hex
+/** `p`'s `act` call with `sig`; KeyGroup's ABI for any SignedActions' act (a Session's, Key Entries'): the selector and encoding are the same. */
+const actData = (p: PendingAction, sig: Hex) => encodeFunctionData({ abi: KeyGroup.abi, functionName: 'act', args: [p.typedData.message as ActionMessage, sig] } as never)
 const selector = (x: Call) => encode(x).slice(0, 10) as Hex
 /** Why `data` from `from` reverts on `f` now (re-run as an eth_call): its reason, else `tx reverted`. */
 const why = (f: Reader, from: Address, to: Address | undefined, data: Hex) => simulate(f, from, to, data).then(() => 'tx reverted', message)
@@ -184,7 +230,9 @@ export class Workspace {
   private grants = new WeakMap<Wallet, Map<string, Grant>>()
 
   private constructor(private o: Options, records: ChainRecord[]) {
-    this.records = new Map(records.map((c) => [c.id, c]))
+    // a deployed record's leftover copy-names failure (before plan 47) and its local Aliases mean nothing now
+    const clean = ({ error: _, aliases: _a, ...c }: ChainRecord) => c
+    this.records = new Map(records.map((c) => [c.id, c.status === 'deployed' && c.error?.startsWith('names not copied') ? clean(c) : c]))
   }
 
   static async open(o: Options): Promise<Workspace> {
@@ -200,29 +248,53 @@ export class Workspace {
   }
 
   /**
-   * A new local chain, bootstrapped in its first block: ChainAccess and Aliases, then `admins` (my key), `policy`, `keys`, the
-   * rule chain WRITE → admins, my key's entry, and ChainAccess's admin set to `admins` (its members are the chain's admins).
-   * Saved only when all of it lands (a cancelled unlock or a revert saves nothing).
+   * A new local chain, bootstrapped in its first block, all sent by "You": ChainAccess and Aliases, then `admins` (`gov.key`
+   * only), `policy`, `keys`, the rule chain WRITE → admins, ChainAccess's admin set to `admins`, and `gov.key`'s entry (name
+   * `gov.name`, wallet `gov.wallet`) as an Action that key signs: from the key store when This browser holds it (no popup),
+   * else through a grant from `gov.wallet`. No `gov`: "You" through the default wallet, named that wallet's label.
+   * Saved only when all of it lands (a cancelled unlock or wallet approval, or a revert, saves nothing).
    */
-  async createChain(name: string, desc: string): Promise<ChainRecord> {
-    const { keys, me, wasm } = this.o
+  async createChain(name: string, desc: string, gov?: { wallet: string; key: Address; name: string }): Promise<ChainRecord> {
+    const { keys, me, wasm, wallets, defaultWallet } = this.o
+    const g = gov ?? { wallet: defaultWallet, key: me, name: this.defaultName() }
+    // a chosen wallet must be set up here, even when the key store signs for it
+    if (gov && !wallets.get(gov.wallet).ok) throw new Error(`No wallet "${gov.wallet}" is set up in this app.`)
+    const id = crypto.randomUUID(), purpose = `Create ${name}`
     const at = (nonce: number) => getContractAddress({ from: me, nonce: BigInt(nonce) })
     const [aliases, admins, policy, entries] = [at(1), at(2), at(4), at(6)]
+    const entriesSalt = salt()
     const bundle = [
-      await builtin('admins', KeyGroup, 'key-group', [me, salt()]),
+      await builtin('admins', KeyGroup, 'key-group', [g.key, salt(), aliases]),
       await builtin('policy', Policy, 'policy', [me, salt()]),
-      await builtin('keys', KeyEntries, 'key-entries', [policy, salt()]),
+      await builtin('keys', KeyEntries, 'key-entries', [policy, entriesSalt]),
     ]
+    // `keys` doesn't exist yet: its domain is the one it will have
+    const entry = (publicKey: Hex) => actionFor({ name: 'mychain', version: '1', chainId: CHAIN_ID, verifyingContract: entries, salt: entriesSalt }, id, g.key, purpose, encode(entryCall(entries, g.key, publicKey, g.name, g.wallet)))
+    const byVault = async (a: LocalAccount) => { const p = entry(a.publicKey ?? '0x'); return actData(p, await a.signTypedData(p.typedData as never)) }
+    const byWallet = async () => {
+      const w = wallets.get(g.wallet)
+      if (!w.ok) throw new Error(`No wallet "${g.wallet}" is set up in this app.`)
+      const p = entry('0x')
+      const r: GrantRequest = { chain: id, chainId: CHAIN_ID, salt: entriesSalt, contract: entries, functions: [p.typedData.message.data.slice(0, 10) as Hex], purpose, keys: [g.key] }
+      // a one-off grant (the chain isn't saved yet): revoked once it has signed
+      const grant = await this.walletGrant(w.wallet, r)
+      const sig = await grant.signer().sign({ kind: 'typed', typedData: p.typedData } as Payload, purpose).finally(() => grant.revoke().catch(() => {}))
+      if (!await checkSignature(p, sig)) throw new Error(`That signature isn’t from ${short(g.key)}.`)
+      return actData(p, sig)
+    }
+    // a key other than "You" approves first (its wallet, or its own unlock), so a cancel there costs nothing; a locked key
+    // store asks once per locked key (each key is unlocked on its own)
+    const theirs = same(g.key, me) ? undefined : (await keys.hasKey(g.key)) ? await (await keys.resolve(g.key, purpose)).withSigner(byVault) : await byWallet()
     const params = (c: Install) => JSON.stringify(c.args)
     const dump = await withNode(wasm, undefined, async (n) => {
-      const txs = await (await keys.resolve(me, `Create ${name}`)).withSigner(async (a) => {
+      const txs = await (await keys.resolve(me, purpose)).withSigner(async (a) => {
         const call = (x: Call, nonce: number) => a.signTransaction({ ...TX, nonce, to: x.to, data: encode(x), gas: 10_000_000n })
         return [
           ...(await setupTxs(a, 0, CHAIN_ID)),
           ...(await Promise.all(bundle.map((c, i) => installTxs(a, 2 + 2 * i, c, aliases, at(2 + 2 * i), params(c))))).flat(),
           await call(ruleCall(policy, admins), 8),
-          await call(registerMe(entries, me, a.publicKey ?? '0x'), 9),
-          await call({ to: at(0), abi: ChainAccess.abi, fn: 'setAdmin', args: [admins] }, 10),
+          await call({ to: at(0), abi: ChainAccess.abi, fn: 'setAdmin', args: [admins] }, 9),
+          await a.signTransaction({ ...TX, nonce: 10, to: entries, data: theirs ?? await byVault(a), gas: 10_000_000n }),
         ]
       })
       for (const t of txs) await n.request({ method: 'eth_sendRawTransaction', params: [t] })
@@ -234,7 +306,13 @@ export class Workspace {
       }
       return n.dumpState()
     })
-    return this.put({ id: crypto.randomUUID(), name, desc, createdAt: Date.now(), status: 'local', by: me, aliases, dump })
+    return this.put({ id, name, desc, createdAt: Date.now(), status: 'local', by: me, aliases, dump })
+  }
+
+  /** The name of "You"'s entry: the default wallet's label (its id when it isn't set up). */
+  private defaultName() {
+    const w = this.o.wallets.get(this.o.defaultWallet)
+    return w.ok ? w.label : this.o.defaultWallet
   }
 
   /** Whether chain `id` has the bootstrap (`admins`, `policy`, `keys`, the rule): `old` when a key group predates Key Entries. */
@@ -260,7 +338,7 @@ export class Workspace {
     const { me } = this.o
     const cs = await this.contracts(id)
     const at = async (c: Install) => named(cs, c.name, parseRecipe(c.recipe)!.id) ?? (await this.install(id, c)).address
-    const admins = await at(await builtin('admins', KeyGroup, 'key-group', [me, salt()]))
+    const admins = await at(await builtin('admins', KeyGroup, 'key-group', [me, salt(), await this.indexOf(id)]))
     const policy = await at(await builtin('policy', Policy, 'policy', [me, salt()]))
     const entries = await at(await builtin('keys', KeyEntries, 'key-entries', [policy, salt()]))
     const [rule, registered] = await this.onChain(await this.record(id), (f) => Promise.all([
@@ -270,7 +348,7 @@ export class Workspace {
     const unruled = BigInt(rule) === 0n
     // the rule and my registration in one submit, so an interrupted setup can't leave the chain `ready` with my key unregistered
     const publicKey = registered ? undefined : await (await this.o.keys.resolve(me, 'Register this browser')).withSigner(async (a) => a.publicKey ?? '0x')
-    const txs = [...(unruled ? [ruleCall(policy, admins)] : []), ...(publicKey ? [registerMe(entries, me, publicKey)] : [])]
+    const txs = [...(unruled ? [ruleCall(policy, admins)] : []), ...(publicKey ? [entryCall(entries, me, publicKey, this.defaultName(), this.o.defaultWallet)] : [])]
     // the register is allowed only once the rule is set, so with the rule only the rule is simulated first
     if (txs.length) await this.calls(id, 'Set up this chain', txs, unruled ? 1 : txs.length)
   }
@@ -330,6 +408,9 @@ export class Workspace {
       if (code !== undefined && !isValidCode(code)) throw new Error('bad code')
       const c = await this.stored(id)
       if (c.status !== 'local') throw new Error(`chain ${id} is ${c.status}, not local`)
+      // no Aliases (a bare chain from before plan 38): nothing for the worker to serve it through until an install adds them.
+      // Not PREDATES: an `old` key group is only found through the Aliases, so such a chain always reads `missing`
+      if (!c.aliases) throw new Error(INSTALL_FIRST)
       await this.admitted(id)
       await this.unlock(`Deploy ${c.name}`)
       const root = await this.rootInfo()
@@ -339,28 +420,17 @@ export class Workspace {
     })
   }
 
-  /**
-   * Resend an unfinished deploy without the redeem (the grant may exist from the first attempt); on a deployed chain whose
-   * names weren't copied, copy the ones still missing.
-   */
+  /** Resend an unfinished deploy without the redeem (the grant may exist from the first attempt). */
   retryDeploy(id: string): Promise<ChainRecord> {
     return this.once(id, async () => {
       const c = await this.stored(id)
-      const copy = c.status === 'deployed' && !!c.error?.startsWith('names not copied')
-      if (c.status !== 'unfinished' && !copy) throw new Error(`chain ${id} is ${c.status}, not unfinished`)
-      // the copy's admin check is a signed cloud read: unlock first; an unfinished chain's reads its dump, refused before any prompt
-      if (copy) await this.unlock(`Deploy ${c.name}`)
+      if (c.status !== 'unfinished') throw new Error(`chain ${id} is ${c.status}, not unfinished`)
+      // nothing installs on an unfinished chain, so one without Aliases (sent with the old set-up pair) can't be resent
+      if (!c.aliases) throw new Error(PREDATES)
+      // refused before any prompt: an unfinished chain's admin check reads its dump
       await this.admitted(id)
-      if (!copy) await this.unlock(`Deploy ${c.name}`)
-      if (!copy) return this.send(id)
-      return this.serial(async () => {
-        const r = await this.stored(id)
-        // the record's dump (the deploy's reply) holds the local Aliases as sent
-        const failed = await this.copyNames(this.client(`Copy names to ${r.name}`), id, r.dump!, r.aliases!)
-        if (failed) { await this.put({ ...r, error: failed }); throw new Error(failed) }
-        const { error: _, aliases: _a, ...rest } = await this.stored(id)
-        return this.put(rest)
-      }, id)
+      await this.unlock(`Deploy ${c.name}`)
+      return this.send(id)
     })
   }
 
@@ -391,9 +461,18 @@ export class Workspace {
     return () => { stopped = true; stopLive?.(); void f?.dispose() }
   }
 
-  /** Who may use cloud chain `id` (a read, for any reader): its admin, every other member once with its highest role, and my role (`reader` when only readOpen lets me read). */
+  /**
+   * Who may use chain `id` (a read, for any reader): its admin, every other member once with its highest role, and my role
+   * (`reader` when only readOpen lets me read). A local chain's from its ChainAccess in the dump, a cloud chain's from the worker.
+   */
   async access(id: string): Promise<AccessView> {
-    const v = await cloud(this.client(`Read access to ${id}`).nodes(id))
+    // a chain not in my list (opened by id elsewhere) is read from the worker
+    const c = await this.record(id).catch(() => undefined)
+    const local = c?.status === 'local' || c?.status === 'unfinished'
+    const at = local && await this.accessAt(c, id)
+    // a local chain with no ChainAccess yet: its first install makes me its admin (as adminOf)
+    const v = !local ? await cloud(this.client(`Read access to ${id}`).nodes(id))
+      : at ? await this.onChain(c, (f) => membersOf(f, this.o.me, at)) : { admin: this.o.me, members: [] }
     // the admin address itself (a KeyGroup on root) isn't a person; the keys of its group are, once each, as admins
     const seen = new Set([v.admin.toLowerCase()])
     const members = v.members.flatMap((m) => (seen.has(m.address.toLowerCase()) ? [] : (seen.add(m.address.toLowerCase()), [{ address: m.address, role: m.role }])))
@@ -407,7 +486,7 @@ export class Workspace {
     const v = await this.access(id)
     const had = hasRole(v, a, role)
     if (had) throw new Error(had)
-    if (v.me !== 'admin') throw new Error('admin only') // refused before signing; the contract would revert it too
+    if (v.me !== 'admin') return this.refuse(id) // refused before signing; the contract would revert it too
     await this.sendGrant(id, a, role)
   }
 
@@ -418,7 +497,7 @@ export class Workspace {
   async grantMany(id: string, addresses: Address[], role: 'read' | 'write'): Promise<GrantResult> {
     await this.unlock(`Give ${role} access`)
     const v = await this.access(id)
-    if (v.me !== 'admin') throw new Error('admin only')
+    if (v.me !== 'admin') return this.refuse(id)
     const r: GrantResult = { granted: [], skipped: [], failed: [] }
     const seen = new Set<string>()
     for (const raw of addresses) {
@@ -448,7 +527,7 @@ export class Workspace {
     const v = await this.access(id)
     if (same(a, v.admin)) throw new Error('can’t remove the admin')
     if (this.isMe(a)) throw new Error('can’t remove yourself')
-    if (v.me !== 'admin') throw new Error('admin only')
+    if (v.me !== 'admin') return this.refuse(id)
     await this.accessTxs(id, `Remove ${short(a)}`, ['removeWriter', 'removeReader'], a)
   }
 
@@ -457,8 +536,7 @@ export class Workspace {
     const c = await this.record(id)
     if (c && (c.status === 'local' ? !c.aliases : c.status === 'unfinished')) return []
     const aliases = c?.status === 'local' ? c.aliases! : (await cloud(this.client(`Read contracts of ${id}`).info(id))).aliases
-    return (await this.onChain(c, (f) => names(f, this.o.me, aliases)))
-      .map(({ name, target, recipe, params, access }) => ({ name, address: target, recipe, params, access }))
+    return this.onChain(c, (f) => listed(f, this.o.me, aliases))
   }
 
   /** `fn(args)` of the contract at `address` on chain `id`, called as me; a revert throws. */
@@ -555,22 +633,22 @@ export class Workspace {
   }
 
   /**
-   * Cloud chain `id`'s identity: null on a local chain, or until Aliases has `me`, `profile` and `sessions`; `'unsupported'`
+   * Chain `id`'s identity: null until Aliases has `me`, `profile` and `sessions`; `'unsupported'`
    * when its ChainAccess predates sessions (no `sessions()`), where identity can't be set up.
    */
   async identity(id: string): Promise<IdentityView | null | 'unsupported'> { const r = await this.lookup(id); return r === 'unsupported' ? r : r?.v ?? null }
 
   /**
-   * Set up identity on cloud chain `id` (the admin's): install a `me` KeyGroup with my key (its name is edited in Key entries), a Profile of it
+   * Set up identity on chain `id` (the admin's): install a `me` KeyGroup with my key (its name is edited in Key entries), a Profile of it
    * and a Session of that (each skipped when its alias is there, so an interrupted setup resumes), then point ChainAccess at the Session.
    */
   async setupIdentity(id: string): Promise<IdentityView> {
     await this.unlock('Set up identity', id)
-    if ((await this.lookup(id, true)) === 'unsupported') throw new Error(OLD_CHAIN)
+    if ((await this.lookup(id)) === 'unsupported') throw new Error(OLD_CHAIN)
     const cs = await this.contracts(id)
     const at = async (name: string, k: { abi: Abi; bytecode: Hex }, recipe: string, args: unknown[]) => cs.find((c) => c.name === name)?.address
       ?? (await this.install(id, await builtin(name, k, recipe, args))).address
-    const me = await at('me', KeyGroup, 'key-group', [this.o.me, salt()])
+    const me = await at('me', KeyGroup, 'key-group', [this.o.me, salt(), await this.indexOf(id)])
     const profile = await at('profile', Profile, 'profile', [me])
     const sessions = await at('sessions', Session, 'sessions', [profile, salt()])
     const { v, access } = await this.identityOf(id)
@@ -582,7 +660,7 @@ export class Workspace {
   async keyGroups(id: string): Promise<KeyGroupView[]> {
     const cs = await this.contracts(id), gs = cs.filter(isKeyGroup), entries = entriesOf(cs)
     const ordered = [...gs.filter((g) => g.name === 'me'), ...gs.filter((g) => g.name !== 'me')]
-    return this.onChain(await this.record(id), (f) => Promise.all(ordered.map(async ({ name, address }) => ({ name, address, keys: await keysOf(f, this.o.me, address, entries) }))))
+    return this.onChain(await this.record(id), (f) => Promise.all(ordered.map(async ({ name, address, meta }) => ({ name, address, meta, keys: await keysOf(f, this.o.me, address, entries) }))))
   }
 
   /**
@@ -594,9 +672,9 @@ export class Workspace {
     if (!key) throw new Error('bad key')
     await this.unlock(`Create ${name}`, id)
     const pre = await this.registration(id, key, first.raw, first.name, first.wallet, this.o.me)
-    const c = await this.install(id, await builtin(name, KeyGroup, 'key-group', [key, salt()]), pre ? [pre] : [])
+    const c = await this.install(id, await builtin(name, KeyGroup, 'key-group', [key, salt(), await this.indexOf(id)]), pre ? [pre] : [])
     const entries = entriesOf(await this.contracts(id))
-    return { name, address: c.address, keys: await this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, c.address, entries)) }
+    return { name, address: c.address, meta: c.meta, keys: await this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, c.address, entries)) }
   }
 
   /** Unlist key group `name` from chain `id`'s Aliases, as the chain admin (the contract stays); kept names (see KEPT) are refused. A key group only; else `uninstall`. */
@@ -612,6 +690,75 @@ export class Workspace {
     const r = await this.record(id)
     const { aliases } = r?.status === 'local' ? { aliases: r.aliases! } : await cloud(this.client(`Read ${id}`).info(id))
     await this.calls(id, `Remove ${name}`, [{ to: aliases, abi: Aliases.abi as Abi, fn: 'remove', args: [name] }])
+  }
+
+  /** Whether chain `id`'s Aliases keeps metadata (has `metas()`); false on an older one, where setMeta and move revert. A chain with no Aliases yet gets the current one: true. */
+  async metaSupported(id: string): Promise<boolean> {
+    const aliases = await this.aliasesOf(id)
+    return !aliases || (await this.onChain(await this.record(id), (f) => metasOf(f, this.o.me, aliases))) !== null
+  }
+
+  /** Merge `meta` into `name`'s stored meta on chain `id` (unknown stored keys kept; a key given as undefined is cleared), as the chain admin. */
+  async setMeta(id: string, name: string, meta: Meta): Promise<void> {
+    const c = (await this.contracts(id)).find((x) => x.name === name)
+    if (!c) throw new Error('no such alias')
+    await this.writeMetas(id, `Edit ${name}`, [{ name, meta: { ...c.meta, ...meta } }])
+  }
+
+  /**
+   * Move `name` past its neighbour in display order (`dir` -1 up: inserted just before it; 1 down: swapped with it) on chain `id`, as
+   * the chain admin, in one block; with `among`, the neighbour is the next name in it (others skipped, e.g. the app's visible list). Every contract gets its index
+   * as its position, and only those whose position changes are written (two for an adjacent move; an up-move past skipped names
+   * rewrites every contract between the two places). At an end
+   * (of `among`): nothing, no write.
+   */
+  async move(id: string, name: string, dir: -1 | 1, among?: string[]): Promise<void> {
+    const cs = byPosition(await this.contracts(id)), i = cs.findIndex((c) => c.name === name)
+    if (i < 0) throw new Error('no such alias')
+    let j = i + dir
+    while (among && j >= 0 && j < cs.length && !among.includes(cs[j]!.name)) j += dir
+    if (j < 0 || j >= cs.length) return
+    // up: just before the neighbour, so a collection passed over keeps its rows' order; down: a swap, so a row never moves its collection's anchor
+    if (dir < 0) cs.splice(j, 0, ...cs.splice(i, 1))
+    else [cs[i], cs[j]] = [cs[j]!, cs[i]!]
+    await this.writeMetas(id, `Move ${name}`, cs.flatMap((c, k) => (c.meta.position === k ? [] : [{ name: c.name, meta: { ...c.meta, position: k } }])))
+  }
+
+  /** setMeta calls on chain `id`'s Aliases, from me (the chain admin), as uninstall's remove. */
+  // ponytail: one setMeta tx per change in one submit; the router caps a submit at MAX_SUBMIT_TXS = 256, so a first move on a chain with more contracts fails; batch when that matters
+  private async writeMetas(id: string, purpose: string, ms: { name: string; meta: Meta }[]): Promise<void> {
+    await this.unlock(purpose, id)
+    const aliases = (await this.aliasesOf(id))!
+    await this.calls(id, purpose, ms.map(({ name, meta }) => ({ to: aliases, abi: Aliases.abi as Abi, fn: 'setMeta', args: [name, JSON.stringify(meta)] })))
+  }
+
+  /** The policy rules whose key set is `keySet` on chain `id`, by target alias then label ([] without a policy). */
+  async controls(id: string, keySet: Address): Promise<ControlView[]> {
+    const cs = await this.contracts(id), policy = named(cs, 'policy', 'policy')
+    if (!policy) return []
+    const rules = await this.onChain(await this.record(id), (f) => call<{ target: Address; action: Hex }[]>(f, this.o.me, policy, Policy.abi, 'rulesFor', [keySet]))
+    return rules.map(({ target, action }) => {
+      const c = cs.find((x) => same(x.address, target))
+      const abi = c && BUILTIN_ABIS[parseRecipe(c.recipe)?.id ?? '']
+      const fn = abi?.find((i) => i.type === 'function' && toFunctionSelector(i) === action)
+      return { target, alias: same(target, zeroAddress) ? 'all contracts' : c?.name, action,
+        label: action === WRITE ? 'write' : action === READ ? 'read' : fn && 'name' in fn ? fn.name : action }
+    }).sort((a, b) => (a.alias ?? '~').localeCompare(b.alias ?? '~') || a.label.localeCompare(b.label) || a.target.localeCompare(b.target))
+  }
+
+  /**
+   * The key set that governs `contract` on chain `id` (its WRITE rule, else the chain-wide one), with its alias; null when none,
+   * no policy, or `contract` isn't Guarded by the chain's policy (its `policy()` differs or reverts: a KeyGroup governs itself).
+   */
+  async governedBy(id: string, contract: Address): Promise<{ keySet: Address; alias?: string } | null> {
+    const cs = await this.contracts(id), policy = named(cs, 'policy', 'policy'), { me } = this.o
+    if (!policy) return null
+    const keySet = await this.onChain(await this.record(id), async (f) => {
+      // as `eligible`: only a Guarded contract asks the policy
+      if (!(await call<Address>(f, me, contract, KeyEntries.abi, 'policy').then((p) => same(p, policy), () => false))) return zeroAddress
+      return call<Address>(f, me, policy, Policy.abi, 'ruleOf', [contract, WRITE])
+    })
+    return same(keySet, zeroAddress) ? null : { keySet, alias: cs.find((c) => same(c.address, keySet))?.name }
   }
 
   /**
@@ -670,6 +817,37 @@ export class Workspace {
         groups: groups.filter((g) => g.members.some((m) => same(m, e.key))).map((g) => g.name),
       }))
     })
+  }
+
+  /**
+   * Where `key` is used on each of my chains, by chain name: its Key entry (`has`, `entry`) and the listed key groups holding it
+   * (Aliases `groupsOf`, an index any contract can write to, so kept to listed key groups). A chain that can't be read (removed, gone,
+   * no access) is left out; SignInNeeded (signed out) and other errors reject.
+   */
+  async keyUse(key: Address): Promise<KeyUse[]> {
+    const { me } = this.o
+    const uses = await Promise.all(this.chains().map(async ({ id, name }): Promise<KeyUse | undefined> => {
+      try {
+        const aliases = await this.aliasesOf(id)
+        if (!aliases) return { chain: id, name, groups: [] }
+        return await this.onChain(await this.record(id), async (f) => {
+          const cs = await listed(f, me, aliases), entries = entriesOf(cs)
+          const [has, held] = await Promise.all([
+            entries ? call<boolean>(f, me, entries, KeyEntries.abi, 'has', [key]) : false,
+            // an Aliases from before plan 50 keeps no index
+            call<Address[]>(f, me, aliases, Aliases.abi as Abi, 'groupsOf', [key]).catch((e) => { if (absent(e)) return []; throw e }),
+          ])
+          const e = has ? await call<Entry>(f, me, entries!, KeyEntries.abi, 'entry', [key]) : undefined
+          const groups = cs.filter((g) => isKeyGroup(g) && held.some((h) => same(h, g.address))).map((g) => ({ name: g.name, ...(g.meta.label?.trim() && { label: g.meta.label.trim() }), address: g.address }))
+          return { chain: id, name, ...(e && { entry: { name: e.name, walletId: e.walletId } }), groups }
+        })
+      } catch (e) {
+        // left out: a chain that can't be read (removed, gone, no access); signed out and anything else is the caller's to show
+        if (e instanceof FollowerRemoved || e instanceof FollowerGone || noSuchChain(e) || noAccess(e)) return undefined
+        throw e
+      }
+    }))
+    return uses.filter((u) => u !== undefined).sort((a, b) => a.name.localeCompare(b.name))
   }
 
   /** Register `raw` (an address, or a 0x04 public key, which is stored) in chain `id`'s `keys`, signed through wallet `signWith`; a revert throws its reason before signing. */
@@ -786,14 +964,10 @@ export class Workspace {
 
   /**
    * `x` on chain `id` as an Action signed through a grant from wallet `signWith`, with `role` (a ChainAccess call from `me`)
-   * after it in the same submit; `pre(signer)`, if a call, goes first, signed by the same key through its own grant. On a
-   * local chain, all are sent from `me` (as `calls`; `signWith` ignored).
+   * after it in the same submit; `pre(signer)`, if a call, goes first, signed by the same key through its own grant. The same
+   * on every chain; only the send differs (submitTxs).
    */
   private async act(id: string, purpose: string, x: Call, role?: Call, signWith?: string, pre?: (by: Address) => Promise<Call | undefined>): Promise<void> {
-    if ((await this.record(id))?.status === 'local') {
-      const p = await pre?.(this.o.me)
-      return this.calls(id, purpose, [...(p ? [p] : []), x, ...(role ? [role] : [])])
-    }
     return this.serial(async () => {
       const { wallet, keys } = await this.holder(id, x.to, selector(x), signWith)
       const a = await this.signedThrough(id, purpose, wallet, keys, x, role)
@@ -818,12 +992,7 @@ export class Workspace {
     const cached = had && sameScope(had.scope, r) && r.keys.some((k) => same(k, had.key.address)) ? had : undefined
     const ask = async () => {
       cache.delete(slot)
-      const g = this.checked(r, await wallet.grant(r))
-      // an identity action is signed by the wallet's key itself, never through a session
-      if (g.mode !== 'wallet') {
-        await g.revoke().catch(() => {})
-        throw new Error('This wallet offered a session; identity changes need the wallet\'s own signature.')
-      }
+      const g = await this.walletGrant(wallet, r)
       cache.set(slot, g)
       return g
     }
@@ -833,6 +1002,16 @@ export class Workspace {
       if (!cached || !(e instanceof WalletError && (e.code === 'revoked' || e.code === 'not-found'))) throw e
       return this.signed(id, purpose, await ask(), x, role)
     }
+  }
+
+  /** A wallet-mode grant from `wallet` for `r` (an identity action is signed by the wallet's key itself, never through a session). */
+  private async walletGrant(wallet: Wallet, r: GrantRequest): Promise<Grant> {
+    const g = this.checked(r, await wallet.grant(r))
+    if (g.mode !== 'wallet') {
+      await g.revoke().catch(() => {})
+      throw new Error('This wallet offered a session; identity changes need the wallet\'s own signature.')
+    }
+    return g
   }
 
   /** `g` if it's a grant for `r`: one of `r.keys`, over `r`'s scope; else the refusal. */
@@ -860,12 +1039,16 @@ export class Workspace {
     })
     const sig = await g.signer().sign({ kind: 'typed', typedData: p.typedData } as Payload, purpose)
     if (!await checkSignature(p, sig)) throw new Error(`That signature isn’t from ${short(by)}.`)
-    // KeyGroup's ABI for any SignedActions' act (a Session's, Key Entries'): the selector and encoding are the same
-    return { by, to: p.to, data: encodeFunctionData({ abi: KeyGroup.abi, functionName: 'act', args: [p.typedData.message as ActionMessage, sig] } as never) }
+    return { by, to: p.to, data: actData(p, sig) }
   }
 
-  /** `txs` from `me` to cloud chain `id` in one submit; a revert throws its reason. Inside serial(…, id). */
+  /**
+   * `txs` from `me` to chain `id` in one submit (a local chain's: in one block on its dump, unsimulated: the caller simulated
+   * them); a revert throws (a cloud one its reason). Inside serial(…, id).
+   */
   private async submitTxs(id: string, purpose: string, txs: { to: Address; data: Hex }[]): Promise<void> {
+    const r = await this.record(id)
+    if (r?.status === 'local') return this.localTxs(r, purpose, txs, 0)
     const client = this.client(purpose)
     const nonce = await client.nonce(id)
     const signed: Hex[] = []
@@ -876,16 +1059,13 @@ export class Workspace {
   /** The node URL a site sends chain `id`'s requests to: this workspace's worker. */
   nodeUrl(_id: string): string { return this.o.workerUrl }
 
-  /**
-   * `identity(id)` with the chain's ChainAccess and contracts, or `'unsupported'` (ChainAccess has no `sessions()`);
-   * `strict`: a local chain throws `Identity needs a cloud chain.` instead of being null.
-   */
-  private async lookup(id: string, strict = false): Promise<{ v: IdentityView; access: Address; cs: ContractView[] } | null | 'unsupported'> {
+  /** `identity(id)` with the chain's ChainAccess and contracts, or `'unsupported'` (ChainAccess has no `sessions()`). */
+  private async lookup(id: string): Promise<{ v: IdentityView; access: Address; cs: ContractView[] } | null | 'unsupported'> {
     const c = await this.record(id)
-    if (c?.status === 'local') { if (strict) throw new Error('Identity needs a cloud chain.'); return null }
+    const access = await this.accessAt(c, id)
+    if (!access) return null
     const cs = await this.contracts(id)
     const [keyGroup, profile, sessions] = ['me', 'profile', 'sessions'].map((n) => cs.find((x) => x.name === n)?.address)
-    const { access } = await cloud(this.client(`Read ${id}`).info(id))
     return this.onChain(c, async (f) => {
       const on = await call<Address>(f, this.o.me, access, ChainAccess.abi, 'sessions').catch((e) => { if (absent(e)) return 'unsupported' as const; throw e })
       if (on === 'unsupported') return on
@@ -895,7 +1075,7 @@ export class Workspace {
   }
 
   private async identityOf(id: string) {
-    const r = await this.lookup(id, true)
+    const r = await this.lookup(id)
     if (r === 'unsupported') throw new Error(OLD_CHAIN)
     if (!r) throw new Error('no identity on this chain')
     return r
@@ -1009,7 +1189,7 @@ export class Workspace {
    */
   async adminOf(id: string): Promise<AdminView> {
     const { me } = this.o
-    const c = await this.record(id)
+    const c = await this.record(id).catch((e) => { if (e instanceof Error && e.message === `no chain ${id}`) return undefined; throw e }) // a chain not in my list is read from the worker
     const local = c?.status === 'local' || c?.status === 'unfinished'
     const client = this.client(`Read ${c?.name ?? id}`)
     const aliases = local ? c.aliases : (await cloud(client.info(id))).aliases
@@ -1026,8 +1206,14 @@ export class Workspace {
   }
 
   /** Why `v` refuses me: the copy for "can add here". */
-  adminRefusal(v: AdminView): string {
-    return v.group ? `Only members of ${v.group} can add here.` : `Only ${short(v.admin)} can add here.`
+  adminRefusal(v: AdminView, what = 'add'): string {
+    return v.group ? `Only members of ${v.group} can ${what} here.` : `Only ${short(v.admin)} can ${what} here.`
+  }
+
+  /** Throw why I can't change access on chain `id` (adminRefusal's copy: "can change access here"). */
+  private async refuse(id: string): Promise<never> {
+    const v = await this.adminOf(id).catch(() => undefined) // unreadable: the plain copy
+    throw new Error(v ? this.adminRefusal(v, 'change access') : 'Only an admin can change access here.')
   }
 
   /** Whether I may install on chain `id`: its ChainAccess says I'm an admin (never on an unfinished chain: it has no node to install on). */
@@ -1094,7 +1280,7 @@ export class Workspace {
       if (!created) throw new Error(await why(reader(n), me, undefined, deployData(c)))
       await this.put({ ...(await this.stored(r.id)), by: me, aliases, dump: await n.dumpState() })
       if (!listed) throw new Error(`deployed but not named: ${await why(reader(n), me, aliases, registerData(c, target, params))}`)
-      return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress }
+      return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress, meta: {} }
     })
   }
 
@@ -1108,7 +1294,7 @@ export class Workspace {
     const [create, register] = await installTxs(client.account!, nonce + pre.length, c, aliases, target, params)
     mined(await client.submit(id, [...before, create]))
     try { mined(await client.submit(id, [register])) } catch (e) { throw new Error(`deployed but not named: ${message(e)}`, { cause: e }) }
-    return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress }
+    return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress, meta: {} }
   }
 
   /** Whether I may issue codes: root's issuers list has me and I can write root (issuing is a root tx); false when root refuses my read. */
@@ -1233,8 +1419,14 @@ export class Workspace {
     return p
   }
 
-  /** Send `fns(a)` to chain `id`'s ChainAccess in one submit, after the txs on `id` before it. */
-  private accessTxs(id: string, purpose: string, fns: ('addReader' | 'addWriter' | 'removeWriter' | 'removeReader')[], a: Address): Promise<void> {
+  /** Send `fns(a)` to chain `id`'s ChainAccess in one submit, after the txs on `id` before it: a local chain's into its dump (as `calls`), a cloud chain's to the worker. */
+  private async accessTxs(id: string, purpose: string, fns: ('addReader' | 'addWriter' | 'removeWriter' | 'removeReader')[], a: Address): Promise<void> {
+    const c = await this.record(id).catch(() => undefined)
+    if (c?.status === 'local') {
+      const access = await this.accessAt(c, id)
+      if (!access) throw new Error('This chain has no access list yet. Install a contract first.')
+      return this.calls(id, purpose, fns.map((fn) => ({ to: access, abi: ChainAccess.abi, fn, args: [a] })))
+    }
     return this.serial(async () => {
       const client = this.client(purpose)
       const [{ access }, nonce] = await Promise.all([client.info(id), client.nonce(id)])
@@ -1242,6 +1434,34 @@ export class Workspace {
       for (const [i, fn] of fns.entries()) txs.push(await accessTx(client.account!, nonce + i, access, fn, a))
       mined(await client.submit(id, txs))
     }, id)
+  }
+
+  /** Chain `id`'s ChainAccess: a local (or unfinished) chain's from its Aliases `access()` (none before its first install), a cloud chain's as the worker reports it. */
+  private async accessAt(c: ChainRecord | undefined, id: string): Promise<Address | undefined> {
+    if (c?.status !== 'local' && c?.status !== 'unfinished') return (await cloud(this.client(`Read ${id}`).info(id))).access
+    const aliases = c.aliases
+    return aliases && this.onChain(c, (f) => call<Address>(f, this.o.me, aliases, Aliases.abi as Abi, 'access'))
+  }
+
+  /** Chain `id`'s Aliases: a local (or unfinished) chain's from its record (none before its first install), a cloud chain's as the worker reports it. */
+  private async aliasesOf(id: string): Promise<Address | undefined> {
+    const c = await this.record(id)
+    return c?.status === 'local' || c?.status === 'unfinished' ? c.aliases : (await cloud(this.client(`Read ${id}`).info(id))).aliases
+  }
+
+  /**
+   * The index a KeyGroup on chain `id` reports to: its Aliases; on a local chain with none yet, where its first install puts them
+   * (as installLocal). An Aliases from before plan 50 keeps no index (its `joined` would revert the deploy): zero, not indexed.
+   */
+  private async indexOf(id: string): Promise<Address> {
+    const c = await this.record(id)
+    const aliases = await this.aliasesOf(id)
+    if (aliases) {
+      const indexed = await this.onChain(c, (f) => call<Address[]>(f, this.o.me, aliases, Aliases.abi as Abi, 'groupsOf', [zeroAddress]))
+        .then(() => true, (e) => { if (absent(e)) return false; throw e })
+      return indexed ? aliases : zeroAddress
+    }
+    return withNode(this.o.wasm, c!.dump, async (n) => getContractAddress({ from: this.o.me, nonce: BigInt((await nonceOf(n, this.o.me)) + 1) }))
   }
 
   private isMe(a: string) { return same(a, this.o.me) }
@@ -1311,7 +1531,8 @@ export class Workspace {
   private changed() { for (const fn of this.listeners) fn() }
 
   /**
-   * POST /chains with the chain's dump and set-up txs, plus a redeem of `code` if given; all signed in one key scope.
+   * POST /chains with the chain's dump and its own Aliases (the worker serves it through them and their ChainAccess), plus
+   * a redeem of `code` if given, signed by my key.
    * After the txs on the chain before it (an install queued first is in the dump sent).
    */
   private send(id: string, redeem?: { code: string; onboarding: Address }): Promise<ChainRecord> {
@@ -1324,56 +1545,31 @@ export class Workspace {
     }, id)
   }
 
-  /**
-   * Register on cloud chain `id`'s Aliases, in one submit, each name of the local Aliases at `local` in `dump` it lacks
-   * (same target, recipe, params, access). Its failure as `names not copied: <reason>`, else none.
-   */
-  private async copyNames(client: NodeClient, id: string, dump: SerializedState, local: Address): Promise<string | undefined> {
-    const { me, wasm } = this.o
-    try {
-      const want = await withNode(wasm, dump, (n) => names(reader(n), me, local))
-      const { aliases } = await client.info(id)
-      const f = await Follower.open(client, id, wasm)
-      let have: Alias[]
-      try { have = await names(f, me, aliases) } finally { await f.dispose() }
-      const missing = want.filter((a) => !have.some((h) => h.name === a.name))
-      if (!missing.length) return
-      const nonce = await client.nonce(id)
-      const txs = await Promise.all(missing.map((a, i) => client.account!.signTransaction({ ...TX, nonce: nonce + i, to: aliases, data: register(a), gas: registerGas(a.params) })))
-      mined(await client.submit(id, txs))
-    } catch (e) { return `names not copied: ${message(e)}` }
-  }
-
   private async create(c: ChainRecord, onRoot?: { code: string; onboarding: Address }): Promise<ChainRecord> {
     const code = onRoot?.code
-    const { keys, me, workerUrl, wasm } = this.o
+    const { keys, me, workerUrl } = this.o
     const dump = c.dump!
-    const nonce = await withNode(wasm, dump, (n) => nonceOf(n, me))
-    let sent = false, failed: string | undefined, deployed: ChainRecord
+    let sent = false
     const { error: _, ...base } = { ...c, by: me }
     // the name and description as they are by then (a rename may have landed while this ran)
     const rest = async () => { const { name, desc } = await this.stored(c.id); return { ...base, name, desc } }
     try {
       const r = await (await keys.resolve(me, `Deploy ${c.name}`)).withSigner(async (account) => {
         const client = new NodeClient(workerUrl, account)
-        const setup = await setupTxs(account, nonce, CHAIN_ID)
         let redeem
         if (onRoot) redeem = await redeemTx(account, await client.nonce('root'), onRoot.onboarding, onRoot.code, c.id)
         sent = true
-        let created
         try {
-          created = await client.createChain({ chainId: c.id, dump, setup, redeem })
+          return await client.createChain({ chainId: c.id, dump, aliases: c.aliases!, redeem })
         } catch (e) {
           // a retry finding the chain: an earlier attempt landed
           if (code || !(e instanceof NodeError && e.status === 409)) throw e
-          created = await client.state(c.id)
+          return client.state(c.id)
         }
-        if (c.aliases) failed = await this.copyNames(client, c.id, dump, c.aliases)
-        return created
       })
-      // the local Aliases stays in the record only while a retry needs it to copy names
+      // a deployed chain's Aliases is read from the worker
       const { aliases: _a, ...done } = await rest()
-      deployed = await this.put({ ...done, status: 'deployed', dump: r.dump, deployedAt: Date.now(), ...(failed && { aliases: c.aliases, error: failed }) })
+      return await this.put({ ...done, status: 'deployed', dump: r.dump, deployedAt: Date.now() })
     } catch (e) {
       const reason = message(e)
       // a 5xx (a 502: not created after the grant was recorded; else the worker failed, maybe after) or no reply: the grant may exist
@@ -1384,7 +1580,5 @@ export class Workspace {
       else if (!code && e instanceof NodeError && e.status === 403 && e.error === NOT_ALLOWED) await this.put({ ...(await rest()), status: 'local' })
       throw new Error(reason, { cause: e })
     }
-    if (failed) throw new Error(failed)
-    return deployed
   }
 }

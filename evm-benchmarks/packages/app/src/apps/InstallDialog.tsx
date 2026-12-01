@@ -11,6 +11,7 @@ import { defaultName } from '../studio/catalogue'
 import { build, type Built } from '../studio/DeployPage'
 import { resolveAbi } from '../studio/resolve'
 import { FONT, S } from '../theme'
+import { labelOf } from './group'
 import type { Kind, Market } from './kinds'
 
 /** Why `name` can't be installed among `taken` (copy), or '' — checked before any prompt. */
@@ -83,7 +84,7 @@ export function InstallDialog(p: { kind: Kind; chain: ChainRecord; installed: Co
           {x.pick
             ? <select value={values[x.name] ?? ''} disabled={busy} onChange={(e) => picked(x.name, e.target.value)} style={S.input}>
                 <option value="">Choose a contract…</option>
-                {p.installed.filter(x.pick).map((c) => <option key={c.name} value={c.address}>{c.name}</option>)}
+                {p.installed.filter(x.pick).map((c) => <option key={c.name} value={c.address}>{labelOf(p.installed, c.name)}</option>)}
               </select>
             : x.rows
             ? <textarea value={values[x.name] ?? ''} disabled={busy} spellCheck={false} rows={x.rows} placeholder={x.hint} onChange={(e) => set(x.name, e.target.value)} style={{ ...S.input, padding: 12, fontFamily: FONT.mono, fontSize: 13, resize: 'vertical' }} />

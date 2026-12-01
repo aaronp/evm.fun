@@ -1,7 +1,7 @@
 // Root's Onboarding: tx builders for its codes, and root's one-time identity set-up (me, profile, sessions, Onboarding).
-import { bytesToHex, encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, zeroAddress, type Address, type Hex, type LocalAccount } from 'viem'
+import { bytesToHex, decodeFunctionResult, encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, zeroAddress, type Address, type Hex, type LocalAccount } from 'viem'
 import { Aliases, ChainAccess, KeyGroup, Onboarding, Profile, Session, type Contract } from '@evmb/contracts'
-import { codeHash, mined, type NodeClient } from './client'
+import { codeHash, mined, type CodeRecord, type NodeClient } from './client'
 
 /** A chain id the redeem form accepts: a lowercase UUID. */
 export const CHAIN_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -12,6 +12,27 @@ const tx = { type: 'eip1559', chainId: ROOT_CHAIN_ID, maxFeePerGas: 0n, maxPrior
 const call = (account: LocalAccount, nonce: number, to: Address, data: Hex) => account.signTransaction({ ...tx, nonce, to, data, gas: 500_000n })
 const onbCall = (account: LocalAccount, nonce: number, onboarding: Address, functionName: string, args: unknown[]) =>
   call(account, nonce, onboarding, encodeFunctionData({ abi: Onboarding.abi, functionName, args } as never))
+
+/** A code as Onboarding stores it (4–16 of A–Z 0–9): apps drop spaces and `-` and upper-case what was typed. */
+export const normalizeCode = (s: string) => s.replace(/[\s-]/g, '').toUpperCase()
+export const isValidCode = (s: string) => /^[A-Z0-9]{4,16}$/.test(normalizeCode(s))
+/** A fresh 6-digit Onboarding code (client.ts `generateCode` is the 4-word ChainAccess invite code). */
+export function generateOnboardingCode(): string {
+  // ponytail: modulo bias of 2^32 % 10^6 is ~2^-12 per draw; fine for a rate-limited code
+  return String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, '0')
+}
+
+export type OnboardingCode = CodeRecord & { revoked: boolean }
+/** Root's Onboarding codes and who redeemed each for which chain, read through `POST /chains/root/call` (root's readers only). */
+export async function rootCodes(client: NodeClient, onboarding: Address): Promise<OnboardingCode[]> {
+  const read = async <T>(functionName: 'codes' | 'grants', args: unknown[] = []) =>
+    decodeFunctionResult({ abi: Onboarding.abi, functionName, data: await client.call('root', onboarding, encodeFunctionData({ abi: Onboarding.abi, functionName, args } as never)) } as never) as T
+  const codes = await read<{ hash: Hex; expiresAt: bigint; usesLeft: number; revoked: boolean }[]>('codes')
+  return Promise.all(codes.map(async (c) => ({
+    hash: c.hash, expiry: Number(c.expiresAt), usesLeft: c.usesLeft, revoked: c.revoked,
+    redeemed: (await read<{ by: Address; chainId: string; at: bigint }[]>('grants', [c.hash])).map((g) => ({ by: g.by, chainId: g.chainId, at: Number(g.at) })),
+  })))
+}
 
 export const issueTx = (account: LocalAccount, nonce: number, onboarding: Address, code: string, label: string, expiresAt: number, uses: number) =>
   onbCall(account, nonce, onboarding, 'issue', [codeHash(code), label, BigInt(expiresAt), uses])
@@ -28,7 +49,7 @@ const builtin = async (id: string, c: Contract) => `builtin:${id};sha256=${await
 
 /**
  * Root's identity, decided from GET /health alone (so a root key rotated out of `me` still runs it): when root has no
- * "onboarding", deploy `me` (KeyGroup of `rootKey`), its Profile and Session, and Onboarding(me); register them in root's
+ * "onboarding", deploy `me` (KeyGroup of `rootKey`, reporting to root's Aliases), its Profile and Session, and Onboarding(me); register them in root's
  * Aliases; turn on sessions; make `me` ChainAccess's admin. One submit. Otherwise send nothing.
  */
 export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccount): Promise<{ admin: Address; onboarding: Address }> {
@@ -42,7 +63,7 @@ export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccou
   const deploy = (c: Contract, args: unknown[], k: number) => rootKey.signTransaction({ ...tx, nonce: nonce + k, data: encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args } as never), gas: 5_000_000n })
   const fn = (to: Address, abi: Contract['abi'], functionName: string, args: unknown[], k: number) => call(rootKey, nonce + k, to, encodeFunctionData({ abi, functionName, args } as never))
   const salt = () => bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-  const meArgs = [rootKey.address, salt()]
+  const meArgs = [rootKey.address, salt(), aliases]
   const sessionArgs = [profile, salt()]
   const onbArgs = [me, salt()]
   const register = async (name: string, target: Address, id: string, c: Contract, args: unknown[], k: number) =>

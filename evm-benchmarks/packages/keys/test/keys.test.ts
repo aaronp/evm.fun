@@ -308,4 +308,67 @@ describe('mechanisms', () => {
     expect(await store.mechanismOf(a)).toBe('none')
     expect(await store.mechanismOf(privateKeyToAccount(generatePrivateKey()).address)).toBeUndefined()
   })
+  test('reprotect none → passphrase → none keeps the address, createdAt and the cached signer; the key still signs', async () => {
+    const { store, persistence, asked } = vault('pw')
+    const a = await store.generate('none')
+    const createdAt = (await persistence.list())[0]!.createdAt
+    await store.reprotect(a, 'passphrase')
+    expect(await store.mechanismOf(a)).toBe('passphrase')
+    expect(asked.length).toBe(1)
+    expect(await store.isOpen(a)).toBe(true) // cached signer kept
+    store.lock()
+    expect(await recoverMessageAddress({ message: 'hi', signature: await sign(store, a) })).toBe(a)
+    await store.reprotect(a, 'none')
+    expect(await store.mechanismOf(a)).toBe('none')
+    expect(await store.list()).toEqual([a])
+    expect((await persistence.list())[0]!.createdAt).toBe(createdAt)
+    store.lock()
+    asked.length = 0
+    expect(await recoverMessageAddress({ message: 'hi', signature: await sign(store, a) })).toBe(a)
+    expect(asked).toEqual([])
+  })
+
+  test('reprotect: a cancelled prompt (current or new) leaves the stored key unchanged', async () => {
+    const { store, persistence } = vault(['pw', null, null])
+    const p = await store.generate('passphrase')
+    const n = await store.generate('none')
+    const before = await persistence.list()
+    await expect(store.reprotect(p, 'none')).rejects.toThrow('cancelled') // current unlock cancelled
+    await expect(store.reprotect(n, 'passphrase')).rejects.toThrow('cancelled') // new mechanism cancelled
+    expect(await persistence.list()).toEqual(before)
+  })
+
+  test('reprotect to passphrase must open the passphrase keys already held', async () => {
+    const { store, persistence } = vault(['first', 'other'])
+    await store.generate('passphrase')
+    const n = await store.generate('none')
+    const before = await persistence.list()
+    expect(await store.reprotect(n, 'passphrase').catch((e) => e)).toBeInstanceOf(WrongPassphrase)
+    expect(await persistence.list()).toEqual(before)
+  })
+
+  test('reprotect to the same mechanism or an unknown key', async () => {
+    const { store, asked } = vault()
+    const n = await store.generate('none')
+    await store.reprotect(n, 'none')
+    expect(asked).toEqual([])
+    await expect(store.reprotect(privateKeyToAccount(generatePrivateKey()).address, 'none')).rejects.toBeInstanceOf(KeyNotFound)
+  })
+  test('reprotect never writes back a key removed (or reprotected) while its prompt was open', async () => {
+    const persistence = new MemoryKeyPersistence()
+    let during: (() => Promise<unknown>) | undefined
+    const ask = async () => { await during?.(); during = undefined; return 'pw' }
+    const store = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask }), providers: [noneProvider({ persistence })] })
+    const a = await store.generate('none')
+    during = () => persistence.remove(a)
+    await expect(store.reprotect(a, 'passphrase')).rejects.toBeInstanceOf(KeyNotFound)
+    expect(await persistence.list()).toEqual([])
+    // the stored key changes while the new prompt is open (another tab re-encrypted it): this one fails, that one stays
+    const b = await store.generate('none')
+    let changed: StoredKey | undefined
+    during = async () => { const [e] = await persistence.list(); changed = { ...e!, iv: new Uint8Array(12), encryptedPrivateKey: new Uint8Array(48) }; await persistence.store(changed) }
+    await expect(store.reprotect(b, 'passphrase')).rejects.toBeInstanceOf(KeyNotFound)
+    expect(await persistence.list()).toEqual([changed!])
+    expect(await store.mechanismOf(b)).toBe('none')
+  })
 })

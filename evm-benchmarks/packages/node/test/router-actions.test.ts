@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, toHex, type Address, type Hex, type LocalAccount } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, toHex, zeroAddress, type Address, type Hex, type LocalAccount } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { Aliases, KeyGroup } from '@evmb/contracts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { NodeClient, NodeError, mined, setupTxs } from '../src/client'
+import { NodeClient, NodeError, mined, prepareChain } from '../src/client'
 import { ensureRootIdentity } from '../src/onboarding'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
@@ -67,7 +67,7 @@ describe('root identity (sessions on): a stranger submits signed actions', () =>
   const w = worker()
   let me: Address, aliases: Address
   beforeAll(async () => {
-    await w.as(root).createChain({ dump, setup: await setupTxs(root, 0, 31337) })
+    await w.as(root).createChain(await prepareChain(root, dump))
     await ensureRootIdentity(w.as(root), root)
     aliases = w.svc().aliases
     me = (await w.svc().call(Aliases.abi, 'get', ['me'], aliases)).target
@@ -100,7 +100,7 @@ describe('root identity (sessions on): a stranger submits signed actions', () =>
   })
 
   test('a creation is still refused', async () => {
-    const data = encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [S.address, salt()] } as never)
+    const data = encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [S.address, salt(), zeroAddress] } as never)
     const r = await sendAll(w, acct('act-nobody'), [[undefined, data]])
     expect(r.results).toMatchObject([{ result: 'refused', reason: expect.stringContaining("can't deploy") }])
   })
@@ -110,8 +110,8 @@ describe('sessions off', () => {
   const w = worker()
   let kg: Address, fb: Address
   beforeAll(async () => {
-    await w.as(root).createChain({ dump, setup: await setupTxs(root, 0, 31337) })
-    kg = await deploy(w, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [root.address, salt()] } as never))
+    await w.as(root).createChain(await prepareChain(root, dump))
+    kg = await deploy(w, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [root.address, salt(), zeroAddress] } as never))
     fb = await deploy(w, FALLBACK)
   })
 

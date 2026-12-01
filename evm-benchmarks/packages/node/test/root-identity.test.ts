@@ -5,10 +5,11 @@ import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { Aliases, ChainAccess, KeyGroup, Onboarding } from '@evmb/contracts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { NodeClient, NodeError, mined, setupTxs } from '../src/client'
+import { NodeClient, NodeError, mined, prepareChain } from '../src/client'
 import { ensureRootIdentity } from '../src/onboarding'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
+import { freshDump } from '../scripts/bootstrap'
 import v3 from './ChainAccess.v3.json'
 
 const acct = (n: string) => privateKeyToAccount(keccak256(toBytes(n)))
@@ -50,7 +51,7 @@ describe('ensureRootIdentity', () => {
   let me: Address, onboarding: Address
 
   test('an empty worker: root is born with me, profile, sessions and onboarding; admin is me', async () => {
-    await w.as(root).createChain({ dump, setup: await setupTxs(root, 0, 31337) })
+    await w.as(root).createChain(await prepareChain(root, dump))
     const out = await ensureRootIdentity(w.as(root), root)
     const health = (await w.as(root).health()).root!
     const s = w.svc()
@@ -64,7 +65,8 @@ describe('ensureRootIdentity', () => {
     for (const [n, id] of [['me', 'key-group'], ['profile', 'profile'], ['sessions', 'sessions'], ['onboarding', 'onboarding']])
       expect(by(n).recipe).toMatch(new RegExp(`^builtin:${id};sha256=[0-9a-f]{64}$`))
     expect(lc(await s.call(ChainAccess.abi, 'sessions'))).toBe(lc(by('sessions').target))
-    // the recorded params are the args it was deployed with: [me, salt]
+    // the recorded params are the args it was deployed with: [me, salt]; me's report to root's Aliases
+    expect(JSON.parse((await s.call(Aliases.abi, 'get', ['me'], s.aliases) as { params: string }).params)[2]).toBe(s.aliases)
     expect(JSON.parse((await s.call(Aliases.abi, 'get', [by('onboarding').name], s.aliases) as { params: string }).params)).toEqual([me, expect.stringMatching(/^0x[0-9a-f]{64}$/)])
     expect(lc(await s.call(Onboarding.abi, 'issuers', [], onboarding))).toBe(lc(me))
   })
@@ -85,15 +87,13 @@ describe('ensureRootIdentity', () => {
 
   test('the removed root key reads, lists and writes nothing; B does all of it', async () => {
     expect((await err(w.as(root).state('root'))).status).toBe(403)
-    expect(await err(w.as(root).codes())).toEqual({ status: 403, error: 'only the root admin can list codes' })
     const tx = await root.signTransaction({ ...txBase, nonce: 0, to: B.address, data: '0x', gas: 100_000n })
     // root has sessions on, so a non-writer's submit is refused per tx (as any session-less key's), not a 403
     const head = (await w.as(B).health()).root!.head
     expect((await w.as(root).submit('root', [tx])).results).toMatchObject([{ result: 'refused', reason: `${lc(root.address)} can't write to ${lc(B.address)} on this chain` }])
     expect((await w.as(B).health()).root!.head).toBe(head)
-    expect(Array.isArray(await w.as(B).codes())).toBe(true)
     mined(await send(B, me, encodeFunctionData({ abi: KeyGroup.abi, functionName: 'isMember', args: [B.address] })))
-    mined(await send(B, undefined, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [B.address, toHex(crypto.getRandomValues(new Uint8Array(32)))] } as never)))
+    mined(await send(B, undefined, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [B.address, toHex(crypto.getRandomValues(new Uint8Array(32))), w.svc().aliases] } as never)))
     // B, a key of me, registers an alias on root (Aliases asks ChainAccess.isAdmin)
     mined(await send(B, w.svc().aliases, encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: ['b-alias', me, '', '', '0x0000000000000000000000000000000000000000'] })))
   })
@@ -111,15 +111,14 @@ describe('an old root (ChainAccess v3, no root identity)', () => {
   const w = worker(old)
   servers.push(w)
 
-  test('its plain admin lists codes, and is the one admin member', async () => {
+  test('its plain admin is the one admin member', async () => {
     const access = getContractAddress({ from: old.address, nonce: 0n })
     const data = (abi: unknown, bytecode: unknown, args?: unknown[]) => encodeDeployData({ abi: abi as Abi, bytecode: bytecode as Hex, args } as never)
     const setup = [
       await old.signTransaction({ ...txBase, nonce: 0, data: data(v3.abi, v3.bytecode), gas: 3_000_000n }),
-      await old.signTransaction({ ...txBase, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 1_500_000n }),
-    ] as [Hex, Hex]
-    await w.as(old).createChain({ dump, setup })
-    expect(Array.isArray(await w.as(old).codes())).toBe(true)
+      await old.signTransaction({ ...txBase, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 3_000_000n }),
+    ]
+    await w.as(old).createChain({ dump: await freshDump(setup), aliases: getContractAddress({ from: old.address, nonce: 1n }) })
     expect((await w.as(B).nodes('root').catch((e) => e)).status).toBe(403)
     const v = await w.as(old).nodes('root')
     expect(v.members.filter((m) => m.role === 'admin').map((m) => m.address)).toEqual([getAddress(old.address)])

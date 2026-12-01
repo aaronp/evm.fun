@@ -3,7 +3,9 @@
 A static, in-browser playground: create accounts and chains, write and deploy Solidity, send transactions, browse blocks, and run the benchmark scenarios. Everything runs client-side (revm-wasm, solc in a worker); there is no server and the built site works from any static host and path.
 
     make dev     # Vite dev server, http://localhost:5173
-    make build   # static site -> packages/web/dist
+    make build   # static site -> packages/web/dist, with the Chain workspace app at dist/app/
+
+The sidebar's **Chain workspace ↗** opens the app (`packages/app`): `./app/` in the built site, or `make app`'s server (http://localhost:5174) in dev.
 
 **Keys:** Playground keys only. They are stored unencrypted in this browser's localStorage. Never use a real key.
 

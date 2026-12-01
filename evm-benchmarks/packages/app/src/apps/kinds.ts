@@ -22,8 +22,8 @@ export type Param = { name: string; label: string; value: string; pick?: (c: Con
 export type KindCtx = { chain: ChainRecord; installed: ContractView[]; me?: Address }
 /** The Install form's answers: the alias name and each param's value by name; `target`: the contract a `pick` chose, and `abi` resolves its ABI. */
 export type InstallInput = { name: string; values: Record<string, string>; target?: ContractView; abi?(): Promise<Resolved> }
-/** An app's own view: `open` another app by alias; `refresh` re-reads the chain's installed list (after the view installs something). */
-export type AppViewProps = { ws: Workspace; chain: ChainRecord; c: ContractView; open(alias: string): void; refresh(): void; /** re-read the chain's access (after this device's own key left `me`) */ rereadAccess?(): Promise<void>
+/** An app's own view: `open` another app by alias (`sel`: the row to select there); `refresh` re-reads the chain's installed list (after the view installs something). */
+export type AppViewProps = { ws: Workspace; chain: ChainRecord; c: ContractView; /** the chain's contracts (labels) */ installed?: ContractView[]; open(alias: string, sel?: string): void; refresh(): void; /** re-read the chain's access (after this device's own key left `me`) */ rereadAccess?(): Promise<void>
   /** the selected row's address (lowercase; the URL's `sel`), opened and closed with `onSel` (`replace`: drop it without a history entry) */
   sel?: string; onSel?(sel?: string, replace?: boolean): void }
 
@@ -47,8 +47,6 @@ export type Kind = {
   plural?: string; noun?: [string, string]
   /** the Deploy catalogue's roles and note */
   roles?: string[]; note?: string
-  /** why it can't be installed on `chain` (copy), or undefined */
-  can?(chain: ChainRecord): string | undefined
   params?(ctx: KindCtx): Param[]
   install?(ws: Workspace, chain: ChainRecord, input: InstallInput): Promise<void>
   /** the short line under an installed app's label */
@@ -63,8 +61,6 @@ const deploy = (k: Contract, id: string, order: string[]) => async (ws: Workspac
   const recipe = formatRecipe({ kind: 'builtin', id, sha256: await sha256Hex(hexToBytes(k.bytecode)) })
   await ws.install(chain.id, { name: i.name, abi: k.abi as Abi, bytecode: k.bytecode, args: order.map((n) => i.values[n] ?? ''), recipe })
 }
-/** Profile and Sessions: identity lives on cloud chains only */
-const cloud = (chain: ChainRecord) => (chain.status === 'local' ? 'Identity needs a cloud chain.' : undefined)
 const count = (k: Contract, fn: string, one: string, many: string) => async (ws: Workspace, chain: ChainRecord, c: ContractView) =>
   plural(((await ws.read(chain.id, c.address, k.abi as Abi, fn, [])) as unknown[]).length, one, many)
 
@@ -82,16 +78,15 @@ const BUILTINS: Kind[] = [
     install: (ws, chain) => ws.setupChain(chain.id),
     summary: async (ws, chain) => plural((await ws.keyEntries(chain.id)).length, 'key', 'keys'), View: KeyEntriesView },
   { id: 'profile', file: 'Profile.sol', name: 'Profile', type: 'Identity', source: 'builtin', contract: Profile, single: true, alias: 'profile',
-    desc: 'Who you are on this chain.', can: cloud, install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
+    desc: 'Who you are on this chain.', install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
   { id: 'sessions', file: 'Session.sol', name: 'Sessions', type: 'Identity', source: 'builtin', contract: Session, single: true, alias: 'sessions',
-    desc: 'Lets sites act for you for a while, within the grants you approve.', can: cloud, install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
+    desc: 'Lets sites act for you for a while, within the grants you approve.', install: async (ws, chain) => { await ws.setupIdentity(chain.id) } },
   { id: 'token', file: 'MintableToken.sol', name: 'Token', type: 'Token', source: 'builtin', contract: MintableToken, roles: ['Owner'], noun: ['token', 'tokens'],
     desc: 'A fungible token the owner can mint.', note: 'Owner starts as you; hand it over with transferOwnership.',
     params: () => [{ name: 'name_', label: 'Name', value: '', required: true }, { name: 'symbol_', label: 'Symbol', value: '', required: true }],
     install: deploy(MintableToken, 'token', ['name_', 'symbol_']) },
   { id: 'onboarding', file: 'Onboarding.sol', name: 'Onboarding', type: 'Access', source: 'builtin', contract: Onboarding, roles: ['Issuer'], desc: ONBOARDING_DESC,
-    can: (chain) => (chain.id === 'root' ? undefined : 'Onboarding can only be installed on Root.'),
-    params: (x) => [{ name: 'issuers_', label: 'Issuers', value: named(x.installed, 'me') }, { name: 'salt', label: 'Salt', value: salt() }],
+    params: (x) => [{ name: 'issuers_', label: 'Issuers', value: named(x.installed, 'me') || named(x.installed, 'admins') }, { name: 'salt', label: 'Salt', value: salt() }],
     install: deploy(Onboarding, 'onboarding', ['issuers_', 'salt']) },
   { id: 'http-api', file: 'HttpApi.sol', name: 'HTTP API', type: 'API', source: 'builtin', contract: HttpApi, roles: ['Admin'], plural: 'APIs', noun: ['API', 'APIs'],
     desc: 'Serves a contract’s data over HTTP routes, to the people you choose.', note: 'Choose who can edit its routes and who can call it from its page.',
@@ -116,8 +111,8 @@ export function kindOf(c: ContractView, market?: Market): Kind | undefined {
   if (r?.kind === 'market' && r.index === market?.url) return kinds(market).find((k) => k.source === 'market' && k.id === r.id)
 }
 
-/** What `chain` can install: kinds its `can` allows, less singles already installed. */
-export function available(chain: ChainRecord, installed: ContractView[], market?: Market): Kind[] {
+/** What a chain can install: every kind (the same on every chain; its contracts refuse what they refuse), less singles already installed. */
+export function available(_chain: ChainRecord, installed: ContractView[], market?: Market): Kind[] {
   const have = new Set(installed.map((c) => kindOf(c, market)))
-  return kinds(market).filter((k) => !k.can?.(chain) && !(k.single && have.has(k)))
+  return kinds(market).filter((k) => !(k.single && have.has(k)))
 }

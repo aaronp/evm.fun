@@ -22,14 +22,16 @@ const useSubmit = () => {
 
 /**
  * Register key: a key from one of `wallets` (read by `onKeys`, in the click) or a pasted address or 0x04 public key, its
- * name, and the wallet that holds it (as Add key picks one); keys already in `entries` aren't offered. `onRegister` rejects with the error.
+ * name, and the wallet that holds it (as Add key picks one); keys already in `entries` aren't offered. `prefill`: a key to start
+ * with, picked under `wallet` when that's known to hold it (a wallet that needs no popup), else pasted. `onRegister` rejects with the error.
  */
 export function RegisterKeyModal(p: {
   chain: string; entries: KeyEntryView[]; wallets: WalletOption[]; onKeys(wallet: string): Promise<KeyInfo[]>
-  onRegister(raw: string, name: string, wallet: string): Promise<void>; onClose(): void
+  onRegister(raw: string, name: string, wallet: string): Promise<void>; onClose(): void; prefill?: { key: Address; wallet?: string }
 }) {
   const { error, setError, busy, run } = useSubmit()
-  const k = useKeyPicker(p.wallets, p.onKeys, p.entries, () => setError(''))
+  const pre = p.prefill
+  const k = useKeyPicker(p.wallets, p.onKeys, p.entries, () => setError(''), pre?.key, pre && (pre.wallet ? { wallet: pre.wallet } : { paste: pre.key }))
   const ok = !busy && k.wallet !== undefined && k.name !== '' && k.raw !== ''
   const register = () => run(() => p.onRegister(k.raw, k.name, k.wallet!))
   return (

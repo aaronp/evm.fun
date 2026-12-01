@@ -3,7 +3,7 @@ import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, to
 import { privateKeyToAccount } from 'viem/accounts'
 import { Aliases, HttpApi } from '@evmb/contracts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { NodeClient, NodeError, accessTx, mined, setupTxs } from '../src/client'
+import { NodeClient, NodeError, accessTx, mined, prepareChain } from '../src/client'
 import { defaultMapping, mappingText, type Mapping } from '../src/api'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
@@ -45,7 +45,7 @@ beforeAll(async () => {
   const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
   const dump = await node.dumpState()
   await node.dispose()
-  await as(admin).createChain({ dump, setup: await setupTxs(admin, 0, 31337) })
+  await as(admin).createChain(await prepareChain(admin, dump))
   const { access, aliases } = await as(admin).info('root')
 
   const kvAbi = KeyValueStore.abi as Abi

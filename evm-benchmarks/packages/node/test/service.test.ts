@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { encodeDeployData, encodeFunctionData, keccak256, toBytes, toRlp, type Hex } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, toRlp, type Address, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { Aliases, ChainAccess } from '@evmb/contracts'
 import v1 from './ChainAccess.v1.json'
 import { ChainService, ServiceError } from '../src/service'
-import { claimTx, codeHash, inviteTx, mined, setupTxs } from '../src/client'
+import { claimTx, codeHash, inviteTx, mined, prepareChain } from '../src/client'
+import { freshDump } from '../scripts/bootstrap'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
 
@@ -22,15 +23,17 @@ beforeAll(async () => {
   const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, genesisTimestamp: BigInt(T0), engine: await createRevmEngine({ wasm }) })
   dump = await node.dumpState()
   await node.dispose()
+  prepared = await prepareChain(admin, dump)
 })
+let prepared: Awaited<ReturnType<typeof prepareChain>>
 
 // every service made here, disposed at the end: leaked wasm engines pile up across the whole bun test run
 const made: (ChainService | null)[] = []
 afterAll(() => Promise.all(made.map((s) => s?.dispose())))
 const keep = <T extends ChainService | null>(s: T) => (made.push(s), s)
 const open = (sql: ReturnType<typeof bunSql>, chainId = 'root') => ChainService.open(sql, wasm, { chainId }).then(keep)
-const create = (sql = bunSql(), setup?: Hex[], signer = me, chainId = 'root') =>
-  (async () => keep(await ChainService.create(sql, wasm, { chainId, signer, dump, setup: (setup ?? (await setupTxs(admin, 0, 31337))) as [Hex, Hex], timestamp: T0 + 100 })))()
+const create = (sql = bunSql(), chain: { dump: SerializedState; aliases: Address } = prepared, chainId = 'root') =>
+  (async () => keep(await ChainService.create(sql, wasm, { chainId, ...chain })))()
 
 const refused = async (p: Promise<unknown>) => {
   const e = await p.catch((x) => x)
@@ -38,32 +41,44 @@ const refused = async (p: Promise<unknown>) => {
   return e as ServiceError
 }
 
-test('create: head is dump head + 1 and admin is the signer', async () => {
+test('create: served as the dump is, with its own Aliases and the ChainAccess it names', async () => {
   const s = await create()
   const info = await s.info()
-  expect(info.head.number).toBe(dump.blocks.at(-1)!.number + 1)
+  expect(info.head.number).toBe(prepared.dump.blocks.at(-1)!.number)
   expect(info.admin.toLowerCase()).toBe(me)
   expect(info.chainId).toBe('root')
-  expect(info.access).toMatch(/^0x[0-9a-fA-F]{40}$/)
-  expect(info.aliases).toMatch(/^0x[0-9a-fA-F]{40}$/)
+  expect([info.access, info.aliases]).toEqual([prepared.access, prepared.aliases])
   expect(await s.canWrite(me)).toBe(true)
   expect(await s.canWrite(joiner.address)).toBe(false)
   expect(await s.nonceOf(me)).toBe(2)
 })
 
+test('create: a dump whose ChainAccess admin is another key is served as is (no signer check)', async () => {
+  const theirs = await prepareChain(joiner, dump)
+  const info = await (await create(bunSql(), theirs)).info()
+  expect(info.admin.toLowerCase()).toBe(joiner.address.toLowerCase())
+  expect(info.access).toBe(theirs.access)
+})
+
 describe('create refuses, and the sql holds no chain afterwards', () => {
-  const deploy = (nonce: number, data: Hex) => admin.signTransaction({ ...tx, nonce, data, gas: 3_000_000n })
-  const cases: [string, () => Promise<Hex[]>, number][] = [
-    ['setup signed by another key', () => setupTxs(joiner, 0, 31337), 403],
-    ['a third tx', async () => [...(await setupTxs(admin, 0, 31337)), await deploy(2, '0x00')], 400],
-    ['a reverting tx', async () => [await deploy(0, '0xfe'), (await setupTxs(admin, 0, 31337))[1]], 400],
-    ['a non-creation tx', async () => [(await setupTxs(admin, 0, 31337))[0], await admin.signTransaction({ ...tx, nonce: 1, to: joiner.address, gas: 21_000n })], 400],
-    ['an admin() that is not the signer', async () => [await deploy(0, encodeDeployData({ abi: [], bytecode: '0x00' } as never)), (await setupTxs(admin, 0, 31337))[1]], 403],
+  const NOT_ALIASES = 'aliases is not an Aliases contract in this chain'
+  // an Aliases whose access() is an EOA
+  const pointsAtEoa = async () => ({
+    dump: await freshDump([await admin.signTransaction({ ...tx, nonce: 0, data: encodeDeployData({ abi: Aliases.abi, bytecode: Aliases.bytecode, args: [joiner.address] }), gas: 3_000_000n })]),
+    aliases: getContractAddress({ from: admin.address, nonce: 0n }),
+  })
+  const cases: [string, () => Promise<{ dump: SerializedState; aliases: Address }>, string][] = [
+    ['aliases is an EOA', async () => ({ dump: prepared.dump, aliases: joiner.address }), NOT_ALIASES],
+    ['aliases is not an address', async () => ({ dump: prepared.dump, aliases: 'nope' as Address }), NOT_ALIASES],
+    ['aliases has no access() (a ChainAccess)', async () => ({ dump: prepared.dump, aliases: prepared.access }), NOT_ALIASES],
+    ['aliases.access() has no code', pointsAtEoa, NOT_ALIASES],
+    ['a bad dump', async () => ({ dump: { bogus: true } as never, aliases: prepared.aliases }), 'bad dump: '],
   ]
-  for (const [name, setup, status] of cases)
+  for (const [name, chain, error] of cases)
     test(name, async () => {
       const sql = bunSql()
-      expect((await refused(create(sql, await setup()))).status).toBe(status)
+      const e = await refused(create(sql, await chain()))
+      expect([e.status, e.message.startsWith(error)]).toEqual([400, true])
       expect(await open(sql)).toBeNull()
       // a retry on the same sql works
       expect((await (await create(sql)).info()).head.number).toBe(1)
@@ -95,32 +110,22 @@ describe('root chain: codes', () => {
     const blk = await s.submit(me, [await inviteTx(admin, 2, access, 'one-two-three-four', 3600, 1), await inviteTx(admin, 3, access, 'short-lived-code-x', 10, 2)], T0 + 200)
     expect(blk.head.number).toBe(2)
     expect(blk.results.map((r) => r.result)).toEqual(['mined', 'mined'])
-    expect(await s.redeem(joiner.address, await claimTx(joiner, 0, 'one-two-three-four', access), T0 + 201)).toEqual({ codeHash: codeHash('one-two-three-four') })
-    s.recordRedeem(codeHash('one-two-three-four'), joiner.address, 'chain-1', T0 + 202)
-    // claim's require is block.timestamp <= expiry: the expiry second itself still redeems
-    expect(await s.redeem(joiner.address, await claimTx(joiner, 1, 'short-lived-code-x', access), T0 + 210)).toEqual({ codeHash: codeHash('short-lived-code-x') })
+    expect((await s.join(joiner.address, await claimTx(joiner, 0, 'one-two-three-four', access), T0 + 201)).role).toBe('reader')
+        // claim's require is block.timestamp <= expiry: the expiry second itself still redeems
+    expect((await s.join(joiner.address, await claimTx(joiner, 1, 'short-lived-code-x', access), T0 + 210)).role).toBe('reader')
     const head = (await s.info()).head.number
-    const again = await refused(s.redeem(joiner.address, await claimTx(joiner, 2, 'one-two-three-four', access), T0 + 210))
+    const again = await refused(s.join(joiner.address, await claimTx(joiner, 2, 'one-two-three-four', access), T0 + 210))
     expect([again.status, again.message]).toEqual([403, 'bad, used or expired code'])
-    expect((await refused(s.redeem(joiner.address, await claimTx(joiner, 2, 'short-lived-code-x', access), T0 + 211))).status).toBe(403)
-    expect((await refused(s.redeem(joiner.address, await claimTx(joiner, 2, 'never-issued-code', access), T0 + 212))).status).toBe(403)
+    expect((await refused(s.join(joiner.address, await claimTx(joiner, 2, 'short-lived-code-x', access), T0 + 211))).status).toBe(403)
+    expect((await refused(s.join(joiner.address, await claimTx(joiner, 2, 'never-issued-code', access), T0 + 212))).status).toBe(403)
     // claim sent by someone else than the request signer
-    expect((await refused(s.redeem(me, await claimTx(joiner, 2, 'short-lived-code-x', access), T0 + 205))).status).toBe(403)
+    expect((await refused(s.join(me, await claimTx(joiner, 2, 'short-lived-code-x', access), T0 + 205))).status).toBe(403)
     expect((await s.info()).head.number).toBe(head)
-  })
-
-  test('codes lists the invite with usesLeft and the recorded redeem', async () => {
-    const codes = await s.codes()
-    expect(codes).toEqual([
-      { hash: codeHash('one-two-three-four'), expiry: T0 + 200 + 3600, usesLeft: 0, redeemed: [{ by: joiner.address, chainId: 'chain-1', at: T0 + 202 }] },
-      { hash: codeHash('short-lived-code-x'), expiry: T0 + 210, usesLeft: 1, redeemed: [] },
-    ])
   })
 
   test('open() reboots to the same info and head', async () => {
     const again = await open(sql)
     expect(await again!.info()).toEqual(await s.info())
-    expect(await again!.codes()).toEqual(await s.codes())
   })
 
   test('two concurrent redeems of a single-use code: one succeeds, one 403, one block', async () => {
@@ -128,7 +133,7 @@ describe('root chain: codes', () => {
     await s.submit(me, [await inviteTx(admin, 4, access, 'race-race-race-race', 3600, 1)], T0 + 300)
     const head = (await s.info()).head.number
     const claims = [await claimTx(joiner, 2, 'race-race-race-race', access), await claimTx(other, 0, 'race-race-race-race', access)]
-    const res = await Promise.allSettled([s.redeem(joiner.address, claims[0]!, T0 + 301), s.redeem(other.address, claims[1]!, T0 + 301)])
+    const res = await Promise.allSettled([s.join(joiner.address, claims[0]!, T0 + 301), s.join(other.address, claims[1]!, T0 + 301)])
     expect(res.filter((r) => r.status === 'fulfilled').length).toBe(1)
     const lost = res.find((r) => r.status === 'rejected') as PromiseRejectedResult
     expect([lost.reason.status, lost.reason.message]).toEqual([403, 'bad, used or expired code'])
@@ -149,27 +154,16 @@ describe('root chain: codes', () => {
     expect((await s.info()).head.number).toBe(head + 1)
   })
 
-  test('a reader/writer invite on root is not a deploy code → 403, no block', async () => {
-    const { access } = await s.info()
-    const data = encodeFunctionData({ abi: ChainAccess.abi, functionName: 'invite', args: [codeHash('reader-writer-only-code'), 3600n, 1, 3] })
-    await s.submit(me, [await admin.signTransaction({ ...tx, nonce: await s.nonceOf(me), to: access, data, gas: 300_000n })], T0 + 500)
-    const head = (await s.info()).head.number
-    const e = await refused(s.redeem(joiner.address, await claimTx(joiner, await s.nonceOf(joiner.address), 'reader-writer-only-code', access), T0 + 501))
-    expect([e.status, e.message]).toEqual([403, 'not a deploy code'])
-    expect((await s.info()).head.number).toBe(head)
-    expect(await s.canRead(joiner.address)).toBe(false)
-  })
-
-  test('a redeem that would revert in its block (too little gas) → 403, no block, the code still works', async () => {
+  test('a claim that would revert in its block (too little gas) → 403, no block, the code still works', async () => {
     const { access } = await s.info()
     await s.submit(me, [await inviteTx(admin, await s.nonceOf(me), access, 'low-gas-code', 3600, 1)], T0 + 600)
     const head = (await s.info()).head.number
     const nonce = await s.nonceOf(other.address)
     const low = await other.signTransaction({ ...tx, nonce, to: access, gas: 23_000n, data: encodeFunctionData({ abi: ChainAccess.abi, functionName: 'claim', args: ['low-gas-code'] }) })
-    const e = await refused(s.redeem(other.address, low, T0 + 601))
+    const e = await refused(s.join(other.address, low, T0 + 601))
     expect([e.status, e.message]).toEqual([403, 'bad, used or expired code'])
     expect((await s.info()).head.number).toBe(head)
-    expect(await s.redeem(other.address, await claimTx(other, nonce, 'low-gas-code', access), T0 + 602)).toEqual({ codeHash: codeHash('low-gas-code') })
+    expect((await s.join(other.address, await claimTx(other, nonce, 'low-gas-code', access), T0 + 602)).role).toBe('reader')
   })
 
   test('create on a sql that holds a chain → 409, the chain untouched', async () => {
@@ -294,7 +288,7 @@ test('a dumpState fault after mine answers 503 on submit; a commit fault answers
   await s.submit(me, [await inviteTx(admin, 2, access, 'dump-dump-dump-dump', 60, 1)], T0 + 601)
   const store = (s as unknown as { store: { commit: (...a: unknown[]) => void } }).store
   store.commit = () => { throw new Error('disk full') }
-  expect((await refused(s.redeem(joiner.address, await claimTx(joiner, 0, 'dump-dump-dump-dump', access), T0 + 602))).status).toBe(503)
+  expect((await refused(s.join(joiner.address, await claimTx(joiner, 0, 'dump-dump-dump-dump', access), T0 + 602))).status).toBe(503)
 })
 
 describe('deploy role', () => {
@@ -340,12 +334,12 @@ describe('deploy role', () => {
 
   test('old ChainAccess (previous bytecode) falls back to canWrite', async () => {
     const data = (abi: any, bytecode: Hex, args?: unknown[]) => encodeDeployData({ abi, bytecode, args } as never)
-    const access = (await import('viem')).getContractAddress({ from: admin.address, nonce: 0n })
+    const access = getContractAddress({ from: admin.address, nonce: 0n })
     const setup = [
       await admin.signTransaction({ ...tx, nonce: 0, data: data(v1.abi, v1.bytecode as Hex), gas: 3_000_000n }),
-      await admin.signTransaction({ ...tx, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 1_500_000n }),
-    ] as [Hex, Hex]
-    const s = await create(bunSql(), setup)
+      await admin.signTransaction({ ...tx, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 3_000_000n }),
+    ]
+    const s = await create(bunSql(), { dump: await freshDump(setup), aliases: getContractAddress({ from: admin.address, nonce: 1n }) })
     await expect((s as any).call(ChainAccess.abi, 'canDeploy', [me])).rejects.toBeDefined()
     await adminCall(s, 'addWriter', [joiner.address])
     expect(await s.acl.canDeploy(joiner.address)).toBe(true)
