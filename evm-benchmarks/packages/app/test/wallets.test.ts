@@ -306,11 +306,15 @@ describe('delete a key', () => {
     expect(off).toContain('title="This browser needs at least one key."')
     expect(off).toContain('disabled')
   })
-  test('the keys table links each key to its Key entry on the given chain', () => {
-    const h = renderToStaticMarkup(createElement(KeysTable, { rows: [{ address: A, label: '', algorithm: '', name: '', groups: '' }], label: 'W', withGroups: false, entries: { id: 'c1', name: 'Mine' } }))
-    expect(h).toContain('Key entry (Mine)')
-    expect(h).toContain(`href="?s=contracts&amp;on=c1&amp;app=keys&amp;sel=${A.toLowerCase()}"`)
-    expect(renderToStaticMarkup(createElement(KeysTable, { rows: [], label: 'W', withGroups: false }))).not.toContain('Key entry')
+  test('the keys table: a column per chain (header links to the chain), each cell the entry name or not registered, linked to Key entries', () => {
+    const use = (chain: string, name: string, entry?: string) => ({ chain, name, groups: [], ...(entry ? { entry: { name: entry, walletId: 'this-browser' } } : {}) })
+    const h = renderToStaticMarkup(createElement(KeysTable, { rows: [{ address: A, label: '', algorithm: '', name: '', groups: '' }, { address: B, label: '', algorithm: '', name: '', groups: '' }], label: 'W', withGroups: false,
+      uses: { [A.toLowerCase()]: [use('c1', 'default', 'My laptop')], [B.toLowerCase()]: [use('c1', 'default')] } }))
+    expect(h).toMatch(/<a [^>]*href="\?s=chains&amp;on=c1"[^>]*>default<\/a>/)
+    expect(h).toMatch(new RegExp(`href="\\?s=contracts&amp;on=c1&amp;app=keys&amp;sel=${A.toLowerCase()}"[^>]*>My laptop</a>`))
+    expect(h).toContain('not registered')
+    expect(h).not.toContain('Key entry')
+    expect(renderToStaticMarkup(createElement(KeysTable, { rows: [], label: 'W', withGroups: false }))).not.toContain('s=chains')
   })
   test('the keys table: a delete button per row (full address) with onAsk; none without; disabled for the only key', () => {
     const row = (address: Address) => ({ address, label: 'Passphrase', algorithm: '', name: '', groups: '' })

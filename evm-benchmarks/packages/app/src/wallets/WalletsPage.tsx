@@ -51,15 +51,19 @@ export function DeleteButton(p: { address: string; last: boolean; onClick(): voi
 
 /** The keys table: with `onOpen` and `onAsk` (only where keys can be deleted) rows open the drawer and show a hover trash button. */
 export function KeysTable(p: { rows: KeyRow[]; label: string; chain?: string; withGroups: boolean; open?: Address; onOpen?(a: Address): void; onAsk?(a: Address): void
-  /** each key links to its Key entry on this chain (`entries.id`, named `entries.name`) */
-  entries?: { id: string; name: string } }) {
+  /** a column per chain (`uses`: where each key is used, by lowercase address): the header links to the chain, each cell
+   * names the key's entry there (or `not registered`) and links to it in Key entries */
+  uses?: Record<string, KeyUse[]> }) {
+  const chains = [...new Map(Object.values(p.uses ?? {}).flat().map((u) => [u.chain, u.name])).entries()]
   // Protection only when the wallet labels its keys (This browser: how each is protected)
   const columns = [{ title: 'Key', cell: keyCell }, ...(p.rows.some((r) => r.label) ? [{ title: 'Protection', cell: protectionCell }] : []), ...(p.withGroups ? [
     { title: 'Algorithm', cell: (r: KeyRow) => r.algorithm },
     { title: 'Name', cell: (r: KeyRow) => r.name === 'unregistered' ? <span style={{ color: C.muted }}>{r.name}</span> : r.name },
     { title: `In key groups (${p.chain})`, cell: (r: KeyRow) => r.groups },
-  ] : []), ...(p.entries ? [{ title: `Key entry (${p.entries.name})`, cell: (r: KeyRow) =>
-    <NavLink to={{ s: 'contracts', on: p.entries!.id, app: 'keys', sel: r.address.toLowerCase() }}>Open ›</NavLink> }] : [])]
+  ] : []), ...chains.map(([id, name]) => ({ key: `chain:${id}`, title: <NavLink to={{ s: 'chains', on: id }}>{name}</NavLink>, cell: (r: KeyRow) => {
+    const e = p.uses?.[r.address.toLowerCase()]?.find((u) => u.chain === id)?.entry
+    return <NavLink to={{ s: 'contracts', on: id, app: 'keys', sel: r.address.toLowerCase() }}>{e ? e.name || '—' : <span style={{ color: C.muted }}>not registered</span>}</NavLink>
+  } }))]
   return <Table rows={p.rows} columns={columns} empty={`${p.label} holds no keys it can list.`}
     {...(p.onOpen && p.onAsk ? { onSelect: (r: KeyRow) => p.onOpen!(r.address), selected: (r: KeyRow) => r.address === p.open,
       rowAction: (r: KeyRow) => <DeleteButton address={r.address} last={p.rows.length < 2} onClick={() => p.onAsk!(r.address)} /> } : {})} />
@@ -123,8 +127,6 @@ export function WalletPage(p: {
   /** forget a key (only for the wallet the app owns): its rows open a drawer with Delete key */
   onDelete?(a: Address): Promise<void>
   chain?: string; groups?: KeyGroupView[]; groupsError?: string; onLoadGroups?(): void
-  /** the chain whose Key entries each key links to */
-  entries?: { id: string; name: string }
   /** name this wallet on this device (blank: its own name) */
   onRename?(name: string): void
   /** This browser: a key's drawer changes its protection and shows where it's used */
@@ -151,6 +153,16 @@ export function WalletPage(p: {
   }
   const ready = !p.connects || keys !== undefined
   const rows = keyRows(keys ?? [], p.groups)
+  // where each key is used, one column per chain (keyUse: one entry read and one index read per chain)
+  const [uses, setUses] = useState<Record<string, KeyUse[]>>()
+  const addrs = (keys ?? []).map((k) => k.address.toLowerCase()).join()
+  useEffect(() => {
+    if (!p.keyUse || !keys?.length) return setUses(undefined)
+    let live = true
+    Promise.all(keys.map((k) => p.keyUse!(k.address).then((u) => [k.address.toLowerCase(), u] as const)))
+      .then((all) => { if (live) setUses(Object.fromEntries(all)) }, () => { if (live) setUses(undefined) })
+    return () => { live = false }
+  }, [addrs, p.keyUse])
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: '28px 24px 64px', display: 'flex', flexDirection: 'column', gap: 20 }}>
       <section style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
@@ -189,7 +201,7 @@ export function WalletPage(p: {
           : p.chain && !p.groups && p.onLoadGroups && <div><button type="button" onClick={p.onLoadGroups} className="hov" style={S.secondary()}>Show key groups</button></div>}
         {!ready ? muted(`Connect to read ${p.label}’s keys.`)
           : keys === undefined ? muted('Reading the wallet’s keys…')
-          : <KeysTable rows={rows} label={p.label} chain={p.chain} withGroups={!!p.groups} entries={p.entries} open={open} onOpen={p.onDelete && setOpen} onAsk={p.onDelete && setAsking} />}
+          : <KeysTable rows={rows} label={p.label} chain={p.chain} withGroups={!!p.groups} uses={uses} open={open} onOpen={p.onDelete && setOpen} onAsk={p.onDelete && setAsking} />}
       </section>
       {p.onDelete && asking && <DeleteKeyModal address={asking} groups={p.groups} chain={p.chain} onDelete={(a) => p.onDelete!(a).then(() => read())}
         onDone={() => { if (open === asking) setOpen(undefined); setAsking(undefined) }} onClose={() => setAsking(undefined)} />}

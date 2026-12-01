@@ -540,7 +540,6 @@ export function App() {
             onDelete={w.id === THIS_BROWSER ? s.removeKey : undefined}
             onRename={(name) => s.renameWallet(w.id, name)}
             onReprotect={w.id === THIS_BROWSER ? s.reprotect : undefined} keyUse={keyUse}
-            entries={(chain ?? (chains.length === 1 ? chains[0] : undefined)) && { id: (chain ?? chains[0]!).id, name: (chain ?? chains[0]!).name }}
             chain={chain?.name} groups={read?.groupsError ? undefined : read?.groups} groupsError={read?.groupsError}
             onLoadGroups={chain && showsIdentity(chain.status) && !read ? () => loadIdentity(ws!, chain.id) : undefined} />
         })()}

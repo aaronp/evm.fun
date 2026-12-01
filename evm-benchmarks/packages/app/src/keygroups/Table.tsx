@@ -6,7 +6,7 @@ const plus = <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke=
 const cell = { padding: '12px 16px', textAlign: 'left', verticalAlign: 'middle' } as const
 
 /** The tables' one style (the cards' bordered rows): a header of `columns`' titles, a row per item, `empty` when none; `action` sits under it. */
-export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[]; rows: T[]; empty: string; action?: { label: string; onClick(): void; disabled?: string }
+export function Table<T>(p: { columns: { title: ReactNode; key?: string; cell(r: T): ReactNode }[]; rows: T[]; empty: string; action?: { label: string; onClick(): void; disabled?: string }
   /** a round ＋ above the table; `disabled` is the tooltip reason it can't be used */
   add?: { label: string; onClick(): void; disabled?: string }
   /** rows open a detail (a click, Enter or Space); `selected` marks the open one */
@@ -25,7 +25,7 @@ export function Table<T>(p: { columns: { title: string; cell(r: T): ReactNode }[
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14, color: C.text }}>
           <thead>
             <tr style={{ background: '#F9FAFB' }}>
-              {p.columns.map((c) => <th key={c.title} scope="col" style={{ ...cell, fontSize: 12, fontWeight: 600, color: C.muted }}>{c.title}</th>)}
+              {p.columns.map((c) => <th key={c.key ?? String(c.title)} scope="col" style={{ ...cell, fontSize: 12, fontWeight: 600, color: C.muted }}>{c.title}</th>)}
               {p.rowAction && <th aria-hidden="true" style={cell} />}
             </tr>
           </thead>
