@@ -439,10 +439,8 @@ export function App() {
       closeDeploy(id)
       s.setNotice({ text: `${c.name} is deployed. Only you have access so far.`, kind: 'ok' })
     } catch (e) {
-      const after = afterDeployError(ws!.chains().find((c) => c.id === id)?.status, text(e))
-      if (!after.close) throw e
+      if (!afterDeployError(ws!.chains().find((c) => c.id === id)?.status).close) throw e
       closeDeploy(id)
-      if (after.notice) s.setNotice({ text: refusalCopy(after.notice), kind: 'warn' })
     }
   }
   const save = async (id: string, name: string, desc: string) => {
@@ -453,9 +451,8 @@ export function App() {
   }
   const retry = (id: string) => {
     setRetrying(true)
-    const copy = chains.find((c) => c.id === id)?.status === 'deployed'
     ws!.retryDeploy(id).then(
-      (c) => s.setNotice({ text: copy ? `Copied names to ${c.name}.` : `${c.name} is deployed. Only you have access so far.`, kind: 'ok' }),
+      (c) => s.setNotice({ text: `${c.name} is deployed. Only you have access so far.`, kind: 'ok' }),
       (e) => { if (text(e) !== 'cancelled') s.setNotice({ text: refusalCopy(text(e)), kind: 'warn' }) },
     ).finally(() => setRetrying(false))
   }

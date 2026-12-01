@@ -143,7 +143,8 @@ describe('the approval page', () => {
 
   test('a local chain picked: Works after you deploy. under the picker (sites reach chains through the server)', () => {
     const chains = [{ id: 'c1', name: 'Ledger', local: true }, { id: 'c2', name: 'Notes' }]
-    expect(form({ chains, chain: 'c1' })).toContain('Works after you deploy and set up identity there.')
+    expect(form({ chains, chain: 'c1' })).toContain('Works after you deploy.')
+    expect(form({ chains, chain: 'c1' })).not.toContain('set up identity there')
     expect(form({ chains, chain: 'c2' })).not.toContain('Works after you deploy')
   })
 

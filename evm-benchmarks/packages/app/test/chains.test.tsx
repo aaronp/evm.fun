@@ -79,11 +79,10 @@ describe('chains', () => {
     expect(d).toContain('value="205 117"')
   })
 
-  test('a failed deploy: unfinished closes; deployed (names not copied) closes with the reason; else the modal shows it', () => {
-    expect(afterDeployError('unfinished', 'create failed')).toEqual({ close: true })
-    expect(afterDeployError('deployed', 'names not copied: x')).toEqual({ close: true, notice: 'names not copied: x' })
-    expect(afterDeployError('local', 'code expired')).toEqual({ close: false })
-    expect(afterDeployError(undefined, 'x')).toEqual({ close: false })
+  test('a failed deploy: unfinished closes; else the modal shows it', () => {
+    expect(afterDeployError('unfinished')).toEqual({ close: true })
+    expect(afterDeployError('local')).toEqual({ close: false })
+    expect(afterDeployError(undefined)).toEqual({ close: false })
   })
 
   test('a modal that can\'t close (deploy in flight) disables Close and Cancel', () => {

@@ -97,11 +97,10 @@ describe('contract panels', () => {
     expect(typeOf(v('kv@1', 'ledger'))).toBe('Custom')
   })
 
-  test('a deployed chain whose names weren\'t copied offers Retry copying names', () => {
+  test('a deployed chain offers no Retry: nothing is copied at deploy', () => {
     const c: ChainRecord = { id: 'c1', name: 'Household', desc: '', createdAt: 0, status: 'deployed', deployedAt: 0, error: 'names not copied: x' }
     const h = html(<ChainDetail chain={c} me={me} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
-    expect(h).toContain('names not copied: x')
-    expect(h).toContain('>Retry copying names</button>')
-    expect(html(<ChainDetail chain={{ ...c, error: undefined }} me={me} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)).not.toContain('Retry copying names')
+    expect(h).not.toContain('names not copied')
+    expect(h).not.toContain('Retry')
   })
 })

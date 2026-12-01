@@ -119,11 +119,13 @@ test("a 403 on another admin's retry (the grant isn't its) resets the record to 
 test("a deployed chain's admin is a few signed reads through the worker: no state download", async () => {
   const a = await open(A.a.address)
   const { id } = await a.deploy((await a.createChain('light', '')).id, { code: await w.issue() })
+  const admins = (await a.contracts(id)).find((c) => c.name === 'admins')!.address
   const real = Follower.open
   let opens = 0
   Follower.open = (...args) => (opens++, real(...args))
   try {
-    expect(await a.adminOf(id)).toEqual({ ok: true, admin: A.a.address })
+    // the chain's own `admins` governs it on the worker, as it did locally
+    expect(await a.adminOf(id)).toEqual({ ok: true, admin: admins, group: 'admins' })
     const v = await (await open(B.a.address)).adminOf(id).catch((e) => e.message)
     expect(v).toBe('no access to this chain')
   } finally { Follower.open = real }

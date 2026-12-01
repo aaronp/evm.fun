@@ -3,7 +3,7 @@ import { hexToBytes, keccak256, toBytes, type Abi, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { MintableToken } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
-import { MemoryFollowerStore, NodeClient } from '@evmb/node'
+import { MemoryFollowerStore } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, sha256Hex } from '../src'
 import { startWorker, wasm, noWallets } from './harness'
 
@@ -29,25 +29,20 @@ beforeAll(async () => {
 })
 afterAll(() => w.stop())
 
-/** NodeClient.submit replaced by `fn` (given the real one) while `run` runs. */
-async function withSubmit<A>(fn: (real: NodeClient['submit'], c: NodeClient, id: string, txs: `0x${string}`[]) => ReturnType<NodeClient['submit']>, run: () => Promise<A>) {
-  const real = NodeClient.prototype.submit
-  NodeClient.prototype.submit = function (this: NodeClient, id, txs) { return fn(real, this, id, txs) }
-  try { return await run() } finally { NodeClient.prototype.submit = real }
-}
-
-describe('deploying a local chain copies its names', () => {
-  test('two installs → the cloud chain lists both, same targets and recipes; aliases cleared', async () => {
+describe('deploying a local chain keeps its names', () => {
+  test('two installs → the cloud chain is served with the local Aliases: both listed, same targets and recipes; aliases cleared', async () => {
     const a = await open(A.a.address)
     const { id } = await a.createChain('two', '')
     await a.install(id, token('one'))
     await a.install(id, token('two'))
     const local = await a.contracts(id)
+    const aliases = (await record(id)).aliases
     const c = await a.deploy(id, { code: await w.issue() })
     expect(c).toMatchObject({ status: 'deployed' })
     expect(c.error).toBeUndefined()
     expect(c.aliases).toBeUndefined()
     expect((await record(id)).aliases).toBeUndefined()
+    expect((await w.as(A.a).info(id)).aliases).toBe(aliases!)
     const cloud = await a.contracts(id)
     expect(cloud.map(({ name, address, recipe, params }) => ({ name, address, recipe, params })))
       .toEqual(local.map(({ name, address, recipe, params }) => ({ name, address, recipe, params })))
@@ -89,35 +84,6 @@ describe('deploying a local chain copies its names', () => {
     await expect(b.deploy(id, { code })).rejects.toThrow('Only members of admins can add here.')
     expect(prompts).toBe(0)
     expect((await record(id)).status).toBe('local')
-  })
-
-  test('a copy that fails → deployed with names not copied; retry copies only the missing name', async () => {
-    const a = await open(A.a.address)
-    const { id } = await a.createChain('copy-fails', '')
-    await a.install(id, token('one'))
-    await a.install(id, token('two'))
-    const local = (await record(id)).aliases
-    const code = await w.issue()
-    // the copy's submit lands only its first register, then fails
-    await withSubmit(async (real, c, chain, txs) => {
-      await real.call(c, chain, txs.slice(0, 1))
-      throw new Error('boom')
-    }, () => expect(a.deploy(id, { code })).rejects.toThrow('names not copied: boom'))
-    expect(await record(id)).toMatchObject({ status: 'deployed', error: 'names not copied: boom', aliases: local })
-    expect((await a.contracts(id)).map((c) => c.name)).toEqual(['admins'])
-    const sent: number[] = []
-    // locked: the copy retry unlocks (one prompt) before its signed admin check, so no SignInNeeded
-    keys.lock()
-    prompts = 0
-    const c = await withSubmit((real, cl, chain, txs) => (sent.push(txs.length), real.call(cl, chain, txs)), () => a.retryDeploy(id))
-    expect(prompts).toBe(1)
-    expect(sent).toEqual([BUNDLE.length + 1])
-    expect(c.status).toBe('deployed')
-    expect(c.error).toBeUndefined()
-    expect(c.aliases).toBeUndefined()
-    expect(await record(id)).toEqual(c)
-    expect((await a.contracts(id)).map((c) => c.name)).toEqual([...BUNDLE, 'one', 'two'])
-    await expect(a.retryDeploy(id)).rejects.toThrow(`chain ${id} is deployed, not unfinished`)
   })
 })
 

@@ -95,7 +95,7 @@ export function AccessSection(p: {
         <span style={{ flex: '1 1 260px', minWidth: 0, fontFamily: FONT.mono, fontSize: 13, color: C.text, userSelect: 'all', overflowWrap: 'anywhere' }}>{link}</span>
         <button type="button" onClick={() => void navigator.clipboard?.writeText(link).catch(() => {})} className="hov" style={{ ...S.secondary(true), minHeight: 36, padding: '0 12px', fontSize: 13 }}>Copy link</button>
       </div>
-      {p.local && <span style={{ fontSize: 13, color: C.muted }}>Works after you deploy. Access you grant here doesn’t carry over yet.</span>}
+      {p.local && <span style={{ fontSize: 13, color: C.muted }}>Works after you deploy.</span>}
     </section>
   )
 }

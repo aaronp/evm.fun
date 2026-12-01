@@ -11,7 +11,7 @@ export type ChainRecord = {
   status: 'local' | 'unfinished' | 'deployed' | 'shared'; dump?: SerializedState; deployedAt?: number; error?: string
   /** the key that sent its deploy (its grant is that key's), or a local chain's first install; none on records from before it was kept */
   by?: Address
-  /** a local chain's own Aliases, set up by its first install (the cloud chain gets its own at deploy) */
+  /** a local (or unfinished) chain's own Aliases, set up at createChain; the deploy sends it and the worker serves the chain through it */
   aliases?: Address
   /** shared records: every key on this browser that added it (one record per chain id) */
   sharedBy?: Address[]

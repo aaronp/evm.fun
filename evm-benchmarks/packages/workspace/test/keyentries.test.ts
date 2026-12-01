@@ -3,7 +3,7 @@ import { hexToBytes, keccak256, toBytes, toHex, type Abi, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { KeyEntries, KeyGroup, Policy } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider, type KeyVault } from '@evmb/keys'
-import { MemoryFollowerStore } from '@evmb/node'
+import { MemoryFollowerStore, prepareChain } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
 import { createNode } from 'webevm'
@@ -36,6 +36,13 @@ const bare = async () => {
   await storage.save({ id, name: 'bare', desc: '', createdAt: Date.now(), status: 'local', dump })
   return id
 }
+/** A local chain with only ChainAccess and Aliases (A their admin), none of the bundle: deployable. */
+const unbundled = async () => {
+  const { dump, aliases } = await prepareChain(A)
+  const id = crypto.randomUUID()
+  await storage.save({ id, name: 'unbundled', desc: '', createdAt: Date.now(), status: 'local', by: A.address, aliases, dump })
+  return id
+}
 const admins = async (ws: Workspace, id: string) => (await ws.keyGroups(id)).find((g) => g.name === 'admins')!
 
 beforeAll(async () => {
@@ -65,7 +72,7 @@ test('create is all or nothing', async () => {
 
 test('setupChain resumes', async () => {
   const ws = await open()
-  const id = (await ws.deploy(await bare(), { code: await w.issue() })).id
+  const id = (await ws.deploy(await unbundled(), { code: await w.issue() })).id
   expect(await ws.chainSetup(id)).toBe('missing')
   // interrupted after `policy`, before the rule
   const g = await ws.install(id, await builtin('admins', KeyGroup, 'key-group', [A.address, salt()]))
@@ -99,7 +106,7 @@ test('unregistered keys read without errors', async () => {
   await ws.write(id, keysAt, KeyEntries.abi, 'remove', [A.address])
   expect((await admins(ws, id)).keys).toEqual([{ key: A.address, ...unregistered, addedAt: expect.any(Number) }])
   // a cloud chain without the bundle
-  const bareId = (await ws.deploy(await bare(), { code: await w.issue() })).id
+  const bareId = (await ws.deploy(await unbundled(), { code: await w.issue() })).id
   await ws.install(bareId, await builtin('team', KeyGroup, 'key-group', [X, salt()]))
   expect(await ws.chainSetup(bareId)).toBe('missing')
   expect((await ws.keyGroups(bareId)).map((g) => g.keys)).toEqual([[{ key: X, ...unregistered, addedAt: expect.any(Number) }]])

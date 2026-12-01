@@ -3,7 +3,7 @@ import { keccak256, toBytes } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, NodeClient, mined } from '@evmb/node'
-import { MemoryWorkspaceStorage, Workspace, type ChainRecord } from '../src'
+import { MemoryWorkspaceStorage, PREDATES, Workspace, type ChainRecord } from '../src'
 import { startWorker, wasm, noWallets } from './harness'
 
 const sueKey = keccak256(toBytes('w-sue')), sue = privateKeyToAccount(sueKey)
@@ -55,8 +55,9 @@ describe('Workspace', () => {
     expect(c.status).toBe('deployed')
     expect(c.deployedAt).toBeNumber()
     const info = await as(sue).info(id)
-    expect(info.admin).toBe(sue.address)
-    // the bootstrap's names copied to the cloud Aliases (a block after the record's dump)
+    // the chain's own ChainAccess, governed by its `admins` as it was locally
+    expect(info.admin).toBe((await ws.contracts(id)).find((x) => x.name === 'admins')!.address)
+    // the chain's own Aliases, as it was locally
     expect((await ws.contracts(id)).map((x) => x.name)).toEqual(['admins', 'policy', 'keys'])
     expect(get(await open(), id).status).toBe('deployed')
     const f = await ws.follower(id)
@@ -73,6 +74,18 @@ describe('Workspace', () => {
     expect(get(ws, id).status).toBe('local')
   })
 
+  test('a local chain from before plan 38 (no Aliases) → refused with the predates copy, nothing sent', async () => {
+    const id = crypto.randomUUID()
+    await storage.save({ id, name: 'old', desc: '', createdAt: Date.now(), status: 'local', dump: (await (await open()).createChain('scratch', '')).dump })
+    const ws = await open()
+    const real = globalThis.fetch
+    let calls = 0
+    globalThis.fetch = ((...a: Parameters<typeof fetch>) => (calls++, real(...a))) as typeof fetch
+    try { await expect(ws.deploy(id, { code: 'ABCDEFGH' })).rejects.toThrow(PREDATES) } finally { globalThis.fetch = real }
+    expect(calls).toBe(0)
+    expect(get(ws, id).status).toBe('local')
+  })
+
   test('a bad code is refused before any request', async () => {
     const ws = await open()
     const { id } = await ws.createChain('bad', '')
@@ -83,33 +96,32 @@ describe('Workspace', () => {
     expect(calls).toBe(0)
   })
 
-  test('create fails after redeem (corrupt the dump) → unfinished; retryDeploy → deployed', async () => {
+  test('create fails after redeem (aliases not an Aliases) → unfinished; retryDeploy → deployed', async () => {
     let ws = await open()
     const rec = await ws.createChain('flaky', '')
-    const bad = structuredClone(rec.dump!)
-    bad.chainId = 1 // loads locally; the worker refuses the set-up txs (signed for 31337)
-    await storage.save({ ...rec, dump: bad })
-    ws = await open()
     const code = await issue()
-    await expect(ws.deploy(rec.id, { code })).rejects.toThrow('chain not created: ')
+    const real = NodeClient.prototype.createChain
+    NodeClient.prototype.createChain = function (this: NodeClient, r) { return real.call(this, { ...r, aliases: sue.address }) }
+    try { await expect(ws.deploy(rec.id, { code })).rejects.toThrow('chain not created: aliases is not an Aliases contract in this chain') } finally { NodeClient.prototype.createChain = real }
     expect(get(ws, rec.id).status).toBe('unfinished')
     expect(get(ws, rec.id).error).toStartWith('chain not created: ')
-    await storage.save({ ...get(ws, rec.id), dump: rec.dump })
     ws = await open()
     expect(get(ws, rec.id).status).toBe('unfinished')
     const c = await ws.retryDeploy(rec.id)
     expect(c.status).toBe('deployed')
     expect(c.error).toBeUndefined()
-    expect((await as(sue).info(rec.id)).admin).toBe(sue.address)
+    expect((await as(sue).info(rec.id)).aliases).toBe(rec.aliases!)
     // the use was spent once, by the first attempt
     await expect(ws.deploy((await ws.createChain('again', '')).id, { code })).rejects.toThrow('code used up')
   })
 
   test('retryDeploy: 409 (an earlier attempt landed) → deployed; 403 (no grant) → local again', async () => {
     let ws = await open()
-    const landed = await ws.deploy((await ws.createChain('landed', '')).id, { code: await issue() })
+    const made = await ws.createChain('landed', '')
+    const landed = await ws.deploy(made.id, { code: await issue() })
     const never = await ws.createChain('never', '')
-    for (const c of [landed, never]) await storage.save({ ...c, status: 'unfinished', error: 'network' } as ChainRecord)
+    // an unfinished record keeps its local Aliases (only a deployed one drops it)
+    for (const c of [{ ...landed, aliases: made.aliases }, never]) await storage.save({ ...c, status: 'unfinished', error: 'network' } as ChainRecord)
     ws = await open()
     const c = await ws.retryDeploy(landed.id)
     expect(c.status).toBe('deployed')
@@ -141,7 +153,7 @@ describe('Workspace', () => {
     try { await expect(ws.deploy(id, { code: await issue() })).rejects.toThrow('internal error') } finally { root.isDeployAllowed = real; console.error = err }
     expect(get(ws, id)).toMatchObject({ status: 'unfinished', error: 'internal error', by: sue.address })
     expect((await ws.retryDeploy(id)).status).toBe('deployed')
-    expect((await as(sue).info(id)).admin).toBe(sue.address)
+    expect((await as(sue).info(id)).admin).toBe((await ws.contracts(id)).find((x) => x.name === 'admins')!.address)
   })
 
   test('a non-admin\'s retry of an unfinished deploy is refused, nothing sent, the record kept', async () => {

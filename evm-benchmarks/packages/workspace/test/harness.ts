@@ -3,10 +3,8 @@ import { encodeFunctionData, keccak256, toBytes, type Abi, type Address } from '
 import { privateKeyToAccount } from 'viem/accounts'
 import { KeyEntries } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
-import { ChainHost, MemoryFollowerStore, NodeClient, ensureRootIdentity, handle, issueTx, mined, setupTxs, type ChainHandleLike } from '@evmb/node'
+import { ChainHost, MemoryFollowerStore, NodeClient, ensureRootIdentity, handle, issueTx, mined, prepareChain, type ChainHandleLike } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
-import { createNode } from 'webevm'
-import { createRevmEngine } from 'webevm/revm'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
 import { bunSql } from '../../node/test/bunSql'
 import { wasm } from '../../node/test/workload'
@@ -28,10 +26,7 @@ export async function startWorker() {
   const srv = Bun.serve({ port: 0, fetch: (r) => handle(r, { chain: chainHost }) })
   const url = `http://localhost:${srv.port}`
   const as = (a: typeof admin) => new NodeClient(url, a)
-  const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
-  const dump = await node.dumpState()
-  await node.dispose()
-  await as(admin).createChain({ dump, setup: await setupTxs(admin, 0, 31337) })
+  await as(admin).createChain(await prepareChain(admin))
   const { onboarding: onb, admin: me } = await ensureRootIdentity(as(admin), admin)
   const access = (await as(admin).health()).root!.access
   let n = 0

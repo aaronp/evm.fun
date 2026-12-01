@@ -4,7 +4,7 @@ import { keccak256, toBytes, type Abi, type Address } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { KeyGroup } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
-import { MemoryFollowerStore } from '@evmb/node'
+import { MemoryFollowerStore, NodeClient } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { memoryWallet } from '@mychain/signer/memory'
 import { localWallet } from '@mychain/wallet-local'
@@ -69,3 +69,21 @@ test('root: identity works as before', async () => {
   const r = await (await open(admin.address)).identity('root')
   expect(r).toMatchObject({ keyGroup: w.me, on: true })
 })
+
+test('deploy keeps the chain: the same admins, reader, identity and sessions in force on the worker; no names copied, nothing to retry', async () => {
+  await ws.grant(id, R.a.address, 'read')
+  const view = async () => ({ admin: await ws.adminOf(id), access: await ws.access(id), identity: await ws.identity(id), sessions: await ws.sessions(id), contracts: await ws.contracts(id) })
+  const before = await view()
+  const real = NodeClient.prototype.submit
+  const submits: string[] = []
+  NodeClient.prototype.submit = function (this: NodeClient, chain, txs) { submits.push(chain); return real.call(this, chain, txs) }
+  let c
+  try { c = await ws.deploy(id, { code: await w.issue() }) } finally { NodeClient.prototype.submit = real }
+  expect(c.status).toBe('deployed')
+  expect(c.error).toBeUndefined()
+  expect(submits).not.toContain(id)
+  expect(await view()).toEqual(before)
+  // the reader's grant is the deployed chain's own ChainAccess: R reads it through the worker
+  expect((await w.as(R.a).info(id)).head.number).toBeGreaterThan(0)
+  await expect(ws.retryDeploy(id)).rejects.toThrow(`chain ${id} is deployed, not unfinished`)
+}, 60_000)

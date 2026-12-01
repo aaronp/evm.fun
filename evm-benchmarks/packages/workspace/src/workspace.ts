@@ -341,6 +341,8 @@ export class Workspace {
       if (code !== undefined && !isValidCode(code)) throw new Error('bad code')
       const c = await this.stored(id)
       if (c.status !== 'local') throw new Error(`chain ${id} is ${c.status}, not local`)
+      // no Aliases: a chain from before plan 38, with nothing of ours for the worker to serve it through
+      if (!c.aliases) throw new Error(PREDATES)
       await this.admitted(id)
       await this.unlock(`Deploy ${c.name}`)
       const root = await this.rootInfo()
@@ -350,28 +352,15 @@ export class Workspace {
     })
   }
 
-  /**
-   * Resend an unfinished deploy without the redeem (the grant may exist from the first attempt); on a deployed chain whose
-   * names weren't copied, copy the ones still missing.
-   */
+  /** Resend an unfinished deploy without the redeem (the grant may exist from the first attempt). */
   retryDeploy(id: string): Promise<ChainRecord> {
     return this.once(id, async () => {
       const c = await this.stored(id)
-      const copy = c.status === 'deployed' && !!c.error?.startsWith('names not copied')
-      if (c.status !== 'unfinished' && !copy) throw new Error(`chain ${id} is ${c.status}, not unfinished`)
-      // the copy's admin check is a signed cloud read: unlock first; an unfinished chain's reads its dump, refused before any prompt
-      if (copy) await this.unlock(`Deploy ${c.name}`)
+      if (c.status !== 'unfinished') throw new Error(`chain ${id} is ${c.status}, not unfinished`)
+      // refused before any prompt: an unfinished chain's admin check reads its dump
       await this.admitted(id)
-      if (!copy) await this.unlock(`Deploy ${c.name}`)
-      if (!copy) return this.send(id)
-      return this.serial(async () => {
-        const r = await this.stored(id)
-        // the record's dump (the deploy's reply) holds the local Aliases as sent
-        const failed = await this.copyNames(this.client(`Copy names to ${r.name}`), id, r.dump!, r.aliases!)
-        if (failed) { await this.put({ ...r, error: failed }); throw new Error(failed) }
-        const { error: _, aliases: _a, ...rest } = await this.stored(id)
-        return this.put(rest)
-      }, id)
+      await this.unlock(`Deploy ${c.name}`)
+      return this.send(id)
     })
   }
 
@@ -1342,7 +1331,8 @@ export class Workspace {
   private changed() { for (const fn of this.listeners) fn() }
 
   /**
-   * POST /chains with the chain's dump and set-up txs, plus a redeem of `code` if given; all signed in one key scope.
+   * POST /chains with the chain's dump and its own Aliases (the worker serves it through them and their ChainAccess), plus
+   * a redeem of `code` if given, signed by my key.
    * After the txs on the chain before it (an install queued first is in the dump sent).
    */
   private send(id: string, redeem?: { code: string; onboarding: Address }): Promise<ChainRecord> {
@@ -1355,56 +1345,31 @@ export class Workspace {
     }, id)
   }
 
-  /**
-   * Register on cloud chain `id`'s Aliases, in one submit, each name of the local Aliases at `local` in `dump` it lacks
-   * (same target, recipe, params, access). Its failure as `names not copied: <reason>`, else none.
-   */
-  private async copyNames(client: NodeClient, id: string, dump: SerializedState, local: Address): Promise<string | undefined> {
-    const { me, wasm } = this.o
-    try {
-      const want = await withNode(wasm, dump, (n) => names(reader(n), me, local))
-      const { aliases } = await client.info(id)
-      const f = await Follower.open(client, id, wasm)
-      let have: Alias[]
-      try { have = await names(f, me, aliases) } finally { await f.dispose() }
-      const missing = want.filter((a) => !have.some((h) => h.name === a.name))
-      if (!missing.length) return
-      const nonce = await client.nonce(id)
-      const txs = await Promise.all(missing.map((a, i) => client.account!.signTransaction({ ...TX, nonce: nonce + i, to: aliases, data: register(a), gas: registerGas(a.params) })))
-      mined(await client.submit(id, txs))
-    } catch (e) { return `names not copied: ${message(e)}` }
-  }
-
   private async create(c: ChainRecord, onRoot?: { code: string; onboarding: Address }): Promise<ChainRecord> {
     const code = onRoot?.code
-    const { keys, me, workerUrl, wasm } = this.o
+    const { keys, me, workerUrl } = this.o
     const dump = c.dump!
-    const nonce = await withNode(wasm, dump, (n) => nonceOf(n, me))
-    let sent = false, failed: string | undefined, deployed: ChainRecord
+    let sent = false
     const { error: _, ...base } = { ...c, by: me }
     // the name and description as they are by then (a rename may have landed while this ran)
     const rest = async () => { const { name, desc } = await this.stored(c.id); return { ...base, name, desc } }
     try {
       const r = await (await keys.resolve(me, `Deploy ${c.name}`)).withSigner(async (account) => {
         const client = new NodeClient(workerUrl, account)
-        const setup = await setupTxs(account, nonce, CHAIN_ID)
         let redeem
         if (onRoot) redeem = await redeemTx(account, await client.nonce('root'), onRoot.onboarding, onRoot.code, c.id)
         sent = true
-        let created
         try {
-          created = await client.createChain({ chainId: c.id, dump, setup, redeem })
+          return await client.createChain({ chainId: c.id, dump, aliases: c.aliases!, redeem })
         } catch (e) {
           // a retry finding the chain: an earlier attempt landed
           if (code || !(e instanceof NodeError && e.status === 409)) throw e
-          created = await client.state(c.id)
+          return client.state(c.id)
         }
-        if (c.aliases) failed = await this.copyNames(client, c.id, dump, c.aliases)
-        return created
       })
-      // the local Aliases stays in the record only while a retry needs it to copy names
+      // a deployed chain's Aliases is read from the worker
       const { aliases: _a, ...done } = await rest()
-      deployed = await this.put({ ...done, status: 'deployed', dump: r.dump, deployedAt: Date.now(), ...(failed && { aliases: c.aliases, error: failed }) })
+      return await this.put({ ...done, status: 'deployed', dump: r.dump, deployedAt: Date.now() })
     } catch (e) {
       const reason = message(e)
       // a 5xx (a 502: not created after the grant was recorded; else the worker failed, maybe after) or no reply: the grant may exist
@@ -1415,7 +1380,5 @@ export class Workspace {
       else if (!code && e instanceof NodeError && e.status === 403 && e.error === NOT_ALLOWED) await this.put({ ...(await rest()), status: 'local' })
       throw new Error(reason, { cause: e })
     }
-    if (failed) throw new Error(failed)
-    return deployed
   }
 }
