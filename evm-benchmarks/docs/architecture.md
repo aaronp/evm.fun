@@ -109,7 +109,7 @@ chain through that Aliases and the ChainAccess it points to, so `admins`, grants
 (ADR-0042). Root is the bootstrap case: the root admin creates it without a code.
 
 What a chain holds after `createChain` (workspace bootstrap): ChainAccess and Aliases (in the same block Aliases lists itself as `aliases`, recipe `builtin:aliases`; plan 51, ADR-0047), then `admins` (KeyGroup with the chosen
-key: the New chain form's Governed by, default "You"), `policy` (Policy), `keys` (KeyEntries), the rule chain WRITE to `admins`, the chosen key's entry (the chosen key signs it through its wallet; "You" only sends the block and
+key: the New chain form's Governed by, default "You"), `policy` (Policy), `keys` (KeyEntries), the rule chain WRITE to `admins`, the chosen key's entry (the chosen key signs it through its wallet; the block is sent by the chosen key when This browser holds it, else by "You", which
 is no admin unless chosen), and `ChainAccess.setAdmin(admins)`. "Set up identity" (`setupIdentity`) adds `me` (KeyGroup), `profile` and `sessions`, then
 `ChainAccess.setSessions`. Everything else (Token, Onboarding, HttpApi, more KeyGroups, market kinds) is installed from
 `apps/kinds.ts`.

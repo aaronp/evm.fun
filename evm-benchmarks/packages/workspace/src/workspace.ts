@@ -260,13 +260,15 @@ export class Workspace {
     // a chosen wallet must be set up here, even when the key store signs for it
     if (gov && !wallets.get(gov.wallet).ok) throw new Error(`No wallet "${gov.wallet}" is set up in this app.`)
     const id = crypto.randomUUID(), purpose = `Create ${name}`
-    const at = (nonce: number) => getContractAddress({ from: me, nonce: BigInt(nonce) })
-    const { access, aliases, next } = setupLayout(me, 0)
+    // the sender: the chosen key when This browser holds it (one unlock, its own), else "You"; it gains no power either way
+    const from = same(g.key, me) || await keys.hasKey(g.key) ? g.key : me
+    const at = (nonce: number) => getContractAddress({ from, nonce: BigInt(nonce) })
+    const { access, aliases, next } = setupLayout(from, 0)
     const [admins, policy, entries] = [at(next), at(next + 2), at(next + 4)]
     const entriesSalt = salt()
     const bundle = [
       await builtin('admins', KeyGroup, 'key-group', [g.key, salt(), aliases]),
-      await builtin('policy', Policy, 'policy', [me, salt()]),
+      await builtin('policy', Policy, 'policy', [from, salt()]),
       await builtin('keys', KeyEntries, 'key-entries', [policy, entriesSalt]),
     ]
     // `keys` doesn't exist yet: its domain is the one it will have
@@ -283,12 +285,12 @@ export class Workspace {
       if (!await checkSignature(p, sig)) throw new Error(`That signature isn’t from ${short(g.key)}.`)
       return actData(p, sig)
     }
-    // a key other than "You" approves first (its wallet, or its own unlock), so a cancel there costs nothing; a locked key
-    // store asks once per locked key (each key is unlocked on its own)
-    const theirs = same(g.key, me) ? undefined : (await keys.hasKey(g.key)) ? await (await keys.resolve(g.key, purpose)).withSigner(byVault) : await byWallet()
+    // a key in another wallet approves first (there), so a cancel costs nothing; a key This browser holds is the sender
+    // and signs its own entry
+    const theirs = same(g.key, from) ? undefined : await byWallet()
     const params = (c: Install) => JSON.stringify(c.args)
     const dump = await withNode(wasm, undefined, async (n) => {
-      const txs = await (await keys.resolve(me, purpose)).withSigner(async (a) => {
+      const txs = await (await keys.resolve(from, purpose)).withSigner(async (a) => {
         const call = (x: Call, nonce: number) => a.signTransaction({ ...TX, nonce, to: x.to, data: encode(x), gas: 10_000_000n })
         return [
           ...(await setupTxs(a, 0, CHAIN_ID)),
@@ -303,7 +305,7 @@ export class Workspace {
       const ok = await Promise.all(txs.map((t) => succeeded(n, t)))
       if (ok.includes(false)) {
         const { to, data } = parseTransaction(txs[ok.indexOf(false)]!)
-        throw new Error(await why(reader(n), me, to ?? undefined, data!))
+        throw new Error(await why(reader(n), from, to ?? undefined, data!))
       }
       return n.dumpState()
     })

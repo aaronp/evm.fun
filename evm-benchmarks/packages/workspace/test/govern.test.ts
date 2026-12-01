@@ -85,6 +85,16 @@ test('governed by another key This browser holds: signed from the key store, one
   expect((await ws.adminOf(id)).ok).toBe(false)
 })
 
+test('governed by a This browser key: it sends the setup itself, so a locked "You" is never asked', async () => {
+  const ws = await open()
+  keys.lock()
+  asks = 0
+  const { id } = await ws.createChain('solo', '', { wallet: 'this-browser', key: C.address, name: 'Solo' })
+  expect(asks).toBe(1) // C's own unlock only
+  const admins = (await ws.keyGroups(id)).find((g) => g.name === 'admins')!
+  expect(admins.keys.map((k) => k.key)).toEqual([C.address])
+  expect((await ws.adminOf(id)).ok).toBe(false)
+})
 test('a wallet not set up here is refused before any prompt', async () => {
   const ws = await open()
   const before = ws.chains()
