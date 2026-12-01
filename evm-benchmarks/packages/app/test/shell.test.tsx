@@ -52,12 +52,12 @@ describe('shell', () => {
     expect(h).toContain("That isn't a private key")
   })
 
-  test('import: Protect with Passkey · Passphrase · Nothing, Passphrase first chosen, Passkey off without WebAuthn', () => {
+  test('import: Protect with Passkey · Passphrase · No protection, Passphrase first chosen, Passkey off without WebAuthn', () => {
     for (const h of [html(<ImportKeyDialog onImport={async () => {}} onClose={noop} />)]) {
       expect(h).toContain('Protect with')
       expect(h).toMatch(/<input type="radio" disabled=""[^>]*name="protect-with"\/><svg[^>]*>.*?<\/svg>Passkey/)
       expect(h).toMatch(/<input type="radio"[^>]*name="protect-with" checked=""\/><svg[^>]*>.*?<\/svg>Passphrase/)
-      expect(h).toMatch(/<input type="radio" style="[^"]*" name="protect-with"\/><svg[^>]*>.*?<\/svg>Nothing/)
+      expect(h).toMatch(/<input type="radio" style="[^"]*" name="protect-with"\/><svg[^>]*>.*?<\/svg>No protection/)
       expect(h).not.toContain('encrypted with your passphrase')
     }
   })

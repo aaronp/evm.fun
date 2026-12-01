@@ -48,6 +48,8 @@ test('locked: reads on a cloud chain stop with SignInNeeded and never ask; isIss
     expect(e).toBeInstanceOf(SignInNeeded)
     expect(e.message).toBe('Sign in to read.')
   }
+  // where a key is used: signed out is an answer to show, not 'used nowhere'
+  expect(await ws.keyUse(A.a.address).catch((e) => e)).toBeInstanceOf(SignInNeeded)
   expect(await ws.isIssuer()).toBe(false)
   await expect(ws.codes()).rejects.toBeInstanceOf(SignInNeeded) // root's local copy
   expect(asks).toBe(0)

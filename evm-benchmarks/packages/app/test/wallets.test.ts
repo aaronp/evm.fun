@@ -3,7 +3,7 @@ import type { Address } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { WalletError, type GrantRequest } from '@mychain/signer'
 import { conformance } from '@mychain/signer/conformance'
-import { afterRemove, cancelled, keyAdded, text } from '../src/state'
+import { afterRemove, cancelled, isSignInCopy, keyAdded, text } from '../src/state'
 import type { KeyGroupView, KeyView } from '@evmb/workspace'
 import { appWallets, browserWallet } from '../src/wallets/wallets'
 import { keyRows, walletError } from '../src/wallets/view'
@@ -12,7 +12,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { GenerateButton } from '../src/keys/GenerateButton'
 import { DeleteButton, KeysTable, WalletPage, keyCell } from '../src/wallets/WalletsPage'
 import { protectionCell } from '../src/wallets/protectionCell'
-import { ChangeProtection, KeyDetail, UsedOn, confirmText, groupNames } from '../src/wallets/KeyDetail'
+import { ChangeProtection, KeyDetail, UsedOn, confirmText, groupNames, usedOnError } from '../src/wallets/KeyDetail'
+import { SignInNeeded } from '@evmb/workspace'
 import { NewChainModal } from '../src/chains/NewChainModal'
 import { short } from '../src/theme'
 import { PROTECTIONS, protectionLabel, loadProtection, saveProtection } from '../src/keys/protection'
@@ -188,7 +189,7 @@ describe('the Wallets section', () => {
   })
 
   test('protection: the radio’s choices, and each mechanism’s label', () => {
-    expect(PROTECTIONS).toEqual([{ id: 'passkey-prf', label: 'Passkey' }, { id: 'passphrase', label: 'Passphrase' }, { id: 'none', label: 'Nothing' }])
+    expect(PROTECTIONS).toEqual([{ id: 'passkey-prf', label: 'Passkey' }, { id: 'passphrase', label: 'Passphrase' }, { id: 'none', label: 'No protection' }])
     expect(['passkey-prf', 'passphrase', 'none', undefined].map((m) => protectionLabel(m as never))).toEqual(['Passkey', 'Passphrase', 'No protection', undefined])
   })
 
@@ -394,6 +395,11 @@ describe('a key drawer: Used on and Change protection', () => {
     expect(renderToStaticMarkup(createElement(UsedOn, { address: A, uses: [] }))).toContain('Not used on any chain yet.')
     expect(renderToStaticMarkup(createElement(UsedOn, { address: A }))).toContain('Reading')
     expect(renderToStaticMarkup(createElement(UsedOn, { address: A, error: 'boom' }))).toContain('boom')
+  })
+  test('Used on while signed out says to sign in (with a Sign in copy), not "used nowhere"', () => {
+    expect(usedOnError(new SignInNeeded())).toBe('Sign in to read where this key is used.')
+    expect(isSignInCopy(usedOnError(new SignInNeeded()))).toBe(true)
+    expect(usedOnError(new Error('boom'))).toBe('boom')
   })
   test('Change ▾ lists the three protections, the current one ticked; the drawer shows it with onReprotect', () => {
     const h = renderToStaticMarkup(createElement(ChangeProtection, { value: 'none', busy: false, onPick() {}, open: true }))

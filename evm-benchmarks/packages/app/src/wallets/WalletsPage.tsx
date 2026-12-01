@@ -1,5 +1,5 @@
 // The Wallets section: the registered wallets (the list) and the selected one's keys, Generate and Import (the detail).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyGroupView, KeyUse } from '@evmb/workspace'
 import type { Mechanism } from '@evmb/keys'
 import type { Address } from 'viem'
@@ -68,16 +68,17 @@ export function KeysTable(p: { rows: KeyRow[]; label: string; chain?: string; wi
 /** The wallet's name as the page heading; with `onRename`, a pencil (on hover or focus) edits it in place: Enter or leaving saves, Escape cancels. */
 function WalletName(p: { label: string; onRename?(name: string): void }) {
   const [editing, setEditing] = useState<string>()
+  const done = useRef(false) // Escape (or a save) already ended this edit: the blur that follows doesn't save
   const h2 = { margin: 0, fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em' } as const
   if (editing !== undefined) {
-    const save = () => { setEditing(undefined); if (editing.trim() !== p.label) p.onRename!(editing) }
+    const save = () => { if (done.current) return; done.current = true; setEditing(undefined); if (editing.trim() !== p.label) p.onRename!(editing) }
     return <input aria-label="Wallet name" autoFocus value={editing} onChange={(e) => setEditing(e.target.value)} onBlur={save}
-      onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(undefined) }} style={{ ...S.input, ...h2, padding: '2px 8px' }} />
+      onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') { done.current = true; setEditing(undefined) } }} style={{ ...S.input, ...h2, padding: '2px 8px' }} />
   }
   return (
     <div className="hover-reveal" style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
       <h2 style={h2}>{p.label}</h2>
-      {p.onRename && <button type="button" aria-label="Rename" title="Rename (on this device)" onClick={() => setEditing(p.label)} className="row-action hov"
+      {p.onRename && <button type="button" aria-label="Rename" title="Rename (on this device)" onClick={() => { done.current = false; setEditing(p.label) }} className="row-action hov"
         style={{ display: 'inline-grid', placeItems: 'center', width: 28, height: 28, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: C.muted, cursor: 'pointer' }}>
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />

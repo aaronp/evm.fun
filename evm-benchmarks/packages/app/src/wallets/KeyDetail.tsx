@@ -4,11 +4,11 @@ import type { Address } from 'viem'
 import type { KeyGroupView, KeyUse } from '@evmb/workspace'
 import type { Mechanism } from '@evmb/keys'
 import { ProtectionMenu, useDismiss } from '../keys/GenerateButton'
-import { mechanismOfLabel, protectionLabel } from '../keys/protection'
+import { mechanismOfLabel } from '../keys/protection'
 import { NavLink } from '../shell/NavLink'
 import { Drawer } from '../shell/Drawer'
 import { Modal } from '../shell/Modal'
-import { cancelled, text } from '../state'
+import { cancelled, readError, text } from '../state'
 import { C, FONT, S, short } from '../theme'
 import { protectionCell } from './protectionCell'
 import type { KeyRow } from './view'
@@ -48,10 +48,13 @@ export function ChangeProtection(p: { value?: Mechanism; busy: boolean; onPick(m
     <div ref={root} style={{ position: 'relative', display: 'inline-flex' }}>
       <button type="button" disabled={p.busy} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} className="hov"
         style={{ ...S.secondary(!p.busy), minHeight: 32, padding: '0 10px', fontSize: 12 }}>Change ▾</button>
-      {open && <ProtectionMenu value={p.value} labelOf={(m) => protectionLabel(m)!} onPick={(m) => { setOpen(false); if (m !== p.value) p.onPick(m) }} />}
+      {open && <ProtectionMenu value={p.value} onPick={(m) => { setOpen(false); if (m !== p.value) p.onPick(m) }} />}
     </div>
   )
 }
+
+/** Used on's error: signed out as a Sign in copy (the app bar's Sign in re-reads it), else the error's text. */
+export const usedOnError = (e: unknown) => readError(e, 'where this key is used')
 
 /** Where key `address` is used: per chain its Key entry (or `not registered`), linked to it, and its key groups, each linked. */
 export function UsedOn(p: { address: Address; uses?: KeyUse[]; error?: string }) {
@@ -73,7 +76,7 @@ export function UsedOn(p: { address: Address; uses?: KeyUse[]; error?: string })
 export function KeyDetail(p: { row: KeyRow; groups?: KeyGroupView[]; chain?: string; canDelete: boolean; onDelete(a: Address): Promise<void>; onClose(): void
   /** encrypt this key again under another protection (its row is re-read after) */
   onReprotect?(a: Address, m: Mechanism): Promise<void>
-  /** where this key is used, across this device's chains */
+  /** where this key is used, across this device's chains (re-read when it changes: keep it stable, e.g. memoized per workspace and sign-in) */
   keyUse?(a: Address): Promise<KeyUse[]>
 }) {
   const [asking, setAsking] = useState(false)
@@ -85,9 +88,9 @@ export function KeyDetail(p: { row: KeyRow; groups?: KeyGroupView[]; chain?: str
     if (!p.keyUse) return
     let live = true
     setUses({})
-    p.keyUse(a).then((u) => live && setUses({ uses: u }), (e) => live && setUses({ error: text(e) }))
+    p.keyUse(a).then((u) => live && setUses({ uses: u }), (e) => live && setUses({ error: usedOnError(e) }))
     return () => { live = false }
-  }, [a, !!p.keyUse])
+  }, [a, p.keyUse])
   const reprotect = (m: Mechanism) => {
     setBusy(true); setError('')
     p.onReprotect!(a, m).catch((e) => { if (!cancelled(e)) setError(text(e)) }).finally(() => setBusy(false))

@@ -18,7 +18,7 @@ export function useDismiss(open: boolean, close: () => void) {
 }
 
 /** The protections as a menu (below its root, right-aligned), `value` ticked; passkey disabled where the browser has none. */
-export function ProtectionMenu(p: { value?: Mechanism; onPick(m: Mechanism): void; labelOf?(m: Mechanism): string }) {
+export function ProtectionMenu(p: { value?: Mechanism; onPick(m: Mechanism): void }) {
   const noPasskey = typeof PublicKeyCredential === 'undefined'
   return (
     <div role="menu" aria-label="Protect with" style={{ ...S.menu, top: '100%', right: 0 }}>
@@ -26,7 +26,7 @@ export function ProtectionMenu(p: { value?: Mechanism; onPick(m: Mechanism): voi
         <button key={o.id} type="button" role="menuitem" className="hov" disabled={o.id === 'passkey-prf' && noPasskey} onClick={() => p.onPick(o.id)}
           style={{ ...S.menuItem, display: 'flex', alignItems: 'center', gap: 8 }}>
           <ProtectionIcon m={o.id} />
-          <span style={{ flex: 1 }}>{p.labelOf ? p.labelOf(o.id) : o.label}</span>
+          <span style={{ flex: 1 }}>{o.label}</span>
           <span aria-hidden="true" style={{ color: C.muted, visibility: o.id === p.value ? 'visible' : 'hidden' }}>✓</span>
         </button>
       ))}

@@ -2420,6 +2420,10 @@ The index in Aliases (approach A). Claude's calls:
 - Group links in Used on open the group as an item of Key groups (`app=key-group&item=<name>`), the shape the URL navigation already uses for collections.
 
 ## Consequences
+- Closes t-192: a key's protection can be changed after it is made.
+- Key groups created on a chain whose Aliases predates plan 50 report to no index (the workspace passes zero, since that Aliases has no `joined`), so they never appear in Used on; a fresh local deploy indexes everything.
+- `reprotect` re-reads the stored key just before writing; one removed or re-encrypted while a prompt was open fails with KeyNotFound and isn't written back.
+- `keyUse` leaves out only chains that can't be read (removed, gone, no access); signed out it rejects with SignInNeeded, and Used on says `Sign in to read where this key is used.`
 - Names already written in Key entries don't change on a rename; chains record the wallet's id.
 - Design `docs/superpowers/specs/2026-12-01-key-use-design.md`, plan `docs/superpowers/plans/2026-12-01-plan50-key-use.md`.
 - approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.

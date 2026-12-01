@@ -3,7 +3,9 @@ import { hexToBytes, keccak256, toBytes, toHex, type Abi, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { createNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
-import { KeyEntries, KeyGroup } from '@evmb/contracts'
+import { ChainAccess, KeyEntries, KeyGroup } from '@evmb/contracts'
+import { encodeDeployData, getContractAddress } from 'viem'
+import oldAliases from './fixtures/Aliases-pre50.json'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, prepareChain } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
@@ -80,4 +82,21 @@ test('a group created on a chain with no Aliases yet reports to the Aliases its 
   const ws = await open(storage)
   const g = await ws.createKeyGroup(id, 'crew', { raw: X, name: 'x', wallet: '' })
   expect(await ws.keyUse(X)).toEqual([{ chain: id, name: 'bare', groups: [{ name: 'crew', address: g.address }] }])
+}, 60_000)
+
+test('on a chain whose Aliases predates plan 50, a new key group still deploys (not indexed)', async () => {
+  const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, blockEnv: { baseFeePerGas: 0n }, engine: await createRevmEngine({ wasm }) })
+  const deploy = (c: { abi: unknown; bytecode: unknown }, nonce: number, args?: unknown[]) => A.signTransaction({ type: 'eip1559', maxFeePerGas: 0n, maxPriorityFeePerGas: 0n,
+    chainId: 31337, nonce, gas: 3_000_000n, data: encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args } as never) })
+  const nonce = Number(await node.request({ method: 'eth_getTransactionCount', params: [A.address, 'latest'] }))
+  const access = getContractAddress({ from: A.address, nonce: BigInt(nonce) }), aliases = getContractAddress({ from: A.address, nonce: BigInt(nonce + 1) })
+  for (const raw of [await deploy(ChainAccess, nonce), await deploy(oldAliases, nonce + 1, [access])]) await node.request({ method: 'eth_sendRawTransaction', params: [raw] })
+  await node.mine()
+  const dump = await node.dumpState(), id = crypto.randomUUID(), storage = new MemoryWorkspaceStorage()
+  await node.dispose()
+  await storage.save({ id, name: 'old', desc: '', createdAt: Date.now(), status: 'local', by: A.address, aliases, dump })
+  const ws = await open(storage)
+  await ws.createKeyGroup(id, 'crew', { raw: X, name: 'x', wallet: '' })
+  expect((await ws.keyGroups(id)).map((g) => g.name)).toContain('crew')
+  expect(await ws.keyUse(X)).toEqual([{ chain: id, name: 'old', groups: [] }])
 }, 60_000)

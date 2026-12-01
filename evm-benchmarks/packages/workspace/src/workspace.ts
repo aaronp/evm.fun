@@ -7,7 +7,7 @@ import { createRevmEngine } from 'webevm/revm'
 import type { KeyVault } from '@evmb/keys'
 import { WalletError, type Grant, type GrantRequest, type Payload, type Scope, type Wallet, type Wallets } from '@mychain/signer'
 import { Aliases, ChainAccess, HttpApi, KeyEntries, KeyGroup, MintableToken, Onboarding, Policy, Profile, Session } from '@evmb/contracts'
-import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, liveSync, mined, parseMapping, redeemTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
+import { CHAIN_ID_RE, Follower, absent, FollowerGone, FollowerRemoved, noSuchChain, NodeClient, NodeError, accessTx, callAs, codeHash, liveSync, mined, parseMapping, redeemTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
 import { SELF_ID, checkDeleteContact, keyAddress, parseKeyList, type Contact, type Group } from './contacts'
@@ -92,6 +92,8 @@ const cloud = <A>(p: Promise<A>): Promise<A> => p.catch((e) => {
   if (e instanceof NodeError && (e.status === 403 || e.status === 404)) throw new Error(e.status === 403 ? 'no access to this chain' : 'no such chain', { cause: e })
   throw e
 })
+/** `cloud`'s refusal: 403 or 404 from the worker. */
+const noAccess = (e: unknown) => e instanceof Error && e.cause instanceof NodeError && (e.cause.status === 403 || e.cause.status === 404)
 /** A local node read as a Follower is. */
 const reader = (n: SlimNode): Reader => ({ read: (fn) => fn(n) })
 const NOT_ALLOWED = 'not allowed to create this chain'
@@ -759,7 +761,8 @@ export class Workspace {
 
   /**
    * Where `key` is used on each of my chains, by chain name: its Key entry (`has`, `entry`) and the listed key groups holding it
-   * (Aliases `groupsOf`, an index any contract can write to, so kept to listed key groups). A chain that can't be read is left out.
+   * (Aliases `groupsOf`, an index any contract can write to, so kept to listed key groups). A chain that can't be read (removed, gone,
+   * no access) is left out; SignInNeeded (signed out) and other errors reject.
    */
   async keyUse(key: Address): Promise<KeyUse[]> {
     const { me } = this.o
@@ -778,7 +781,11 @@ export class Workspace {
           const groups = cs.filter((g) => isKeyGroup(g) && held.some((h) => same(h, g.address))).map((g) => ({ name: g.name, address: g.address }))
           return { chain: id, name, ...(e && { entry: { name: e.name, walletId: e.walletId } }), groups }
         })
-      } catch { return undefined }
+      } catch (e) {
+        // left out: a chain that can't be read (removed, gone, no access); signed out and anything else is the caller's to show
+        if (e instanceof FollowerRemoved || e instanceof FollowerGone || noSuchChain(e) || noAccess(e)) return undefined
+        throw e
+      }
     }))
     return uses.filter((u) => u !== undefined).sort((a, b) => a.name.localeCompare(b.name))
   }
@@ -1382,10 +1389,19 @@ export class Workspace {
     return c?.status === 'local' || c?.status === 'unfinished' ? c.aliases : (await cloud(this.client(`Read ${id}`).info(id))).aliases
   }
 
-  /** The index a KeyGroup on chain `id` reports to: its Aliases; on a local chain with none yet, where its first install puts them (as installLocal). */
+  /**
+   * The index a KeyGroup on chain `id` reports to: its Aliases; on a local chain with none yet, where its first install puts them
+   * (as installLocal). An Aliases from before plan 50 keeps no index (its `joined` would revert the deploy): zero, not indexed.
+   */
   private async indexOf(id: string): Promise<Address> {
     const c = await this.record(id)
-    return (await this.aliasesOf(id)) ?? withNode(this.o.wasm, c!.dump, async (n) => getContractAddress({ from: this.o.me, nonce: BigInt((await nonceOf(n, this.o.me)) + 1) }))
+    const aliases = await this.aliasesOf(id)
+    if (aliases) {
+      const indexed = await this.onChain(c, (f) => call<Address[]>(f, this.o.me, aliases, Aliases.abi as Abi, 'groupsOf', [zeroAddress]))
+        .then(() => true, (e) => { if (absent(e)) return false; throw e })
+      return indexed ? aliases : zeroAddress
+    }
+    return withNode(this.o.wasm, c!.dump, async (n) => getContractAddress({ from: this.o.me, nonce: BigInt((await nonceOf(n, this.o.me)) + 1) }))
   }
 
   private isMe(a: string) { return same(a, this.o.me) }

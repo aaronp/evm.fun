@@ -354,4 +354,21 @@ describe('mechanisms', () => {
     expect(asked).toEqual([])
     await expect(store.reprotect(privateKeyToAccount(generatePrivateKey()).address, 'none')).rejects.toBeInstanceOf(KeyNotFound)
   })
+  test('reprotect never writes back a key removed (or reprotected) while its prompt was open', async () => {
+    const persistence = new MemoryKeyPersistence()
+    let during: (() => Promise<unknown>) | undefined
+    const ask = async () => { await during?.(); during = undefined; return 'pw' }
+    const store = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask }), providers: [noneProvider({ persistence })] })
+    const a = await store.generate('none')
+    during = () => persistence.remove(a)
+    await expect(store.reprotect(a, 'passphrase')).rejects.toBeInstanceOf(KeyNotFound)
+    expect(await persistence.list()).toEqual([])
+    // the stored key changes while the new prompt is open (another tab re-encrypted it): this one fails, that one stays
+    const b = await store.generate('none')
+    let changed: StoredKey | undefined
+    during = async () => { const [e] = await persistence.list(); changed = { ...e!, iv: new Uint8Array(12), encryptedPrivateKey: new Uint8Array(48) }; await persistence.store(changed) }
+    await expect(store.reprotect(b, 'passphrase')).rejects.toBeInstanceOf(KeyNotFound)
+    expect(await persistence.list()).toEqual([changed!])
+    expect(await store.mechanismOf(b)).toBe('none')
+  })
 })

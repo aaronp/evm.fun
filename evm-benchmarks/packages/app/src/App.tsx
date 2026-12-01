@@ -129,6 +129,8 @@ export function App() {
   useEffect(() => s.workspace?.onChange(() => rerender((n) => n + 1)), [s.workspace])
 
   const ws = s.workspace
+  // a key drawer's Used on: re-read for a new workspace (a switch of "You") and after each Sign in
+  const keyUse = useMemo(() => ws && ((a: Address) => ws.keyUse(a)), [ws, s.signins])
   const chains = (ws?.chains() ?? []).sort((a, b) => a.createdAt - b.createdAt)
   const chain = chains.find((c) => c.id === selected)
   const shownId = section === 'chains' && chain && showsIdentity(chain.status) ? chain.id : undefined
@@ -527,7 +529,7 @@ export function App() {
             protection={w.id === THIS_BROWSER ? { value: s.protection, onChange: s.setProtection } : undefined}
             onDelete={w.id === THIS_BROWSER ? s.removeKey : undefined}
             onRename={(name) => s.renameWallet(w.id, name)}
-            onReprotect={w.id === THIS_BROWSER ? s.reprotect : undefined} keyUse={ws && ((a) => ws.keyUse(a))}
+            onReprotect={w.id === THIS_BROWSER ? s.reprotect : undefined} keyUse={keyUse}
             entries={(chain ?? (chains.length === 1 ? chains[0] : undefined)) && { id: (chain ?? chains[0]!).id, name: (chain ?? chains[0]!).name }}
             chain={chain?.name} groups={read?.groupsError ? undefined : read?.groups} groupsError={read?.groupsError}
             onLoadGroups={chain && showsIdentity(chain.status) && !read ? () => loadIdentity(ws!, chain.id) : undefined} />

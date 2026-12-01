@@ -3,6 +3,8 @@ import { generatePrivateKey, privateKeyToAccount, type LocalAccount } from 'viem
 import { aesKey, decrypt, encrypt, randomBytes } from './crypto'
 import { KeyNotFound, WrongPassphrase, type Unlocked, type KeyGenerator, type KeyPersistence, type KeyScope, type KeyVault, type Mechanism, type StoredKey, type UnlockProvider } from './types'
 
+const sameBytes = (x: Uint8Array, y: Uint8Array) => x.length === y.length && x.every((b, i) => b === y[i])
+
 /** Keys encrypted at rest (AES-256-GCM, key from the grant of the key's own mechanism); decrypted signers kept until lock() or idle. */
 export class BrowserKeyVault implements KeyVault, KeyGenerator {
   readonly id = 'browser'
@@ -48,7 +50,8 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
   /**
    * Re-encrypt a held key under another mechanism: same address and createdAt, the cached signer stays.
    * Asks for the current unlock (a cached signer can't give back its private key) and then the new one;
-   * with keys of the new mechanism held, its secret must open one of them (as add does). Any failure leaves storage as it was.
+   * with keys of the new mechanism held, its secret must open one of them (as add does). Any failure leaves storage as it was;
+   * a key removed or changed while a prompt was open fails with KeyNotFound and isn't written back.
    */
   async reprotect(a: Address, mechanism: Mechanism): Promise<void> {
     const e = await this.find(a)
@@ -60,6 +63,10 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
       await this.withKey('reprotect', mechanism, async (key, g) => {
         if (held[0]) await this.open(key, held[0])
         const { iv, ciphertext } = await encrypt(key, plain)
+        // removed or re-encrypted (another tab, another reprotect) while a prompt was open: never write it back
+        // ponytail: check-then-store isn't atomic across tabs; a transaction in KeyPersistence if that window matters
+        const now = await this.find(a)
+        if (!now || now.ref.mechanism !== e.ref.mechanism || !sameBytes(now.iv, e.iv) || !sameBytes(now.encryptedPrivateKey, e.encryptedPrivateKey)) throw new KeyNotFound(a)
         await this.persistence.store({ ...e, encryptedPrivateKey: ciphertext, iv, ref: g.ref })
       })
     } finally {
