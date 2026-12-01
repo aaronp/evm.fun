@@ -208,7 +208,12 @@ function Main() {
   // a wallet's keys, for Add key: primed first, in the click that chose it
   // a wallet's name as listed here, else its id
   const labelOf = (id: string) => s.wallets.list().find((w) => w.id === id)?.label ?? id
-  const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
+  // (a popup wallet's, as read, also go to the Current key picker)
+  const keysOf = (id: string) => {
+    s.prime(id)
+    const f = s.wallets.get(id)
+    return (f.ok ? f.wallet.keys() : Promise.resolve([])).then((ks) => { s.noteKeys(id, ks.map((k) => k.address)); return ks })
+  }
   // New chain's ＋ New key: wallets that generate without a popup (This browser, with its remembered protection)
   const generatorOf = (id: string) => { const f = s.wallets.get(id); return f.ok && !s.connects(id) ? f.wallet.generator : undefined }
   const newKey = async (id: string) => { const g = generatorOf(id)!; return (await g.generate({ algorithm: g.algorithms[0]! })).address }
@@ -553,7 +558,7 @@ function Main() {
           const f = s.wallets.get(walletSel)
           if (!w || !f.ok) return <Empty title="Nothing selected" text="Pick a wallet from the list." />
           const read = chain && showsIdentity(chain.status) ? identOf(chain.id) : undefined
-          return <WalletPage key={w.id} id={w.id} label={w.label} wallet={f.wallet} connects={s.connects(w.id)} prime={() => s.prime(w.id)}
+          return <WalletPage key={w.id} id={w.id} label={w.label} wallet={f.wallet} connects={s.connects(w.id)} prime={() => s.prime(w.id)} onKeys={(ks) => s.noteKeys(w.id, ks.map((k) => k.address))}
             protection={w.id === THIS_BROWSER ? { value: s.protection, onChange: s.setProtection } : undefined}
             onDelete={w.id === THIS_BROWSER ? s.removeKey : undefined}
             onRename={(name) => s.renameWallet(w.id, name)}

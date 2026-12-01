@@ -71,10 +71,10 @@ describe('current key', () => {
 
   test('resume (no click): an open This browser key becomes current without asking; a locked one waits for Sign in', async () => {
     const t = setup()
-    await t.c.resume(t.here)
+    expect(await t.c.resume(t.here)).toBe(false)
     expect(t.sessions.current()).toBeUndefined()
     t.open.add(t.here)
-    await t.c.resume(t.here)
+    expect(await t.c.resume(t.here)).toBe(true) // the app bumps `signins` on it, so reads that ran before the session re-run
     expect(t.sessions.current()?.key).toBe(t.here)
     expect(t.log).toEqual([])
   })

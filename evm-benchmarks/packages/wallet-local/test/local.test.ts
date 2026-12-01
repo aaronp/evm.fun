@@ -64,6 +64,21 @@ test('local: revoke forgets the grant and refuses earlier signers', async () => 
   expect(((await signer.sign(action(r), 'p').then(() => undefined, (e: unknown) => e)) as WalletError).code).toBe('revoked')
 })
 
+test('local: the same grant handed out again survives a revoke of the older handle; revoking the latest revokes both', async () => {
+  const h = await setup('wallet', 'auto', async () => true, mapStore())
+  const r = req([h.held])
+  const old = await h.wallet.grant(r)
+  const again = await h.wallet.grant(r)
+  await old.revoke()
+  expect(((await old.signer().sign(action(r), 'p').then(() => undefined, (e: unknown) => e)) as WalletError).code).toBe('revoked')
+  expect(await again.signer().sign(action(r), 'p')).toMatch(/^0x[0-9a-fA-F]{130}$/)
+  expect(h.decides()).toBe(1) // still remembered
+  const signer = old.signer()
+  await again.revoke()
+  expect(((await again.signer().sign(action(r), 'p').then(() => undefined, (e: unknown) => e)) as WalletError).code).toBe('revoked')
+  expect(((await signer.sign(action(r), 'p').then(() => undefined, (e: unknown) => e)) as WalletError).code).toBe('revoked')
+})
+
 test('local: confirm returning false rejects denied', async () => {
   const h = await setup('wallet', 'confirm', async () => false)
   const r = req([h.held])

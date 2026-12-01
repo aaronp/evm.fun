@@ -69,9 +69,9 @@ export function IdentityCard(p: { identity?: IdentityView | null | 'unsupported'
   )
 }
 
-export const loseAccess = (chain: string) => `This device will lose access to ${chain}. Remove its key?`
+export const loseAccess = (chain: string) => `The current key will lose access to ${chain}. Remove it?`
 /** Removing this device's own key: the confirm's text, and what confirming does. */
-export const stopsApproving = (chain: string) => `This device's key will stop approving sessions on ${chain}. Remove it?`
+export const stopsApproving = (chain: string) => `The current key will stop approving sessions on ${chain}. Remove it?`
 /** `groupAdmin`: the chain's admin is the `me` group, so removing the key loses chain access; unknown (undefined) warns as if it is. */
 export const ownKeyConfirm = (chain: string, me: Address, onRemove: (key: Address) => Promise<void>, groupAdmin?: boolean) =>
   ({ intro: groupAdmin === false ? stopsApproving(chain) : loseAccess(chain), onConfirm: () => onRemove(me) })
@@ -218,7 +218,7 @@ export function ChainKeysCard(p: {
                     <span title={k.key} style={{ fontFamily: FONT.mono, fontSize: 12, color: C.muted }}>{short(k.key)}</span>
                   </span>
                   {p.walletLabel && <span style={{ fontSize: 13, color: C.muted }}>{p.walletLabel(k)}</span>}
-                  {mine(k.key) && <span style={chip}>This device</span>}
+                  {mine(k.key) && <span style={chip}>Current key</span>}
                   <button type="button" disabled={busy || keys.length === 1} onClick={() => (mine(k.key) && (!g || g.name === 'me') ? setConfirm('key') : run(() => remove(k.key)))}
                     title={keys.length === 1 ? last : undefined} aria-label={`Remove ${k.name}`} className="hov" style={small(!busy && keys.length > 1)}>Remove</button>
                 </div>
@@ -229,7 +229,7 @@ export function ChainKeysCard(p: {
           </>}
       {alert(error)}
       {confirm === 'key' && p.me && (
-        <Modal title="Remove this device’s key?" intro={ownKeyConfirm(p.chain, p.me, remove).intro}
+        <Modal title="Remove the current key?" intro={ownKeyConfirm(p.chain, p.me, remove).intro}
           cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, remove).onConfirm, () => setConfirm(undefined))} onClose={() => setConfirm(undefined)} />
       )}
       {confirm === 'group' && g && p.onRemoveGroup && (

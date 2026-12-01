@@ -29,7 +29,8 @@ export function localWallet(ks: KeyVault, policy: LocalPolicy, store?: Storage, 
   const memory = new Map<string, string>()
   const read = (k: string) => store ? store.getItem(k) : memory.get(k) ?? null
   const drop = (k: string) => { if (store) store.removeItem(k); else memory.delete(k) }
-  const live = new Map<string, { revoked: boolean }>() // per grant id, shared by every grant and signer issued for it
+  // per grant id, shared by every grant and signer issued for it; `latest` is the handle issued last
+  const live = new Map<string, { revoked: boolean; latest?: object }>()
   const write = (k: string, v: string) => store ? store.setItem(k, v) : void memory.set(k, v)
   const id = (r: GrantRequest, key: Address) => `${r.origin ?? ''}|${r.chain}|${lc(r.contract)}|${lc(key)}`
   const heldBy = async (keys: Address[]) => { const have = (await ks.list()).map(lc); return keys.filter(k => have.includes(lc(k))) }
@@ -75,13 +76,21 @@ export function localWallet(ks: KeyVault, policy: LocalPolicy, store?: Storage, 
       const key: KeyInfo = { address }
       const state = live.get(gid) ?? { revoked: false }
       live.set(gid, state)
+      // revoking an older handle (e.g. one a session dropped while the same grant was handed out again) refuses only that
+      // handle; revoking the latest revokes the grant: every handle and signer, and it is forgotten
+      const mine = { revoked: false }
+      state.latest = mine
       return {
         key, scope, mode,
-        async revoke() { state.revoked = true; live.delete(gid); drop(gid) },
+        async revoke() {
+          mine.revoked = true
+          if (state.latest !== mine) return
+          state.revoked = true; live.delete(gid); drop(gid)
+        },
         signer: () => ({
           key,
           async sign(p, purpose) {
-            if (state.revoked) throw new WalletError('revoked')
+            if (state.revoked || mine.revoked) throw new WalletError('revoked')
             if (!inScope(scope, mode, p)) throw new WalletError('out-of-scope')
             if (how === 'confirm' && !await policy.confirm(r, p, purpose)) throw new WalletError('denied')
             const scoped = await ks.resolve(address, purpose)

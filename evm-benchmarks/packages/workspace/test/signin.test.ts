@@ -79,7 +79,26 @@ test('a key in a second wallet as the current key sends transactions: it creates
   await choose('this-browser', A.a.address)
 })
 
+test('signed out (Lock, idle), the last key keeps its shared chains listed; their reads say Sign in', async () => {
+  // B's chain, made in another browser's workspace, shared with A
+  const bs = createSessions(wallets)
+  await bs.choose('second', { ...ANY, purpose: 'Sign in', keys: [B] })
+  const elsewhere = await Workspace.open({ workerUrl: w.url, sessions: bs, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
+  const { id } = await elsewhere.deploy((await elsewhere.createChain('theirs', '')).id, { code: await w.issue() })
+  await elsewhere.grant(id, A.a.address, 'read')
+  expect((await ws.openShared(id)).status).toBe('shared')
+  sessions.clear()
+  expect(ws.chains().map((c) => c.id)).toContain(id)
+  await signInNeeded(ws.contracts(id))
+  // another key's list doesn't show A's shared record
+  await choose('second', B)
+  expect(ws.chains().map((c) => c.id)).not.toContain(id)
+  await choose('this-browser', A.a.address)
+  expect(ws.chains().map((c) => c.id)).toContain(id)
+})
+
 test('switching the current key mid-session: the next read and send use the new key; no reopen; listeners told', async () => {
+  await choose('this-browser', A.a.address)
   let told = 0
   const off = ws.onChange(() => told++)
   expect((await ws.adminOf(cloudId)).ok).toBe(true)

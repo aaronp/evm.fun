@@ -107,10 +107,10 @@ describe('Key group app', () => {
     const ME = K1.key
     const d = (o: Record<string, unknown>) => html(createElement(MemberDetail, { chain: 'root', group: group('me', [K1, K2]), k: K1, entry: entries[0], me: ME, wallet: 'This browser', wallets: LABELS,
       canEditName: true, onRemove: async () => {}, onEdit: async () => {}, onSel: () => {}, onOpenGroup: () => {}, ...o }))
-    expect(d({ dialog: 'confirm' })).toContain('Remove this device’s key?')
+    expect(d({ dialog: 'confirm' })).toContain('Remove the current key?')
     expect(d({ dialog: 'edit' })).toContain('Edit key')
-    expect(d({})).not.toContain('Remove this device’s key?')
-    expect(await members({ sel: K2.key.toLowerCase(), me: ME })).not.toContain('Remove this device’s key?')
+    expect(d({})).not.toContain('Remove the current key?')
+    expect(await members({ sel: K2.key.toLowerCase(), me: ME })).not.toContain('Remove the current key?')
   })
   test('KeyGroupBody states', async () => {
     const { renderToString } = await import('react-dom/server')

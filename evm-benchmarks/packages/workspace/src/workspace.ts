@@ -235,10 +235,13 @@ export class Workspace {
   /** identity-action grants, by wallet, then `<chain id>|<contract, lowercase>` */
   private grants = new WeakMap<Wallet, Map<string, Grant>>()
   private stopWatch: () => void
+  /** the current key, or the last one while signed out: my list keeps its shared records (their pages say Sign in) */
+  private last?: Address
 
   private constructor(private o: Options, records: ChainRecord[]) {
     // my list (another key's shared records) and every read follow the current key
-    this.stopWatch = o.sessions.onChange(() => this.changed())
+    this.last = o.sessions.current()?.key
+    this.stopWatch = o.sessions.onChange((s) => { this.last = s?.key ?? this.last; this.changed() })
     // a deployed record's leftover copy-names failure (before plan 47) and its local Aliases mean nothing now
     const clean = ({ error: _, aliases: _a, ...c }: ChainRecord) => c
     this.records = new Map(records.map((c) => [c.id, c.status === 'deployed' && c.error?.startsWith('names not copied') ? clean(c) : c]))
@@ -562,13 +565,13 @@ export class Workspace {
     const data = encodeFunctionData({ abi, functionName: fn, args } as never)
     const tx = (a: LocalAccount, nonce: number) => a.signTransaction({ ...TX, nonce, to: address, data, gas: 10_000_000n })
     return this.serial(async () => {
-      const { me } = this
       const c = await this.record(id)
       if (c?.status === 'local') return this.localTxs(c, fn, [{ to: address, data, abi }])
-      this.signedIn()
+      // one key for the whole send, even if the current key switches meanwhile
+      const { key: me, account: a } = this.s
       await this.onChain(c, (f) => simulate(f, me, address, data, abi))
-      const client = this.client()
-      mined(await client.submit(id, [await tx(client.account!, await client.nonce(id))]))
+      const client = this.client(a)
+      mined(await client.submit(id, [await tx(a, await client.nonce(id))]))
     }, id)
   }
 
@@ -1072,10 +1075,10 @@ export class Workspace {
   private async submitTxs(id: string, purpose: string, txs: { to: Address; data: Hex }[]): Promise<void> {
     const r = await this.record(id)
     if (r?.status === 'local') return this.localTxs(r, purpose, txs, 0)
-    const client = this.client()
+    const a = this.s.account, client = this.client(a)
     const nonce = await client.nonce(id)
     const signed: Hex[] = []
-    for (const [i, x] of txs.entries()) signed.push(await client.account!.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: x.data, gas: 10_000_000n }))
+    for (const [i, x] of txs.entries()) signed.push(await a.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: x.data, gas: 10_000_000n }))
     mined(await client.submit(id, signed))
   }
 
@@ -1313,12 +1316,13 @@ export class Workspace {
 
   /** The creation, then the register, each submitted and mined. */
   private async installCloud(id: string, c: Install, params: string, pre: Call[]): Promise<ContractView> {
-    if (pre.length) await this.onChain(await this.record(id), async (f) => { for (const x of pre) await simulate(f, this.me, x.to, encode(x), x.abi) })
-    const client = this.client()
+    const { key: me, account: a } = this.s
+    if (pre.length) await this.onChain(await this.record(id), async (f) => { for (const x of pre) await simulate(f, me, x.to, encode(x), x.abi) })
+    const client = this.client(a)
     const [{ aliases }, nonce] = await Promise.all([cloud(client.info(id)), client.nonce(id)])
-    const target = getContractAddress({ from: this.me, nonce: BigInt(nonce + pre.length) })
-    const before = await Promise.all(pre.map((x, i) => client.account!.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: encode(x), gas: 10_000_000n })))
-    const [create, register] = await installTxs(client.account!, nonce + pre.length, c, aliases, target, params)
+    const target = getContractAddress({ from: me, nonce: BigInt(nonce + pre.length) })
+    const before = await Promise.all(pre.map((x, i) => a.signTransaction({ ...TX, nonce: nonce + i, to: x.to, data: encode(x), gas: 10_000_000n })))
+    const [create, register] = await installTxs(a, nonce + pre.length, c, aliases, target, params)
     mined(await client.submit(id, [...before, create]))
     try { mined(await client.submit(id, [register])) } catch (e) { throw new Error(`deployed but not named: ${message(e)}`, { cause: e }) }
     return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress, meta: {} }
@@ -1406,10 +1410,11 @@ export class Workspace {
   private signedIn(): void { void this.s }
 
   /**
-   * A client signing as whichever key is current at each signature (so root's kept copy and a live follow survive a switch);
-   * with none, each signature throws SignInNeeded.
+   * A client signing as `pinned` (one operation's key: its nonce and txs can't mix keys), else as whichever key is current at
+   * each signature (so root's kept copy and a live follow survive a switch); with none, each signature throws SignInNeeded.
    */
-  private client(): NodeClient {
+  private client(pinned?: LocalAccount): NodeClient {
+    if (pinned) return new NodeClient(this.o.workerUrl, pinned)
     const now = () => this.s.account
     const account = toAccount({
       address: zeroAddress,
@@ -1461,10 +1466,10 @@ export class Workspace {
       return this.calls(id, purpose, fns.map((fn) => ({ to: access, abi: ChainAccess.abi, fn, args: [a] })))
     }
     return this.serial(async () => {
-      const client = this.client()
+      const account = this.s.account, client = this.client(account)
       const [{ access }, nonce] = await Promise.all([client.info(id), client.nonce(id)])
       const txs: Hex[] = []
-      for (const [i, fn] of fns.entries()) txs.push(await accessTx(client.account!, nonce + i, access, fn, a))
+      for (const [i, fn] of fns.entries()) txs.push(await accessTx(account, nonce + i, access, fn, a))
       mined(await client.submit(id, txs))
     }, id)
   }
@@ -1497,8 +1502,8 @@ export class Workspace {
     return withNode(this.o.wasm, c!.dump, async (n) => setupLayout(this.me, await nonceOf(n, this.me)).aliases)
   }
 
-  /** Whether `a` is the current key (none: nobody is). */
-  private isMe(a: string) { const s = this.o.sessions.current(); return !!s && same(a, s.key) }
+  /** Whether `a` is the current key (signed out: the last one; none ever: nobody). */
+  private isMe(a: string) { const k = this.o.sessions.current()?.key ?? this.last; return !!k && same(a, k) }
 
   /** A shared record my key hasn't added. */
   private othersShared(c: ChainRecord): boolean { return c.status === 'shared' && !c.sharedBy?.some((a) => this.isMe(a)) }

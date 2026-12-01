@@ -19,10 +19,11 @@ export function currentKey(d: { sessions: Sessions; local: string; prime(id: str
       d.prime(p.wallet)
       return (p.wallet === d.local ? d.unlock(p.key) : Promise.resolve()).then(() => take(p))
     },
-    /** This browser's key `a` as the current key without asking: chosen when open, else signed out until Sign in */
-    async resume(a: Address) {
-      if (await d.isOpen(a)) await take({ wallet: d.local, key: a })
-      else d.sessions.clear()
+    /** This browser's key `a` as the current key without asking: chosen when open (true), else signed out until Sign in (false) */
+    async resume(a: Address): Promise<boolean> {
+      if (await d.isOpen(a)) return !!await take({ wallet: d.local, key: a })
+      d.sessions.clear()
+      return false
     },
     /** after a lock: a This browser session whose key no longer signs without asking is dropped */
     async locked() {

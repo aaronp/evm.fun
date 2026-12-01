@@ -41,6 +41,8 @@ export type AppState = {
   walletKeys: Record<string, Address[]>
   /** read wallet `id`'s keys (call in the click: a popup wallet is primed first) */
   readKeys(id: string): Promise<void>
+  /** popup wallet `id`'s keys as just read anywhere (Wallets, a key picker): the Current key picker lists them (others: ignored) */
+  noteKeys(id: string, keys: Address[]): void
   prompt?: UnlockPrompt & { seq: number }
   /** the wallets that sign identity actions, by id (each action passes its "Sign with" choice) */
   wallets: Wallets
@@ -227,10 +229,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   lockedNow.current = cur.locked
   useEffect(() => sessions.onChange((x) => { setSession(x); if (!x) setIssuer(false) }), [])
   const picked = (p: KeyPick) => { remember(p); setCurrent(p) }
-  // This browser's key `a` as the current key without asking (open: chosen; locked: Sign in)
-  const use = (a: Address) => { picked({ wallet: THIS_BROWSER, key: a }); return cur.resume(a).catch(warn).finally(() => setResumed(true)) }
+  // This browser's key `a` as the current key without asking (open: chosen; locked: Sign in). It becomes `current` (and the
+  // views mount for it) once resume settles, and a session taken bumps `signins`, so no read runs before it and stays stopped
+  const use = (a: Address) => cur.resume(a).then((took) => { if (took) setSignins((n) => n + 1) }, warn)
+    .finally(() => { picked({ wallet: THIS_BROWSER, key: a }); setResumed(true) })
   // a new key in this browser is listed; it becomes the current key only on first run (none yet)
   const added = (a: Address) => keyAdded(() => core.store.list(), setHeld, () => meNow.current, (k) => void use(k))(a).catch(warn)
+  const noteKeys = (id: string, ks: Address[]) => { if (connects(id)) setWalletKeys((m) => ({ ...m, [id]: ks })) }
   const choose = (p: KeyPick) => cur.choose(p).then(() => { picked(p); setSignins((n) => n + 1) }, warn)
 
   // First run (no keys yet): generate one, protected with nothing (no prompt); else the last chosen key (another wallet's
@@ -275,11 +280,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value: AppState = {
     workerUrl: WORKER_URL, keys: core.store, held, me, current, workspace, issuer, prompt, notice, setNotice,
     wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, protection, setProtection, importAsk,
-    choose, signedIn, signins, walletKeys,
+    choose, signedIn, signins, walletKeys, noteKeys,
     readKeys: (id) => {
       prime(id)
       const f = wallets.get(id)
-      return (f.ok ? f.wallet.keys() : Promise.resolve([])).then((ks) => setWalletKeys((m) => ({ ...m, [id]: ks.map((k) => k.address) })), warn)
+      return (f.ok ? f.wallet.keys() : Promise.resolve([])).then((ks) => noteKeys(id, ks.map((k) => k.address)), warn)
     },
     renameWallet: (id, name) => { rename(id, name); setRenames((n) => n + 1) },
     reprotect: (a, m) => core.unlocked(() => core.store.reprotect(a, m)),

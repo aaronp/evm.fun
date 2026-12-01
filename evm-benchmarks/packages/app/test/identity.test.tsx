@@ -203,7 +203,7 @@ describe('a write\'s reload', () => {
 describe('your keys on a chain', () => {
   test('lists the me keys with Add key and Remove; this device is marked; one key: Remove disabled', () => {
     const h = html(<ChainKeysCard chain="Ledger" identity={ident()} me={ME} {...W} onAdd={done} onRemove={done} />)
-    for (const t of ['Your keys on Ledger', 'Laptop', 'Phone', '0xAaAa…AaAa', '0xbbbb…bbbb', 'This device', '>Add key<']) expect(h).toContain(t)
+    for (const t of ['Your keys on Ledger', 'Laptop', 'Phone', '0xAaAa…AaAa', '0xbbbb…bbbb', 'Current key', '>Add key<']) expect(h).toContain(t)
     expect(h.match(/>Remove</g)?.length).toBe(2)
     const one = html(<ChainKeysCard chain="Ledger" identity={ident([ME])} me={ME} {...W} onAdd={done} onRemove={done} />)
     expect(one).toMatch(/<button[^>]*disabled[^>]*>Remove</)
@@ -218,15 +218,15 @@ describe('your keys on a chain', () => {
   })
 
   test('removing this device’s own key: the confirm names the chain and confirming removes it', async () => {
-    expect(loseAccess('root')).toBe('This device will lose access to root. Remove its key?')
+    expect(loseAccess('root')).toBe('The current key will lose access to root. Remove it?')
     const removed: string[] = []
     const c = ownKeyConfirm('root', ME, async (k) => { removed.push(k) })
     expect(c.intro).toBe(loseAccess('root'))
     await c.onConfirm()
     expect(removed).toEqual([ME])
-    expect(ownKeyConfirm('root', ME, done, true).intro).toBe('This device will lose access to root. Remove its key?')
+    expect(ownKeyConfirm('root', ME, done, true).intro).toBe('The current key will lose access to root. Remove it?')
     expect(ownKeyConfirm('Ledger', ME, done, undefined).intro).toBe(loseAccess('Ledger'))
-    expect(ownKeyConfirm('Ledger', ME, done, false).intro).toBe("This device's key will stop approving sessions on Ledger. Remove it?")
+    expect(ownKeyConfirm('Ledger', ME, done, false).intro).toBe("The current key will stop approving sessions on Ledger. Remove it?")
     expect(stopsApproving('Ledger')).toBe(ownKeyConfirm('Ledger', ME, done, false).intro)
   })
 
@@ -234,7 +234,7 @@ describe('your keys on a chain', () => {
     const gone = html(<ChainKeysCard chain="root" error="Your key can’t read that chain. Ask its owner to add you." me={ME} {...W} onAdd={done} onRemove={done} />)
     expect(gone).toContain('Your key can’t read that chain. Ask its owner to add you.')
     expect(gone).not.toContain('>Remove<')
-    expect(gone).not.toContain('This device')
+    expect(gone).not.toContain('Current key')
     expect(gone).not.toContain('Add key')
   })
 

@@ -132,6 +132,8 @@ export function WalletPage(p: {
   /** This browser: a key's drawer changes its protection and shows where it's used */
   onReprotect?(a: Address, m: Mechanism): Promise<void>
   keyUse?(a: Address): Promise<KeyUse[]>
+  /** each read of the keys (after Connect, Generate, Import), so the Current key picker lists a new key at once */
+  onKeys?(keys: KeyInfo[]): void
 }) {
   const [keys, setKeys] = useState<KeyInfo[]>()
   const [error, setError] = useState('')
@@ -142,7 +144,7 @@ export function WalletPage(p: {
   const { generator, store } = p.wallet
   const algorithms = generator?.algorithms ?? []
   const [algorithm, setAlgorithm] = useState(algorithms[0] ?? '')
-  const read = (show = (e: unknown) => (cancelled(e) ? '' : text(e))) => p.wallet.keys().then((k) => { setKeys(k); setError('') }, (e) => setError(show(e)))
+  const read = (show = (e: unknown) => (cancelled(e) ? '' : text(e))) => p.wallet.keys().then((k) => { setKeys(k); setError(''); p.onKeys?.(k) }, (e) => setError(show(e)))
   useEffect(() => { if (!p.connects) void read() }, [])
   const connect = () => { p.prime(); void read((e) => walletError(e, p.label)) }
   // primed first thing in the click (a popup wallet opens then), then the wallet's own screen
