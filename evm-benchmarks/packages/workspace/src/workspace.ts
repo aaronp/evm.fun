@@ -1023,7 +1023,7 @@ export class Workspace {
    */
   async adminOf(id: string): Promise<AdminView> {
     const { me } = this.o
-    const c = await this.record(id).catch(() => undefined) // a chain not in my list is read from the worker, as access
+    const c = await this.record(id).catch((e) => { if (e instanceof Error && e.message === `no chain ${id}`) return undefined; throw e }) // a chain not in my list is read from the worker
     const local = c?.status === 'local' || c?.status === 'unfinished'
     const client = this.client(`Read ${c?.name ?? id}`)
     const aliases = local ? c.aliases : (await cloud(client.info(id))).aliases
@@ -1046,7 +1046,8 @@ export class Workspace {
 
   /** Throw why I can't change access on chain `id` (adminRefusal's copy: "can change access here"). */
   private async refuse(id: string): Promise<never> {
-    throw new Error(this.adminRefusal(await this.adminOf(id), 'change access'))
+    const v = await this.adminOf(id).catch(() => undefined) // unreadable: the plain copy
+    throw new Error(v ? this.adminRefusal(v, 'change access') : 'Only an admin can change access here.')
   }
 
   /** Whether I may install on chain `id`: its ChainAccess says I'm an admin (never on an unfinished chain: it has no node to install on). */

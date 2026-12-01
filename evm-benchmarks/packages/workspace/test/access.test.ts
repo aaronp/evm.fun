@@ -84,9 +84,17 @@ describe('chain access', () => {
     await expect(wr.revoke(id, W.a.address.toLowerCase())).rejects.toThrow('can’t remove yourself')
     await expect(wr.revoke(id, 'x')).rejects.toThrow('bad address')
     // a non-admin's revoke of someone else is refused before signing, with the contract's words
-    await expect(wr.revoke(id, C.a.address)).rejects.toThrow(/^Only .+ can change access here\.$/)
-    await expect(wr.grant(id, O.a.address, 'read')).rejects.toThrow(/^Only .+ can change access here\.$/)
-    await expect(wr.grantMany(id, [O.a.address], 'read')).rejects.toThrow(/^Only .+ can change access here\.$/)
+    const grp = 'Only members of admins can change access here.'
+    await expect(wr.revoke(id, C.a.address)).rejects.toThrow(grp)
+    await expect(wr.grant(id, O.a.address, 'read')).rejects.toThrow(grp)
+    await expect(wr.grantMany(id, [O.a.address], 'read')).rejects.toThrow(grp)
+    // an admin that is a plain key (no group): its short key; an unreadable admin: the plain copy
+    const real = wr.adminOf.bind(wr)
+    wr.adminOf = async () => ({ ok: false, admin: A.a.address })
+    await expect(wr.revoke(id, C.a.address)).rejects.toThrow(`Only ${A.a.address.slice(0, 6)}…${A.a.address.slice(-4)} can change access here.`)
+    wr.adminOf = async () => { throw new Error('down') }
+    await expect(wr.revoke(id, C.a.address)).rejects.toThrow('Only an admin can change access here.')
+    wr.adminOf = real
     expect((await a.access(id)).members).toContainEqual({ address: W.a.address, role: 'writer' })
   })
 

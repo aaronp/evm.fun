@@ -33,7 +33,7 @@ describe('Table', () => {
     const h = t({ onSelect: noop, selected: (r) => r === 'b' })
     expect(h).toContain('class="row-select"')
     expect(h).toContain('background:#EEF2FF')
-    expect(h).not.toContain('#F9FAFB"><td')
+    expect(h.match(/background:#EEF2FF/g)).toHaveLength(1) // only the selected row
     expect(h).toContain('aria-selected="true"')
     expect(h).toContain('aria-selected="false"')
     expect(h).toContain('tabindex="0"')
