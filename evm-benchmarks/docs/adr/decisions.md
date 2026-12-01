@@ -2295,3 +2295,32 @@ deploy-keeps-the-chain (approach A). Claude's calls:
 - The playground keeps `{ chainId, prepared }` after a `502` and Try again resends them without `redeem`, as the workspace does.
 - Design `docs/superpowers/specs/2026-12-01-deploy-keeps-the-chain-design.md`, plan `docs/superpowers/plans/2026-12-01-plan47-deploy-keeps-the-chain.md`.
 - approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0043
+title: "A new chain's governor is chosen"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, identity, architecture
+decision: new-chain-governed-by
+---
+
+## Goal
+Whoever creates a chain chooses which key governs it, instead of "You" always doing.
+
+## Hypothesis
+If `createChain` takes the governing key, its wallet and its name, and that key signs its own Key entry through its wallet, then `admins` holds the chosen key, and "You" (which only sends the block) gains no power from creating the chain.
+
+## Criteria
+- Governed by a key in another wallet: `admins` is that key, the entry's wallet is that wallet, "You" is neither a member nor an admin
+- A cancelled approval in the chosen wallet: no chain is saved
+- No choice made: the default wallet and "You", named for the wallet's label
+
+## Solution
+- `createChain(name, desc, gov?: { wallet, key, name })`; the New chain form's `Governed by` picks a `Wallet`, one of its `Key`s and a `Name for this key` (the wallet's label until edited), reusing Add key's wallet and key picker without the paste field (the governor must sign).
+- The block is still sent by "You", all or nothing; the chosen key's `register` goes through `keys.act` signed by it (This browser: from the key store, no popup; a popup wallet is primed in the Create chain click).
+
+## Consequences
+- Claude's calls: the copy `Governed by`, `Wallet`, `Key`, `Name for this key`; no paste field; the name defaulting to the wallet's label.
+- Design `docs/superpowers/specs/2026-12-01-new-chain-governed-by-design.md`.
+- approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.
