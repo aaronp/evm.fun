@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { Address } from 'viem'
 import type { ChainRecord } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
+import type { Mechanism } from '@evmb/keys'
+import { GenerateButton } from '../keys/GenerateButton'
 import { useKeyPicker } from '../identity/IdentityCard'
 import { cancelled } from '../state'
 import type { WalletOption } from '../wallets/SignWith'
@@ -16,12 +18,14 @@ export const govChoice = (wallet: string, key: string, name: string): Gov => ({ 
 /**
  * The prototype's "New chain" modal. `onCreate` undefined: the workspace isn't open yet. Governed by: a key one of `wallets`
  * holds (read by `onKeys`, in the click), the first wallet's first key preselected, and its name (the wallet's label until edited).
- * `＋ New key` for a wallet in `generators`: `onNewKey` makes one there (its remembered protection), then it's re-read and selected;
+ * `＋ New key` for a wallet in `generators`: `onNewKey` makes one there (the protection picked in its split button, remembered), then it's re-read and selected;
  * a cancelled prompt leaves the choice as it was.
  */
 export function NewChainModal(p: {
   chains: ChainRecord[]; wallets: WalletOption[]; me?: Address; onKeys(wallet: string): Promise<KeyInfo[]>
   generators?: string[]; onNewKey?(wallet: string): Promise<Address>
+  /** the remembered protection for ＋ New key, and its setter (the split button's menu) */
+  protection?: { value: Mechanism; onChange(m: Mechanism): void }
   onCreate?(name: string, desc: string, gov: Gov): Promise<void>; onClose(): void
 }) {
   const [name, setName] = useState('')
@@ -71,7 +75,9 @@ export function NewChainModal(p: {
             </select>
           </label> : <span style={{ fontSize: 13 }}>{k.fields.held?.error ?? (keys ? `${label} has no keys yet — create one there.` : 'Reading the wallet’s keys…')}</span>}
           </div>
-          {p.onNewKey && k.wallet && p.generators?.includes(k.wallet) && <button type="button" disabled={busy} onClick={newKey} className="hov" style={{ ...S.secondary(!busy), flex: 'none' }}>＋ New key</button>}
+          {p.onNewKey && k.wallet && p.generators?.includes(k.wallet) && (p.protection
+            ? <div style={{ flex: 'none' }}><GenerateButton label="New key" value={p.protection.value} onChange={p.protection.onChange} busy={busy} onGenerate={newKey} /></div>
+            : <button type="button" disabled={busy} onClick={newKey} className="hov" style={{ ...S.secondary(!busy), flex: 'none' }}>＋ New key</button>)}
           </div>
           <label style={S.label}>Name for this key
             <input type="text" value={keyName ?? label} onChange={(e) => setKeyName(e.target.value)} disabled={busy} style={S.input} />

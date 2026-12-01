@@ -57,6 +57,13 @@ describe('chains', () => {
     expect(m([led, tb])).not.toContain('New key')
   })
 
+  test('New chain: with a protection, ＋ New key is the Generate split button (choose protection)', () => {
+    const tb = { id: 'this-browser', label: 'This browser' }
+    const h = html(<NewChainModal chains={[]} wallets={[tb]} generators={['this-browser']} onNewKey={async () => '0x1' as never} protection={{ value: 'passkey-prf', onChange: noop }} onKeys={async () => []} onCreate={async () => {}} onClose={noop} />)
+    expect(h).toContain('New key</button>')
+    expect(h).toContain('aria-label="Choose protection"')
+  })
+
   test('default governor: me when the wallet holds it, else its first key; the choice is trimmed', () => {
     const k = (address: string) => ({ address, label: '' }) as never
     const [a, b, me] = ['0xA1', '0xB2', '0xC3']

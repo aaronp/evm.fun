@@ -5,7 +5,7 @@ import { PROTECTIONS } from './protection'
 import { ProtectionIcon } from './ProtectionIcon'
 
 /** `[icon Generate | ▾]`: the main part generates with `value`; the menu picks a protection, then generates with it. */
-export function GenerateButton(p: { value: Mechanism; onChange(m: Mechanism): void; onGenerate(m: Mechanism): void; busy: boolean }) {
+export function GenerateButton(p: { value: Mechanism; onChange(m: Mechanism): void; onGenerate(m: Mechanism): void; busy: boolean; label?: string }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const noPasskey = typeof PublicKeyCredential === 'undefined'
@@ -21,7 +21,7 @@ export function GenerateButton(p: { value: Mechanism; onChange(m: Mechanism): vo
   return (
     <div ref={root} style={{ position: 'relative', display: 'inline-flex' }}>
       <button type="button" disabled={p.busy} onClick={() => p.onGenerate(p.value)} className="hov"
-        style={{ ...half, borderTopRightRadius: 0, borderBottomRightRadius: 0 }}><ProtectionIcon m={p.value} />Generate</button>
+        style={{ ...half, borderTopRightRadius: 0, borderBottomRightRadius: 0 }}><ProtectionIcon m={p.value} />{p.label ?? 'Generate'}</button>
       <button type="button" disabled={p.busy} onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} aria-label="Choose protection" className="hov"
         style={{ ...half, borderTopLeftRadius: 0, borderBottomLeftRadius: 0, borderLeft: 0, padding: '0 10px' }}>▾</button>
       {open && (
