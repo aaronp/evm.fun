@@ -13,7 +13,7 @@ import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } fro
 import { SELF_ID, checkDeleteContact, keyAddress, parseKeyList, type Contact, type Group } from './contacts'
 import { formatRecipe, parseRecipe, sha256Hex, validName } from './recipes'
 import type { ChainRecord, Draft, WorkspaceStorage } from './storage'
-import { checkSignature, pendingAction, type ActionMessage } from './actions'
+import { actionFor, checkSignature, pendingAction, type ActionMessage, type PendingAction } from './actions'
 
 /** A read on a cloud chain while "You" is locked: reads never unlock; sign in (or start an action) first. */
 export class SignInNeeded extends Error {
@@ -167,6 +167,8 @@ const entryCall = (entries: Address, key: Address, publicKey: Hex, name: string,
 const registerMe = (entries: Address, me: Address, publicKey: Hex) => entryCall(entries, me, publicKey, 'This browser', 'this-browser')
 /** The public key in a pasted key (an address or 0x04 public key), else `0x`. */
 const publicKeyIn = (raw: string): Hex => (/^0x04/i.test(raw.trim()) ? raw.trim() : '0x') as Hex
+/** `p`'s `act` call with `sig`; KeyGroup's ABI for any SignedActions' act (a Session's, Key Entries'): the selector and encoding are the same. */
+const actData = (p: PendingAction, sig: Hex) => encodeFunctionData({ abi: KeyGroup.abi, functionName: 'act', args: [p.typedData.message as ActionMessage, sig] } as never)
 const selector = (x: Call) => encode(x).slice(0, 10) as Hex
 /** Why `data` from `from` reverts on `f` now (re-run as an eth_call): its reason, else `tx reverted`. */
 const why = (f: Reader, from: Address, to: Address | undefined, data: Hex) => simulate(f, from, to, data).then(() => 'tx reverted', message)
@@ -215,29 +217,49 @@ export class Workspace {
   }
 
   /**
-   * A new local chain, bootstrapped in its first block: ChainAccess and Aliases, then `admins` (my key), `policy`, `keys`, the
-   * rule chain WRITE → admins, my key's entry, and ChainAccess's admin set to `admins` (its members are the chain's admins).
-   * Saved only when all of it lands (a cancelled unlock or a revert saves nothing).
+   * A new local chain, bootstrapped in its first block, all sent by "You": ChainAccess and Aliases, then `admins` (`gov.key`
+   * only), `policy`, `keys`, the rule chain WRITE → admins, ChainAccess's admin set to `admins`, and `gov.key`'s entry (name
+   * `gov.name`, wallet `gov.wallet`) as an Action that key signs: from the key store when This browser holds it (no popup),
+   * else through a grant from `gov.wallet`. No `gov`: "You" through the default wallet, named that wallet's label.
+   * Saved only when all of it lands (a cancelled unlock or wallet approval, or a revert, saves nothing).
    */
-  async createChain(name: string, desc: string): Promise<ChainRecord> {
-    const { keys, me, wasm } = this.o
+  async createChain(name: string, desc: string, gov?: { wallet: string; key: Address; name: string }): Promise<ChainRecord> {
+    const { keys, me, wasm, wallets, defaultWallet } = this.o
+    const def = wallets.get(defaultWallet)
+    const g = gov ?? { wallet: defaultWallet, key: me, name: def.ok ? def.label : defaultWallet }
+    const id = crypto.randomUUID(), purpose = `Create ${name}`
     const at = (nonce: number) => getContractAddress({ from: me, nonce: BigInt(nonce) })
     const [aliases, admins, policy, entries] = [at(1), at(2), at(4), at(6)]
+    const entriesSalt = salt()
     const bundle = [
-      await builtin('admins', KeyGroup, 'key-group', [me, salt()]),
+      await builtin('admins', KeyGroup, 'key-group', [g.key, salt()]),
       await builtin('policy', Policy, 'policy', [me, salt()]),
-      await builtin('keys', KeyEntries, 'key-entries', [policy, salt()]),
+      await builtin('keys', KeyEntries, 'key-entries', [policy, entriesSalt]),
     ]
+    // `keys` doesn't exist yet: its domain is the one it will have
+    const entry = (publicKey: Hex) => actionFor({ name: 'mychain', version: '1', chainId: CHAIN_ID, verifyingContract: entries, salt: entriesSalt }, id, g.key, purpose, encode(entryCall(entries, g.key, publicKey, g.name, g.wallet)))
+    const byVault = async (a: LocalAccount) => { const p = entry(a.publicKey ?? '0x'); return actData(p, await a.signTypedData(p.typedData as never)) }
+    const byWallet = async () => {
+      const w = wallets.get(g.wallet)
+      if (!w.ok) throw new Error(`No wallet "${g.wallet}" is set up in this app.`)
+      const p = entry('0x')
+      const r: GrantRequest = { chain: id, chainId: CHAIN_ID, salt: entriesSalt, contract: entries, functions: [p.typedData.message.data.slice(0, 10) as Hex], purpose, keys: [g.key] }
+      const sig = await (await this.walletGrant(w.wallet, r)).signer().sign({ kind: 'typed', typedData: p.typedData } as Payload, purpose)
+      if (!await checkSignature(p, sig)) throw new Error(`That signature isn’t from ${short(g.key)}.`)
+      return actData(p, sig)
+    }
+    // a key other than "You" approves first (its wallet, or its own unlock), so a cancel there costs nothing
+    const theirs = same(g.key, me) ? undefined : (await keys.hasKey(g.key)) ? await (await keys.resolve(g.key, purpose)).withSigner(byVault) : await byWallet()
     const params = (c: Install) => JSON.stringify(c.args)
     const dump = await withNode(wasm, undefined, async (n) => {
-      const txs = await (await keys.resolve(me, `Create ${name}`)).withSigner(async (a) => {
+      const txs = await (await keys.resolve(me, purpose)).withSigner(async (a) => {
         const call = (x: Call, nonce: number) => a.signTransaction({ ...TX, nonce, to: x.to, data: encode(x), gas: 10_000_000n })
         return [
           ...(await setupTxs(a, 0, CHAIN_ID)),
           ...(await Promise.all(bundle.map((c, i) => installTxs(a, 2 + 2 * i, c, aliases, at(2 + 2 * i), params(c))))).flat(),
           await call(ruleCall(policy, admins), 8),
-          await call(registerMe(entries, me, a.publicKey ?? '0x'), 9),
-          await call({ to: at(0), abi: ChainAccess.abi, fn: 'setAdmin', args: [admins] }, 10),
+          await call({ to: at(0), abi: ChainAccess.abi, fn: 'setAdmin', args: [admins] }, 9),
+          await a.signTransaction({ ...TX, nonce: 10, to: entries, data: theirs ?? await byVault(a), gas: 10_000_000n }),
         ]
       })
       for (const t of txs) await n.request({ method: 'eth_sendRawTransaction', params: [t] })
@@ -249,7 +271,7 @@ export class Workspace {
       }
       return n.dumpState()
     })
-    return this.put({ id: crypto.randomUUID(), name, desc, createdAt: Date.now(), status: 'local', by: me, aliases, dump })
+    return this.put({ id, name, desc, createdAt: Date.now(), status: 'local', by: me, aliases, dump })
   }
 
   /** Whether chain `id` has the bootstrap (`admins`, `policy`, `keys`, the rule): `old` when a key group predates Key Entries. */
@@ -830,12 +852,7 @@ export class Workspace {
     const cached = had && sameScope(had.scope, r) && r.keys.some((k) => same(k, had.key.address)) ? had : undefined
     const ask = async () => {
       cache.delete(slot)
-      const g = this.checked(r, await wallet.grant(r))
-      // an identity action is signed by the wallet's key itself, never through a session
-      if (g.mode !== 'wallet') {
-        await g.revoke().catch(() => {})
-        throw new Error('This wallet offered a session; identity changes need the wallet\'s own signature.')
-      }
+      const g = await this.walletGrant(wallet, r)
       cache.set(slot, g)
       return g
     }
@@ -845,6 +862,16 @@ export class Workspace {
       if (!cached || !(e instanceof WalletError && (e.code === 'revoked' || e.code === 'not-found'))) throw e
       return this.signed(id, purpose, await ask(), x, role)
     }
+  }
+
+  /** A wallet-mode grant from `wallet` for `r` (an identity action is signed by the wallet's key itself, never through a session). */
+  private async walletGrant(wallet: Wallet, r: GrantRequest): Promise<Grant> {
+    const g = this.checked(r, await wallet.grant(r))
+    if (g.mode !== 'wallet') {
+      await g.revoke().catch(() => {})
+      throw new Error('This wallet offered a session; identity changes need the wallet\'s own signature.')
+    }
+    return g
   }
 
   /** `g` if it's a grant for `r`: one of `r.keys`, over `r`'s scope; else the refusal. */
@@ -872,8 +899,7 @@ export class Workspace {
     })
     const sig = await g.signer().sign({ kind: 'typed', typedData: p.typedData } as Payload, purpose)
     if (!await checkSignature(p, sig)) throw new Error(`That signature isn’t from ${short(by)}.`)
-    // KeyGroup's ABI for any SignedActions' act (a Session's, Key Entries'): the selector and encoding are the same
-    return { by, to: p.to, data: encodeFunctionData({ abi: KeyGroup.abi, functionName: 'act', args: [p.typedData.message as ActionMessage, sig] } as never) }
+    return { by, to: p.to, data: actData(p, sig) }
   }
 
   /**
