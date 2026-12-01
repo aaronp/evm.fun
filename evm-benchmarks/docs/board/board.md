@@ -1402,6 +1402,25 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: where a key is used; change protection; rename a wallet
+- id: t-211
+- parent: t-151
+- tags: wallets, keygroups, size-S
+- history:
+  - Doing @ 2026-12-01T10:00:00Z by Claude
+
+```md
+Check in a real browser after make clear-local and make dev-services (Aliases and KeyGroup changed). Plan 50; ADR-0045 (closes t-192).
+```
+
+```dod
+- [ ] A This browser key's drawer shows Used on: each chain, its entry (or not registered) and groups, all linked
+- [ ] Signed out, Used on says to sign in
+- [ ] Change ▾ moves a key between Passkey, Passphrase and No protection; same address, still signs
+- [ ] Rename This browser (pencil); survives a reload; Escape cancels; New chain's default name follows
+- [ ] Key group members link their key and wallet; Key entries rows link wallet and groups; Wallets is first in the nav
+```
+
 ### Browser check: key groups link to what they control
 - id: t-210
 - parent: t-151
