@@ -29,7 +29,7 @@ export type AdminView = { ok: boolean; admin: Address; group?: string }
 export type AccessView = { admin: Address; members: { address: Address; role: Role }[]; me: Role }
 export type GrantResult = { granted: Address[]; skipped: Address[]; failed: { address: Address; reason: string }[] }
 /** An installed contract's display metadata, from its Aliases `meta` (JSON; unknown keys are kept as stored). */
-export type Meta = { label?: string; icon?: string; position?: number }
+export type Meta = { label?: string; icon?: string; position?: number; color?: string; style?: 'tinted' | 'solid' | 'outline'; nav?: boolean }
 export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address; meta: Meta }
 /** A contract to install: `args` are its constructor's; `recipe` as recipes.ts formats it; `params` what Aliases records (default: `args` as JSON). */
 export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; recipe: string; params?: string }
@@ -138,7 +138,7 @@ const parseMeta = (s: string): Meta => {
   let m: Record<string, unknown>
   try { m = JSON.parse(s) } catch { return {} }
   if (!m || typeof m !== 'object' || Array.isArray(m)) return {}
-  for (const [k, t] of [['label', 'string'], ['icon', 'string'], ['position', 'number']] as const) if (k in m && typeof m[k] !== t) delete m[k]
+  for (const [k, t] of [['label', 'string'], ['icon', 'string'], ['position', 'number'], ['color', 'string'], ['style', 'string'], ['nav', 'boolean']] as const) if (k in m && typeof m[k] !== t) delete m[k]
   return m as Meta
 }
 /** The contracts listed in the Aliases at `aliases`, each with its meta (`{}` on an Aliases without `metas()`). */
@@ -722,12 +722,25 @@ export class Workspace {
     // up: just before the neighbour, so a collection passed over keeps its rows' order; down: a swap, so a row never moves its collection's anchor
     if (dir < 0) cs.splice(j, 0, ...cs.splice(i, 1))
     else [cs[i], cs[j]] = [cs[j]!, cs[i]!]
-    await this.writeMetas(id, `Move ${name}`, cs.flatMap((c, k) => (c.meta.position === k ? [] : [{ name: c.name, meta: { ...c.meta, position: k } }])))
+    await this.renumber(id, `Move ${name}`, cs)
+  }
+
+  /** Display order on chain `id`: `names` first, in that order (`no such alias` for one not there), then the rest in their current order; as `move`, one block, only changed positions written. */
+  async reorder(id: string, names: string[]): Promise<void> {
+    const cs = byPosition(await this.contracts(id))
+    const head = names.map((n) => cs.find((c) => c.name === n) ?? (() => { throw new Error('no such alias') })())
+    await this.renumber(id, 'Reorder', [...new Set(head), ...cs.filter((c) => !head.includes(c))])
+  }
+
+  /** Give each of `cs` its index as position, writing only those that change. */
+  private renumber(id: string, purpose: string, cs: ContractView[]) {
+    return this.writeMetas(id, purpose, cs.flatMap((c, k) => (c.meta.position === k ? [] : [{ name: c.name, meta: { ...c.meta, position: k } }])))
   }
 
   /** setMeta calls on chain `id`'s Aliases, from me (the chain admin), as uninstall's remove. */
   // ponytail: one setMeta tx per change in one submit; the router caps a submit at MAX_SUBMIT_TXS = 256, so a first move on a chain with more contracts fails; batch when that matters
   private async writeMetas(id: string, purpose: string, ms: { name: string; meta: Meta }[]): Promise<void> {
+    if (!ms.length) return
     await this.unlock(purpose, id)
     const aliases = (await this.aliasesOf(id))!
     await this.calls(id, purpose, ms.map(({ name, meta }) => ({ to: aliases, abi: Aliases.abi as Abi, fn: 'setMeta', args: [name, JSON.stringify(meta)] })))
