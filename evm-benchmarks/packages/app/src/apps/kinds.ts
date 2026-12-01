@@ -25,7 +25,7 @@ export type KindCtx = { chain: ChainRecord; installed: ContractView[]; me?: Addr
 export type InstallInput = { name: string; values: Record<string, string>; target?: ContractView; abi?(): Promise<Resolved> }
 /** An app's own view: `open` another app by alias (`sel`: the row to select there); `refresh` re-reads the chain's installed list (after the view installs something). */
 export type AppViewProps = { ws: Workspace; chain: ChainRecord; c: ContractView; /** the chain's contracts (labels) */ installed?: ContractView[]; open(alias: string, sel?: string): void; refresh(): void; /** re-read the chain's access (after this device's own key left `me`) */ rereadAccess?(): Promise<void>
-  /** the selected row's address (lowercase; the URL's `sel`), opened and closed with `onSel` (`replace`: drop it without a history entry) */
+  /** the selected row's address (lowercase; the URL's `sel`; in Aliases, its alias), opened and closed with `onSel` (`replace`: drop it without a history entry) */
   sel?: string; onSel?(sel?: string, replace?: boolean): void
   /** I'm the chain admin (undefined: not read yet); else `denied`, why not; `meta`: the chain's Aliases keeps metadata; `market` resolves market kinds */
   admin?: boolean; denied?: string; meta?: boolean; market?: Market }

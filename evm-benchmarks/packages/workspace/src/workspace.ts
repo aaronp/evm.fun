@@ -1237,7 +1237,7 @@ export class Workspace {
 
   /**
    * Deploy `c` on chain `id` and name it in the chain's Aliases (`register(name, created, recipe, params, 0)`), after the
-   * txs on `id` before it. Refused before signing: `bad name`, `adminRefusal`'s copy (an unfinished chain: `This chain wasn’t created; retry its deploy first.`), `name taken`. A local chain's first install
+   * txs on `id` before it. Refused before signing: `bad name`, `adminRefusal`'s copy (an unfinished chain: `This chain wasn’t created; retry its deploy first.`), `name taken` (also `aliases` on a chain with no Aliases yet). A local chain's first install
    * also sets up its own ChainAccess and Aliases; the new dump is saved with `by: me`. A creation that lands with a
    * register that doesn't: `deployed but not named: <reason>`. `pre`: calls from me sent first, with the creation (simulated first).
    */
@@ -1257,6 +1257,8 @@ export class Workspace {
   private async installable(id: string, name: string) {
     await this.mayInstall(id)
     if ((await this.contracts(id)).some((x) => x.name === name)) throw new Error('name taken')
+    // a chain with no Aliases yet: its first install lists Aliases itself as `aliases`
+    if (name === 'aliases' && !(await this.aliasesOf(id))) throw new Error('name taken')
   }
 
   /** Applied to the stored dump in one block (the set-up txs first, on the first install), then saved. */

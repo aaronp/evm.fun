@@ -116,6 +116,17 @@ test('a bare local chain\'s first install sets up ChainAccess and Aliases, which
   expect(cs[0]!.address).toBe(a.chains().find((c) => c.id === id)!.aliases!)
 })
 
+test('a bare local chain refuses the name aliases (its first install lists Aliases as aliases)', async () => {
+  const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
+  const dump = await node.dumpState()
+  await node.dispose()
+  const id = crypto.randomUUID()
+  await storage.save({ id, name: 'bare-2', desc: '', createdAt: Date.now(), status: 'local', dump })
+  const a = await open(A.a.address)
+  await expect(a.install(id, token('aliases'))).rejects.toThrow('name taken')
+  expect(a.chains().find((c) => c.id === id)!.aliases).toBeUndefined()
+})
+
 describe('uninstall', () => {
   const names = async (a: Workspace, id: string) => (await a.contracts(id)).map((c) => c.name)
   test('local: removes only the entry; kept and unknown names are refused', async () => {

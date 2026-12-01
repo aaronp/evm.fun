@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import type { ChainRecord, ContractView, Workspace } from '@evmb/workspace'
-import { AliasesView } from '../src/aliases/AliasesView'
+import { AliasesView, saveMeta } from '../src/aliases/AliasesView'
 import { AppsPage } from '../src/apps/AppsPage'
 import { AppView } from '../src/apps/AppView'
 import { available, kindOf, kinds } from '../src/apps/kinds'
 import { TYPES } from '../src/contracts/view'
 import { Ctx, type AppState } from '../src/state'
+import { PermissionsPanel } from '../src/apps/PermissionsPanel'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'").replaceAll('&amp;', '&')
 const noop = () => {}
@@ -103,9 +104,26 @@ describe('the Aliases drawer', () => {
     const u = drawer(table({ sel: 'tok', admin: false }))
     expect(disabled(u, 'Uninstall')).toBe(true); expect(titled(u, 'Uninstall')).toBe('You don’t have Deploy permission.')
   })
+  test('Save stores no icon when the kind’s own is picked, as the gear dialog does (Kind’s icon shows selected after)', () => {
+    expect(saveMeta(' Ledger ', 'Registry', kindOf(keys))).toEqual({ label: 'Ledger', icon: undefined })
+    expect(saveMeta('', 'Token', kindOf(keys))).toEqual({ label: undefined, icon: 'Token' })
+    expect(saveMeta('', 'Custom', undefined)).toEqual({ label: undefined, icon: undefined })
+    expect(saveMeta('', undefined, kindOf(keys))).toEqual({ label: undefined, icon: undefined })
+  })
+  test('while the admin read is pending, the actions are disabled with no reason', () => {
+    const h = drawer(table({ sel: 'tok', admin: undefined }))
+    for (const l of ['Save', 'Move up', 'Move down']) { expect(disabled(h, l)).toBe(true); expect(titled(h, l)).toBeUndefined() }
+  })
   test('an Aliases without metas(): no Label, Icon, Save or arrows', () => {
     const h = drawer(table({ sel: 'tok', meta: false }))
     for (const l of ['>Label<', 'aria-label="Icon"', '>Save<', '>Move up<', '>Move down<']) expect(h).not.toContain(l)
     expect(h).toContain('>Open<')
+  })
+  test('Permissions: the self-entry, managed by the chain’s ChainAccess, says the chain’s access list', () => {
+    const ca = '0x00000000000000000000000000000000000000c0' as ContractView['address']
+    const self = { ...aliases, access: ca }
+    expect(html(<PermissionsPanel c={self} installed={[self, keys]} rule={null} />)).toContain('managed by the chain’s access list')
+    // another entry with that access, too
+    expect(html(<PermissionsPanel c={{ ...tok, access: ca }} installed={[self, tok]} rule={null} />)).toContain('managed by the chain’s access list')
   })
 })

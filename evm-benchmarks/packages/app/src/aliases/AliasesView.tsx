@@ -1,8 +1,8 @@
 // The Aliases app: every installed contract in display order, and a drawer to edit one's label, icon and order (plan 51).
 import { useEffect, useState } from 'react'
-import { KEPT, byPosition } from '@evmb/workspace'
+import { KEPT, byPosition, type Meta } from '@evmb/workspace'
 import { iconOf, labelOf, place } from '../apps/group'
-import { kindOf, type AppViewProps } from '../apps/kinds'
+import { kindOf, type AppViewProps, type Kind } from '../apps/kinds'
 import { MetaFields } from '../apps/MetaDialog'
 import { TYPES, tile, type ContractType } from '../contracts/view'
 import { useRun } from '../identity/IdentityCard'
@@ -36,9 +36,13 @@ export function AliasesView(p: AppViewProps) {
   </>
 }
 
+/** The drawer's Save: a blank label clears it; the kind's own icon (its type, Custom without a kind) stores none, as MetaDialog. */
+export const saveMeta = (label: string, icon: ContractType | undefined, kind?: Kind): Pick<Meta, 'label' | 'icon'> =>
+  ({ label: label.trim() || undefined, icon: icon === (kind?.type ?? 'Custom') ? undefined : icon })
+
 /**
  * `c`'s drawer: Label and Icon with Save, and Move up / Move down within the table (`among`, disabled at its ends), when the chain's
- * Aliases keeps metadata; Open (its app); Uninstall (not for kept names). Not an admin: each disabled with why (`denied`).
+ * Aliases keeps metadata; Open (its app); Uninstall (not for kept names). Not an admin: each disabled with why (`denied`); while that read is pending, disabled with none.
  */
 function AliasDrawer(p: AppViewProps & { among: string[] }) {
   const { ws, chain, c } = p
@@ -47,14 +51,16 @@ function AliasDrawer(p: AppViewProps & { among: string[] }) {
   const [label, setLabel] = useState(c.meta.label ?? '')
   const [icon, setIcon] = useState<ContractType | undefined>(c.meta.icon && Object.hasOwn(TYPES, c.meta.icon) ? c.meta.icon as ContractType : undefined)
   const { busy, error, run } = useRun()
-  const why = p.admin === true ? undefined : p.denied ?? 'You don’t have Deploy permission.'
+  // not an admin: why; the admin read still pending: disabled with no reason
+  const why = p.admin === false ? p.denied ?? 'You don’t have Deploy permission.' : undefined
+  const no = p.admin !== true
   const at = p.among.indexOf(c.name)
   const button = (text: string, off: boolean, onClick: () => void, color?: string) => (
-    <button type="button" disabled={!!why || busy || off} title={why} onClick={onClick} className="hov"
-      style={{ ...S.secondary(!why && !busy && !off), minHeight: 36, padding: '0 12px', fontSize: 13, ...(color && !why ? { color } : {}) }}>{text}</button>
+    <button type="button" disabled={no || busy || off} title={why} onClick={onClick} className="hov"
+      style={{ ...S.secondary(!no && !busy && !off), minHeight: 36, padding: '0 12px', fontSize: 13, ...(color && !no ? { color } : {}) }}>{text}</button>
   )
   const move = (dir: -1 | 1) => run(() => ws.move(chain.id, c.name, dir, p.among).then(p.refresh))
-  const save = () => run(() => ws.setMeta(chain.id, c.name, { label: label.trim() || undefined, icon }).then(p.refresh))
+  const save = () => run(() => ws.setMeta(chain.id, c.name, saveMeta(label, icon, kind)).then(p.refresh))
   const uninstall = () => {
     if (!confirm(`Uninstall ${name}? The contract stays on the chain; only its entry goes.`)) return
     run(() => ws.uninstall(chain.id, c.name).then(() => { p.onSel?.(undefined, true); p.refresh() }))
