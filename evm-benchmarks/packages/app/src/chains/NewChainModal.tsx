@@ -10,13 +10,15 @@ import { FONT, S, short } from '../theme'
 import { checkChainName } from './view'
 
 export type Gov = { wallet: string; key: Address; name: string }
+/** The governor chosen: the picked `key` under `wallet`, named `name` (trimmed). */
+export const govChoice = (wallet: string, key: string, name: string): Gov => ({ wallet, key: key as Address, name: name.trim() })
 
 /**
  * The prototype's "New chain" modal. `onCreate` undefined: the workspace isn't open yet. Governed by: a key one of `wallets`
  * holds (read by `onKeys`, in the click), the first wallet's first key preselected, and its name (the wallet's label until edited).
  */
 export function NewChainModal(p: {
-  chains: ChainRecord[]; wallets: WalletOption[]; onKeys(wallet: string): Promise<KeyInfo[]>
+  chains: ChainRecord[]; wallets: WalletOption[]; me?: Address; onKeys(wallet: string): Promise<KeyInfo[]>
   onCreate?(name: string, desc: string, gov: Gov): Promise<void>; onClose(): void
 }) {
   const [name, setName] = useState('')
@@ -24,7 +26,7 @@ export function NewChainModal(p: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [keyName, setKeyName] = useState<string>()
-  const k = useKeyPicker(p.wallets, p.onKeys, [], () => setError(''))
+  const k = useKeyPicker(p.wallets, p.onKeys, [], () => setError(''), p.me)
   const label = p.wallets.find((w) => w.id === k.wallet)?.label ?? k.wallet ?? ''
   const gov = (keyName ?? label).trim()
   const keys = k.fields.held?.keys
@@ -32,7 +34,7 @@ export function NewChainModal(p: {
     const bad = checkChainName(p.chains, name)
     if (bad) return setError(bad)
     setBusy(true)
-    p.onCreate!(name.trim(), desc.trim(), { wallet: k.wallet!, key: k.raw as Address, name: gov })
+    p.onCreate!(name.trim(), desc.trim(), govChoice(k.wallet!, k.raw, gov))
       .catch((e) => { if (!cancelled(e)) setError(e instanceof Error ? e.message : String(e)); setBusy(false) })
   }
   return (
@@ -48,7 +50,7 @@ export function NewChainModal(p: {
         <fieldset style={{ border: 0, padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <legend style={{ ...S.label, padding: 0, marginBottom: 6 }}>Governed by</legend>
           <label style={S.label}>Wallet
-            <select value={k.wallet} onChange={(e) => k.fields.onWallet(e.target.value)} disabled={busy} style={S.input}>
+            <select value={k.wallet} onChange={(e) => { k.fields.onWallet(e.target.value); setKeyName(undefined) }} disabled={busy} style={S.input}>
               {p.wallets.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
             </select>
           </label>

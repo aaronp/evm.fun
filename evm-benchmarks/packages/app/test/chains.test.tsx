@@ -8,7 +8,8 @@ import { Ctx, type AppState } from '../src/state'
 import { ChainList } from '../src/chains/ChainList'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { DeployModal } from '../src/chains/DeployModal'
-import { NewChainModal } from '../src/chains/NewChainModal'
+import { defaultKey } from '../src/identity/IdentityCard'
+import { NewChainModal, govChoice } from '../src/chains/NewChainModal'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
@@ -47,6 +48,15 @@ describe('chains', () => {
     expect(h).toContain('<option value="this-browser" selected="">This browser</option>')
     expect(h).toContain('value="This browser"')
     expect(h).not.toContain('paste')
+  })
+
+  test('default governor: me when the wallet holds it, else its first key; the choice is trimmed', () => {
+    const k = (address: string) => ({ address, label: '' }) as never
+    const [a, b, me] = ['0xA1', '0xB2', '0xC3']
+    expect(defaultKey([k(a), k(me)], me as never)).toBe(me)
+    expect(defaultKey([k(a), k(b)], me as never)).toBe(a)
+    expect(defaultKey([], me as never)).toBe('')
+    expect(govChoice('ledger', a, '  Ledger ')).toEqual({ wallet: 'ledger', key: a, name: 'Ledger' })
   })
 
   test('deploy modal hides Vouch for non-issuers', () => {

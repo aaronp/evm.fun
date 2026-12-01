@@ -78,6 +78,10 @@ export const ownKeyConfirm = (chain: string, me: Address, onRemove: (key: Addres
 /** A wallet's keys that aren't on the chain already (`onChain`: its `me` keys), in the wallet's order. */
 export const addable = (held: KeyInfo[], onChain: { key: Address }[]) => held.filter((k) => !onChain.some((x) => x.key.toLowerCase() === k.address.toLowerCase()))
 
+/** The key preselected: `prefer` when `keys` holds it, else the first ('' = none). */
+export const defaultKey = (keys: KeyInfo[], prefer?: Address) =>
+  (keys.find((k) => k.address.toLowerCase() === prefer?.toLowerCase()) ?? keys[0])?.address ?? ''
+
 export const noKeys = (wallet: string) => `${wallet} has no keys yet — create one there, or paste an address.`
 
 type KeyFields = {
@@ -127,7 +131,7 @@ export function AddKeyForm(p: KeyFields & { canAdd: boolean; onAdd(): void; bare
  * that chose it, those already in `onChain` left out. `raw`: the pasted address, else the picked key ('' = none), with its `wallet` ('' for a pasted one);
  * `onEdit` runs on each name or paste edit.
  */
-export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) => Promise<KeyInfo[]>, onChain: { key: Address }[], onEdit = () => {}) {
+export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) => Promise<KeyInfo[]>, onChain: { key: Address }[], onEdit = () => {}, prefer?: Address) {
   const [name, setName] = useState('')
   const [paste, setPaste] = useState('')
   const [pick, setPicked] = useState('')
@@ -145,7 +149,7 @@ export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) =
   useEffect(() => { if (wallet) load(wallet) }, [])
   // the wallet's keys not already on the chain (all already on it: the no-keys copy)
   const shown = held && held.id === wallet ? { ...held, keys: held.keys && addable(held.keys, onChain) } : undefined
-  const picked = pick || shown?.keys?.[0]?.address || '' // the first new one, until one is picked
+  const picked = pick || defaultKey(shown?.keys ?? [], prefer) // `prefer` if the wallet holds it, else the first new one, until one is picked
   const fields: KeyFields = {
     wallets, wallet, held: shown, name, picked, paste,
     onName: (n) => { setName(n); onEdit() }, onWallet: (id) => { setWallet(id); load(id) }, onPick: setPicked,
