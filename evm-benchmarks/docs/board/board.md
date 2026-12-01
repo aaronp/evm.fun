@@ -1402,6 +1402,23 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: labels, icons and order for contracts
+- id: t-212
+- parent: t-151
+- tags: contracts, apps, size-S
+- history:
+  - Doing @ 2026-12-01T11:00:00Z by Claude
+
+```md
+Check in a real browser after make clear-local and make dev-services (Aliases changed). Plan 42; ADR-0046.
+```
+
+```dod
+- [ ] Gear › Rename, icon & position: rename admins and pick an icon; the grid, breadcrumb, Controls, Key entries, Wallets and Used on show the label; links still work
+- [ ] Move up / Move down beside the title move it one visible place (grid for a single, rows inside Key groups); disabled at the ends; not shown to non-admins
+- [ ] The order survives a reload
+```
+
 ### Browser check: where a key is used; change protection; rename a wallet
 - id: t-211
 - parent: t-151
