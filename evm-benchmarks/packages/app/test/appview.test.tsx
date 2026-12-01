@@ -185,6 +185,8 @@ describe('display metadata (plan 42)', () => {
     expect(h).toContain('aria-label="Icon"')
     for (const t of Object.keys(TYPES)) expect(h).toContain(`aria-label="${t}"`)
     expect(h).toMatch(/aria-checked="true"[^>]*aria-label="Token"/)
+    // plan 52: the same fields as the Aliases drawer
+    for (const l of ['aria-label="Search icons"', 'aria-label="Colour"', 'aria-label="Fill"', '>Solid<']) expect(h).toContain(l)
     // none chosen: the kind's
     expect(html(<MetaDialog c={kv} onSave={async () => {}} onClose={noop} />)).toMatch(/aria-checked="true"[^>]*aria-label="Custom"/)
   })

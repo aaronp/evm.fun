@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { ContractView } from '@evmb/workspace'
-import { groupApps, iconOf, labelOf, place } from '../src/apps/group'
+import { groupApps, labelOf, place } from '../src/apps/group'
 import { kindOf } from '../src/apps/kinds'
 import type { MarketEntry } from '../src/studio/market'
 
@@ -69,12 +69,5 @@ describe('display metadata (plan 42)', () => {
     expect(labelOf(named, 'ops')).toBe('ops')
     expect(labelOf([at(builtin('ops', 'key-group'), { label: '  ' })], 'ops')).toBe('ops')
     expect(labelOf(named, 'gone')).toBe('gone')
-  })
-  test('iconOf: a type icon id, else the kind\'s type, else Custom', () => {
-    const keys = builtin('keys', 'key-entries')
-    expect(iconOf(at(keys, { icon: 'Token' }), kindOf(keys))).toBe('Token')
-    expect(iconOf(at(keys, { icon: 'nope' }), kindOf(keys))).toBe('Registry')
-    expect(iconOf(at(keys, { icon: 'toString' }), kindOf(keys))).toBe('Registry')
-    expect(iconOf(view('bench', ''))).toBe('Custom')
   })
 })

@@ -1,6 +1,6 @@
 // A multi-instance kind's app (or Other contracts): a table of its instances, each opening its own view.
 import type { ContractView } from '@evmb/workspace'
-import { TYPES, tile } from '../contracts/view'
+import { ContractIcon } from '../contracts/ContractIcon'
 import { Table } from '../keygroups/Table'
 import { C, link } from '../theme'
 import { labelOf, type Collection } from './group'
@@ -15,7 +15,6 @@ const newLabel = (name: string) => `New ${/^.[A-Z]/.test(name) ? name : name[0]!
  */
 export function CollectionView(p: { entry: Collection; summaries?: Record<string, string>; canInstall?: boolean; denied?: string; signedOut?: boolean; onBack(): void; onOpen(alias: string): void; onNew(): void }) {
   const { entry: e } = p
-  const type = e.kind?.type ?? 'Custom'
   const columns = [
     { title: 'Name', cell: (c: ContractView) => <button type="button" onClick={() => p.onOpen(c.name)} style={{ ...link, fontWeight: 600 }}>{labelOf(e.collection, c.name)}</button> },
     { title: 'Address', cell: (c: ContractView) => <code style={{ fontSize: 12, overflowWrap: 'anywhere' }}>{c.address}</code> },
@@ -27,9 +26,7 @@ export function CollectionView(p: { entry: Collection; summaries?: Record<string
         <button type="button" onClick={p.onBack} style={link}>Contracts</button> / <span>{e.title}</span>
       </nav>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <span aria-hidden="true" style={tile(type, 40, 10)}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={TYPES[type].icon} /></svg>
-        </span>
+        <ContractIcon kind={e.kind} size={40} />
         <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>{e.title}</h2>
       </div>
       <Table columns={columns} rows={e.collection} empty="None installed"

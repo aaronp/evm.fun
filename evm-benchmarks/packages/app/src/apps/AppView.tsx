@@ -7,7 +7,7 @@ import { absent, defaultMapping, mappingText, parseRecipe, type ChainRecord, typ
 import { ApisCard } from '../apis/ApisCard'
 import { apiName, apisFor, ownRoutes } from '../apis/view'
 import { AbiPanel, EventsPanel, ReadWritePanel } from '../contracts/ContractDetail'
-import { TYPES, tile } from '../contracts/view'
+import { ContractIcon } from '../contracts/ContractIcon'
 import { Ctx, cancelled, readError, text } from '../state'
 import type { NewDraft } from '../studio/CreateTab'
 import { builtinSources } from '../studio/builtinSources'
@@ -17,7 +17,7 @@ import { resolveAbi, type Resolved } from '../studio/resolve'
 import { C, FONT, R, link, short } from '../theme'
 import { ActivityPanel } from './ActivityPanel'
 import { GearMenu, type GearItem, type Panel } from './GearMenu'
-import { groupApps, iconOf, labelOf } from './group'
+import { groupApps, labelOf } from './group'
 import { kindOf, kinds, type Kind, type Market } from './kinds'
 import { MetaDialog } from './MetaDialog'
 import { PermissionsPanel } from './PermissionsPanel'
@@ -144,7 +144,6 @@ export function AppView(p: {
     await k.install!(ws, chain, { name: a.name, values: { routes_: a.routes }, target: c, abi: async () => got.resolved ?? { none: true } })
     p.onInstalled(a.name)
   }
-  const type = iconOf(c, p.kind)
   const name = labelOf([c], c.name)
   // Move up / Move down: my place among what the user sees (`moveAmong`); each disabled at its end and while a move is sent
   const among = moveAmong(p.installed, c.name, p.market), at = among.indexOf(c.name)
@@ -164,9 +163,7 @@ export function AppView(p: {
       </nav>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-          <span aria-hidden="true" style={tile(type, 40, 10)}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={TYPES[type].icon} /></svg>
-          </span>
+          <ContractIcon meta={c.meta} kind={p.kind} size={40} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</h2>
             <GovernedBy gov={gov} installed={p.installed} onOpen={p.onOpen} />

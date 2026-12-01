@@ -1,47 +1,87 @@
-// The gear's Rename, icon & position: an installed contract's label and icon (moving is the arrows beside its title).
-import { useState } from 'react'
+// The gear's Rename, icon & position: an installed contract's label, icon, colour and fill (moving is the arrows beside its title).
+import { useState, type ReactNode } from 'react'
 import type { ContractView, Meta } from '@evmb/workspace'
-import { TYPES, tile, type ContractType } from '../contracts/view'
+import { COLOURS, ContractIcon, STYLES, searchIcons, useLucide } from '../contracts/ContractIcon'
+import { TYPES, type ContractType } from '../contracts/view'
 import { useRun } from '../identity/IdentityCard'
 import { Modal } from '../shell/Modal'
 import { C, S } from '../theme'
-import { iconOf } from './group'
 import type { Kind } from './kinds'
 
-/**
- * `c`'s Label (blank: its alias) and Icon (one of TYPES; its kind's type, `kind`, stores none). `onSave` gets the new
- * label and icon, undefined to clear; it rejects with the error to show.
- */
-export function MetaDialog(p: { c: ContractView; kind?: Kind; onSave(m: Pick<Meta, 'label' | 'icon'>): Promise<void>; onClose(): void }) {
-  const [label, setLabel] = useState(p.c.meta.label ?? '')
-  const [icon, setIcon] = useState(iconOf(p.c, p.kind))
+/** What MetaFields edits: `icon` a TYPES id or `lucide:<name>` (undefined: the kind's); `color`, `style` undefined: the kind's colours, tinted. */
+export type Look = { label: string; icon?: string; color?: string; style?: Meta['style'] }
+
+/** `c`'s meta as Look; an icon that's neither a TYPES id nor `lucide:…`, a colour not in COLOURS, a style not in STYLES: none. */
+export const lookOf = (c: ContractView): Look => ({
+  label: c.meta.label ?? '',
+  color: c.meta.color && Object.hasOwn(COLOURS, c.meta.color) ? c.meta.color : undefined,
+  style: STYLES.includes(c.meta.style!) ? c.meta.style : undefined,
+  icon: c.meta.icon && (Object.hasOwn(TYPES, c.meta.icon) || c.meta.icon.startsWith('lucide:')) ? c.meta.icon : undefined,
+})
+
+/** Save: a blank label clears it; the kind's own icon (its type, Custom without a kind) and tinted (the default) store none. */
+export const saveMeta = (l: Look, kind?: Kind): Pick<Meta, 'label' | 'icon' | 'color' | 'style'> => ({
+  label: l.label.trim() || undefined, icon: l.icon === (kind?.type ?? 'Custom') ? undefined : l.icon,
+  color: l.color, style: l.style === 'tinted' ? undefined : l.style,
+})
+
+/** `c`'s Label, Icon, Colour and Fill. `onSave` gets the new meta (undefined clears); it rejects with the error to show. */
+export function MetaDialog(p: { c: ContractView; kind?: Kind; onSave(m: Pick<Meta, 'label' | 'icon' | 'color' | 'style'>): Promise<void>; onClose(): void }) {
+  const type = p.kind?.type ?? 'Custom'
+  const [look, setLook] = useState(() => { const l = lookOf(p.c); return { ...l, icon: l.icon ?? type } })
   const { busy, error, run } = useRun()
-  const save = () => run(() => p.onSave({ label: label.trim() || undefined, icon: icon === (p.kind?.type ?? 'Custom') ? undefined : icon }), p.onClose)
+  const save = () => run(() => p.onSave(saveMeta(look, p.kind)), p.onClose)
   return (
     <Modal title="Rename, icon & position" intro={`How ${p.c.name} shows on this chain. To move it, use the arrows beside its name.`} error={error}
       confirmLabel="Save" canConfirm={!busy} canClose={!busy} onConfirm={save} onClose={p.onClose}>
-      <MetaFields alias={p.c.name} label={label} onLabel={setLabel} icon={icon} onIcon={(t) => setIcon(t!)} />
+      <MetaFields alias={p.c.name} look={look} onLook={setLook} kind={type} />
     </Modal>
   )
 }
 
-const glyph = (t: ContractType) => <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={TYPES[t].icon} /></svg>
+const radio = (key: string, label: string, on: boolean, pick: () => void, body: ReactNode, text = false) => (
+  <button key={key} type="button" role="radio" aria-checked={on} aria-label={text ? undefined : label} title={label} onClick={pick}
+    style={{ padding: text ? '6px 12px' : 0, border: `2px solid ${on ? C.accent : text ? C.field : 'transparent'}`, borderRadius: 12, background: '#FFFFFF', font: 'inherit', fontSize: 13, cursor: 'pointer', display: 'grid', placeItems: 'center' }}>{body}</button>
+)
+const row = { display: 'flex', flexWrap: 'wrap', gap: 8 } as const
+const swatch = (ink: string) => <span style={{ display: 'block', width: 28, height: 28, borderRadius: 999, background: ink }} />
+const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
 /**
- * The Label (max 40; `alias` its placeholder) and Icon fields: one radio per TYPES id, `icon` checked; with `kindIcon`, first a
- * "Kind's icon" radio (that type's look), checked when `icon` is undefined (none stored).
+ * The Label (max 40; `alias` its placeholder), Icon (one radio per TYPES id, then Search icons over Lucide: its results, else the
+ * current Lucide icon), Colour (Kind’s colour, then COLOURS) and Fill (Tinted, Solid, Outline) fields; previews in the chosen
+ * colour and fill. `kind`: the kind's type; with `kindChoice`, first a "Kind’s icon" radio, checked when `look.icon` is undefined.
+ * Lucide loads when the search is focused or the icon is one.
  */
-export function MetaFields(p: { alias: string; label: string; onLabel(v: string): void; icon?: ContractType; onIcon(t?: ContractType): void; kindIcon?: ContractType }) {
-  const radio = (t: ContractType, on: boolean, name: string, pick: () => void) => (
-    <button key={name} type="button" role="radio" aria-checked={on} aria-label={name} title={name} onClick={pick}
-      style={{ ...tile(t, 40, 10), cursor: 'pointer', border: `2px solid ${on ? C.accent : 'transparent'}` }}>{glyph(t)}</button>
-  )
+export function MetaFields(p: { alias: string; look: Look; onLook(l: Look): void; kind: ContractType; kindChoice?: boolean }) {
+  const { look, onLook } = p
+  const set = (o: Partial<Look>) => onLook({ ...look, ...o })
+  const [q, setQ] = useState('')
+  const [want, setWant] = useState(false)
+  const current = look.icon?.startsWith('lucide:') ? look.icon.slice(7) : undefined
+  const lib = useLucide(want || current !== undefined)
+  const found = lib ? (q.trim() ? searchIcons(q) : current !== undefined ? [current] : []) : []
+  const preview = (icon?: string) => <ContractIcon meta={{ icon, color: look.color, style: look.style }} kind={{ type: p.kind }} size={40} />
+  const icon = (value: string | undefined, label: string) => radio(label, label, look.icon === value, () => set({ icon: value }), preview(value))
   return <>
-    <label style={S.label}>Label<input type="text" value={p.label} maxLength={40} placeholder={p.alias} onChange={(e) => p.onLabel(e.target.value)} style={S.input} /></label>
+    <label style={S.label}>Label<input type="text" value={look.label} maxLength={40} placeholder={p.alias} onChange={(e) => set({ label: e.target.value })} style={S.input} /></label>
     <div style={S.label}>Icon
-      <div role="radiogroup" aria-label="Icon" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-        {p.kindIcon && radio(p.kindIcon, p.icon === undefined, 'Kind’s icon', () => p.onIcon(undefined))}
-        {(Object.keys(TYPES) as ContractType[]).map((t) => radio(t, t === p.icon, t, () => p.onIcon(t)))}
+      <div role="radiogroup" aria-label="Icon" style={row}>
+        {p.kindChoice && icon(undefined, 'Kind’s icon')}
+        {(Object.keys(TYPES) as ContractType[]).map((t) => icon(t, t))}
+      </div>
+      <input type="search" aria-label="Search icons" placeholder="Search icons" value={q} onFocus={() => setWant(true)} onChange={(e) => setQ(e.target.value)} style={S.input} />
+      {found.length > 0 && <div role="radiogroup" aria-label="Icon results" style={row}>{found.map((n) => icon(`lucide:${n}`, n))}</div>}
+    </div>
+    <div style={S.label}>Colour
+      <div role="radiogroup" aria-label="Colour" style={row}>
+        {radio('kind', 'Kind’s colour', look.color === undefined, () => set({ color: undefined }), swatch(TYPES[p.kind].ink))}
+        {Object.entries(COLOURS).map(([c, { ink }]) => radio(c, cap(c), look.color === c, () => set({ color: c }), swatch(ink)))}
+      </div>
+    </div>
+    <div style={S.label}>Fill
+      <div role="radiogroup" aria-label="Fill" style={row}>
+        {STYLES.map((s) => radio(s, cap(s), (look.style ?? 'tinted') === s, () => set({ style: s }), cap(s), true))}
       </div>
     </div>
   </>

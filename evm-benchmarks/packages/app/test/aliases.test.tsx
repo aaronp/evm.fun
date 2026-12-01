@@ -6,6 +6,7 @@ import { AppsPage } from '../src/apps/AppsPage'
 import { AppView } from '../src/apps/AppView'
 import { available, kindOf, kinds } from '../src/apps/kinds'
 import { TYPES } from '../src/contracts/view'
+import { COLOURS, ContractIcon, loadLucide, searchIcons } from '../src/contracts/ContractIcon'
 import { Ctx, type AppState } from '../src/state'
 import { PermissionsPanel } from '../src/apps/PermissionsPanel'
 
@@ -105,10 +106,11 @@ describe('the Aliases drawer', () => {
     expect(disabled(u, 'Uninstall')).toBe(true); expect(titled(u, 'Uninstall')).toBe('You don’t have Deploy permission.')
   })
   test('Save stores no icon when the kind’s own is picked, as the gear dialog does (Kind’s icon shows selected after)', () => {
-    expect(saveMeta(' Ledger ', 'Registry', kindOf(keys))).toEqual({ label: 'Ledger', icon: undefined })
-    expect(saveMeta('', 'Token', kindOf(keys))).toEqual({ label: undefined, icon: 'Token' })
-    expect(saveMeta('', 'Custom', undefined)).toEqual({ label: undefined, icon: undefined })
-    expect(saveMeta('', undefined, kindOf(keys))).toEqual({ label: undefined, icon: undefined })
+    const none = { color: undefined, style: undefined }
+    expect(saveMeta({ label: ' Ledger ', icon: 'Registry' }, kindOf(keys))).toEqual({ label: 'Ledger', icon: undefined, ...none })
+    expect(saveMeta({ label: '', icon: 'Token' }, kindOf(keys))).toEqual({ label: undefined, icon: 'Token', ...none })
+    expect(saveMeta({ label: '', icon: 'Custom' }, undefined)).toEqual({ label: undefined, icon: undefined, ...none })
+    expect(saveMeta({ label: '', icon: undefined }, kindOf(keys))).toEqual({ label: undefined, icon: undefined, ...none })
   })
   test('while the admin read is pending, the actions are disabled with no reason', () => {
     const h = drawer(table({ sel: 'tok', admin: undefined }))
@@ -125,5 +127,86 @@ describe('the Aliases drawer', () => {
     expect(html(<PermissionsPanel c={self} installed={[self, keys]} rule={null} />)).toContain('managed by the chain’s access list')
     // another entry with that access, too
     expect(html(<PermissionsPanel c={{ ...tok, access: ca }} installed={[self, tok]} rule={null} />)).toContain('managed by the chain’s access list')
+  })
+})
+
+describe('ContractIcon (plan 52)', () => {
+  const icon = (meta: ContractView['meta'], k = kindOf(keys), size = 28) => html(<ContractIcon meta={meta} kind={k} size={size} />)
+  test('a type icon; none, unknown or not own: the kind\'s; no kind: Custom', () => {
+    expect(icon({ icon: 'Escrow' })).toContain(TYPES.Escrow.icon)
+    for (const i of [undefined, 'nope', 'toString']) expect(icon({ icon: i })).toContain(TYPES.Registry.icon)
+    expect(html(<ContractIcon meta={{}} size={28} />)).toContain(TYPES.Custom.icon)
+  })
+  test('a Lucide icon before its set loads: a placeholder the same size, no glyph', () => {
+    const h = icon({ icon: 'lucide:anchor' }, kindOf(keys), 36)
+    expect(h).toContain('width:36px;height:36px'); expect(h).not.toContain('<svg')
+  })
+  test('a Lucide icon after load: its shapes, as elements', async () => {
+    const { icons } = await import('lucide')
+    await loadLucide()
+    const h = icon({ icon: 'lucide:anchor' })
+    for (const [tag, a] of icons.Anchor) { expect(h).toContain(`<${tag}`); for (const v of Object.values(a)) expect(h).toContain(`"${v}"`) }
+    expect(h).not.toContain(TYPES.Registry.icon)
+  })
+  test('Review Focus 2: an unknown or removed Lucide name shows the kind\'s icon, never a blank', async () => {
+    await loadLucide()
+    for (const i of ['lucide:not-an-icon', 'lucide:', 'lucide:to-string']) expect(icon({ icon: i })).toContain(TYPES.Registry.icon)
+  })
+  test('each style: tinted (default, and unknown), solid, outline', () => {
+    const { tint, ink } = TYPES.Registry
+    for (const s of [undefined, 'tinted', 'weird']) expect(icon({ style: s as 'tinted' })).toContain(`background:${tint};color:${ink}`)
+    expect(icon({ style: 'solid' })).toContain(`background:${ink};color:#FFFFFF`)
+    const o = icon({ style: 'outline' })
+    expect(o).toContain('background:transparent'); expect(o).toContain(`border:1.5px solid ${ink}`); expect(o).toContain(`color:${ink}`)
+  })
+  test('each colour, from the app\'s tints and inks; unknown: the kind\'s', () => {
+    expect(Object.keys(COLOURS)).toEqual(['indigo', 'blue', 'green', 'amber', 'red', 'pink', 'teal', 'grey'])
+    for (const [c, { tint, ink }] of Object.entries(COLOURS)) {
+      expect(icon({ color: c })).toContain(`background:${tint};color:${ink}`)
+      expect(icon({ color: c, style: 'solid' })).toContain(`background:${ink}`)
+    }
+    expect(new Set(Object.values(COLOURS).map((x) => x.tint)).size).toBe(8)
+    expect(icon({ color: 'mauve' })).toContain(`background:${TYPES.Registry.tint}`)
+  })
+  test('the picker filters by name (kebab), each icon once', async () => {
+    await loadLucide()
+    const r = searchIcons('anch')
+    expect(r).toContain('anchor'); expect(r.every((n) => n.includes('anch'))).toBe(true)
+    expect(searchIcons('ANCHOR')).toContain('anchor')
+    expect(searchIcons('zzzz-none')).toEqual([]); expect(searchIcons(' ')).toEqual([])
+    // an alias and its icon share one glyph: listed once
+    const alarm = searchIcons('alarm', Infinity)
+    expect(alarm.filter((n) => n === 'alarm-check' || n === 'alarm-clock-check')).toHaveLength(1)
+    expect(searchIcons('a').length).toBe(48)
+  })
+  test('Save stores lucide:<name>, color and style; tinted (the default) stores none', () => {
+    expect(saveMeta({ label: '', icon: 'lucide:anchor', color: 'teal', style: 'solid' }, kindOf(keys)))
+      .toEqual({ label: undefined, icon: 'lucide:anchor', color: 'teal', style: 'solid' })
+    expect(saveMeta({ label: '', icon: 'lucide:anchor', color: undefined, style: 'tinted' }, kindOf(keys)).style).toBeUndefined()
+  })
+  test('the drawer: Icon with Search icons and the current Lucide icon checked, Colour (Kind’s colour + 8), Fill (Tinted, Solid, Outline)', async () => {
+    await loadLucide()
+    const lu = { ...tok, meta: { icon: 'lucide:anchor', color: 'teal', style: 'outline' as const } }
+    const h = drawer(table({ installed: [aliases, keys, lu, bench], sel: 'tok' }))
+    expect(h).toMatch(/<input[^>]*aria-label="Search icons"/)
+    expect(h).toMatch(/aria-checked="true"[^>]*aria-label="anchor"/)
+    expect(h).toMatch(/role="radiogroup" aria-label="Colour"/)
+    expect(h).toContain('aria-label="Kind’s colour"')
+    for (const c of ['Indigo', 'Blue', 'Green', 'Amber', 'Red', 'Pink', 'Teal', 'Grey']) expect(h).toContain(`aria-label="${c}"`)
+    expect(h).toMatch(/aria-checked="true"[^>]*aria-label="Teal"/)
+    expect(h).toMatch(/role="radiogroup" aria-label="Fill"/)
+    for (const f of ['Tinted', 'Solid', 'Outline']) expect(h).toContain(`>${f}<`)
+    expect(h).toMatch(/aria-checked="true"[^>]*>Outline</)
+    // none stored: Kind’s colour and Tinted
+    const k = drawer(table({ sel: 'keys' }))
+    expect(k).toMatch(/aria-checked="true"[^>]*aria-label="Kind’s colour"/); expect(k).toMatch(/aria-checked="true"[^>]*>Tinted</)
+  })
+  test('the table and the grid card show a Lucide icon in its colour', async () => {
+    await loadLucide()
+    const lu = { ...keys, meta: { icon: 'lucide:anchor', color: 'teal' } }
+    const row = table({ installed: [aliases, lu] }).match(/<tr [^>]*aria-selected[^>]*>(?:(?!<\/tr>).)*>keys<.*?<\/tr>/)![0]
+    expect(row).toContain(`background:${COLOURS.teal.tint}`); expect(row).not.toContain(TYPES.Registry.icon)
+    const grid = html(<AppsPage chain={root} installed={[aliases, lu]} market={{ url: '', entries: [] }} canInstall onOpen={noop} onInstall={noop} onCreate={noop} onMarket={noop} />)
+    expect(grid).toContain(`background:${COLOURS.teal.tint}`)
   })
 })
