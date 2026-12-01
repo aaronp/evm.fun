@@ -2,7 +2,7 @@
 import { bytesToHex, encodeAbiParameters, encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, toBytes, type Address, type Hex, type LocalAccount } from 'viem'
 import type { SerializedState } from 'webevm'
 import { Aliases, ChainAccess, type Contract } from '@evmb/contracts'
-import { signRequest } from './auth'
+import { NodeError, signRequest, workerRequest, type BlockSummary, type SubmitResult } from '@mychain/signer'
 import type { StoredBlock } from './store'
 import { WORDS } from './words'
 
@@ -23,14 +23,8 @@ export const MAX_CREATE_BYTES = 8 * 1024 * 1024
 export const MAX_SUBMIT_BYTES = 512 * 1024
 const tx = { type: 'eip1559', maxFeePerGas: 0n, maxPriorityFeePerGas: 0n } as const
 
-export interface BlockSummary { number: number; hash: string; stateRoot: string }
-/**
- * One submitted tx's outcome. `refused` txs are not on chain: `nonce` = wrong nonce for its sender now, `invalid` = anything else.
- * A mined tx whose receipt status is 0 has `reverted`: its revert reason, or `tx reverted` when none is known.
- */
-export type TxResult = { hash: Hex; result: 'mined'; block: number; reverted?: string } | { hash: Hex; result: 'refused'; code: 'nonce' | 'invalid'; reason: string }
-/** Submit reply: the head after the request, and one result per tx in request order. */
-export interface SubmitResult { head: BlockSummary; results: TxResult[] }
+// moved to @mychain/signer (its chainClient), so a site needs only it and viem
+export { NodeError, type BlockSummary, type SubmitResult, type TxResult } from '@mychain/signer'
 /** `r` if every tx was mined and succeeded; else throws for the first that wasn't: a refused tx with its reason, a reverted one with its revert reason. For callers that need all of a submit to take effect. */
 export function mined(r: SubmitResult): SubmitResult {
   const no = r.results.find((x) => x.result === 'refused' || x.reverted)
@@ -122,10 +116,6 @@ export const inviteTx = (account: LocalAccount, nonce: number, access: Address, 
 export const accessTx = (account: LocalAccount, nonce: number, access: Address, fn: 'addReader' | 'addWriter' | 'removeReader' | 'removeWriter' | 'addDeployer' | 'removeDeployer' | 'setReadOpen' | 'revokeInvite', arg: Address | boolean | Hex) =>
   call(account, nonce, access, encodeFunctionData({ abi: ChainAccess.abi, functionName: fn, args: [arg] } as never))
 
-export class NodeError extends Error {
-  constructor(readonly status: number, readonly error: string) { super(`${status}: ${error}`) }
-}
-
 export class NodeClient {
   /** `timeoutMs` (default 30 s): a hung request must not block dispose, delete, New or Open; it rejects with a TimeoutError. */
   constructor(readonly baseUrl: string, readonly account?: LocalAccount, private opts: { name?: string; timeoutMs?: number } = {}) {}
@@ -138,24 +128,10 @@ export class NodeClient {
 
   /** One request, its JSON body ({} when none), whatever the status. */
   private async request(method: string, path: string, body?: unknown, sign = true): Promise<{ res: Response; body: unknown }> {
-    const url = new URL(path, this.baseUrl)
-    const text = body === undefined ? '' : JSON.stringify(body)
-    const headers: Record<string, string> = text ? { 'content-type': 'application/json' } : {}
-    if (sign) {
-      if (this.opts.name) headers['x-node-name'] = encodeURIComponent(this.opts.name)
-      if (!this.account) throw new Error('this request needs a signing account')
-      const s = await signRequest(this.account, method, url, text)
-      Object.assign(headers, { 'x-ts': s.ts, 'x-nonce': s.nonce, 'x-sig': s.sig })
-    }
-    // not AbortSignal.timeout: its timer outlives the request; this one is cleared as soon as the body is read
-    const ctl = new AbortController()
-    const timer = setTimeout(() => ctl.abort(new DOMException('request timed out', 'TimeoutError')), this.opts.timeoutMs ?? 30_000)
-    let res: Response, out: unknown
-    try {
-      res = await fetch(url, { method, headers, body: text || undefined, signal: ctl.signal })
-      out = await res.json().catch(() => { if (ctl.signal.aborted) throw ctl.signal.reason; return {} })
-    } finally { clearTimeout(timer) }
-    return { res, body: out }
+    if (!sign) return workerRequest(this.baseUrl, method, path, body, { timeoutMs: this.opts.timeoutMs })
+    if (!this.account) throw new Error('this request needs a signing account')
+    const headers: Record<string, string> = this.opts.name ? { 'x-node-name': encodeURIComponent(this.opts.name) } : {}
+    return workerRequest(this.baseUrl, method, path, body, { account: this.account, headers, timeoutMs: this.opts.timeoutMs })
   }
 
   /** A `ws(s):` URL for GET /chains/:id/subscribe, signed in its query (a socket can't carry headers). */
