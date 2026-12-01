@@ -68,6 +68,11 @@ describe('KeyEntriesCard', () => {
     expect(d).toMatch(/<button[^>]*>me<\/button>/)
     expect(html({ setup: 'missing', entries: [entry({})], sel: A })).not.toContain('aria-label="Edit"')
   })
+  test('rows link their wallet (on this device) and their key groups', () => {
+    const rows = html({ setup: 'ready', entries: [entry({})], wallets: [{ id: 'this-browser', label: 'This browser' }], onOpenGroup: () => {} })
+    expect(rows).toMatch(/<a [^>]*href="\?s=wallets&amp;app=this-browser"[^>]*>This browser<\/a>/)
+    expect(rows).toMatch(/<button[^>]*>me<\/button>/)
+  })
   test('the drawer links a wallet on this device to its page; an unknown wallet stays text', () => {
     const d = html({ setup: 'ready', entries: [entry({})], sel: A, wallets: [{ id: 'this-browser', label: 'This browser' }] })
     expect(d).toContain('href="?s=wallets&amp;app=this-browser"')

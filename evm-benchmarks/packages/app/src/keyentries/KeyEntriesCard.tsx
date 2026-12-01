@@ -6,9 +6,9 @@ import type { AppViewProps } from '../apps/kinds'
 import { alert, card, h3, muted, small, useRun } from '../identity/IdentityCard'
 import { stillSel } from '../shell/guards'
 import { cancelled, readError, useApp } from '../state'
-import { KeyDrawer } from '../keygroups/KeyDrawer'
+import { KeyDrawer, WalletLink } from '../keygroups/KeyDrawer'
 import { Table } from '../keygroups/Table'
-import { FONT, S, short } from '../theme'
+import { FONT, S, link, short } from '../theme'
 import { THIS_BROWSER } from '../wallets/wallets'
 import { SignWith, chosen, type WalletOption } from '../wallets/SignWith'
 import { EditKeyModal, RegisterKeyModal } from './RegisterKeyModal'
@@ -66,9 +66,12 @@ export function KeyEntriesCard(p: {
                 { title: 'Key', cell: (r) => <span title={r.key} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.key)}</span> },
                 { title: 'Name', cell: (r) => <span style={{ fontWeight: 600 }}>{r.name}</span> },
                 { title: 'Algorithm', cell: (r) => r.algorithm },
-                { title: 'Wallet', cell: (r) => r.wallet },
+                { title: 'Wallet', cell: (r) => { const w = p.entries!.find((e) => e.key === r.key)?.walletId
+                  return w && p.wallets.some((x) => x.id === w) ? <WalletLink id={w}>{r.wallet}</WalletLink> : r.wallet } },
                 { title: 'Added', cell: (r) => r.added },
-                { title: 'In key groups', cell: (r) => r.groups },
+                { title: 'In key groups', cell: (r) => { const gs = p.entries!.find((e) => e.key === r.key)?.groups ?? []
+                  return gs.length && p.onOpenGroup ? <span style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{gs.map((g) =>
+                    <button key={g} type="button" onClick={() => p.onOpenGroup!(g)} style={link}>{g}</button>)}</span> : r.groups } },
               ]} />
             )}
           </>}

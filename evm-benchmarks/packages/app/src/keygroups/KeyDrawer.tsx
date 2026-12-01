@@ -5,7 +5,7 @@ import { formatNav } from '../nav'
 import { C, FONT, S, addedOn, link } from '../theme'
 
 /** A link to wallet `id`'s page (?s=wallets&app=id): a plain click navigates in place, as Back/Forward would. */
-function WalletLink(p: { id: string; children: ReactNode }) {
+export function WalletLink(p: { id: string; children: ReactNode }) {
   const href = formatNav({ s: 'wallets', app: p.id }, '')
   const go = (e: MouseEvent) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
