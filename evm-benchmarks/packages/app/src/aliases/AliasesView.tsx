@@ -1,6 +1,6 @@
 // The Aliases app: every installed contract in display order, and a drawer to edit one's label, icon and order (plan 51).
 import { useEffect, useState } from 'react'
-import { KEPT, byPosition } from '@evmb/workspace'
+import { KEPT, byPosition, type ContractView } from '@evmb/workspace'
 import { labelOf, place } from '../apps/group'
 import { kindOf, type AppViewProps } from '../apps/kinds'
 import { MetaFields, lookOf, saveMeta } from '../apps/MetaDialog'
@@ -8,35 +8,49 @@ import { ContractIcon } from '../contracts/ContractIcon'
 import { useRun } from '../identity/IdentityCard'
 import { Drawer } from '../shell/Drawer'
 import { NavLink } from '../shell/NavLink'
-import { Table } from '../keygroups/Table'
+import { Table, moved } from '../keygroups/Table'
 import { C, FONT, S } from '../theme'
 
 /**
- * The table: Icon, Name (label), Alias, Kind (or Other), Address, Position (or —), rows in `byPosition` order. A row opens its
- * drawer (`sel`: its alias); one no longer listed closes.
+ * The table: Icon, Name (label, a link to its app), Alias, Kind (or Other), Address, Position (or —), rows in `byPosition` order,
+ * each with a drag handle (an admin, on a chain with `metas()`). A row opens its drawer (`sel`: its alias); one no longer listed closes.
  */
 export function AliasesView(p: AppViewProps) {
   const rows = byPosition(p.installed ?? [])
   const open = p.sel ? rows.find((c) => c.name === p.sel) : undefined
   useEffect(() => { if (p.sel && !open) p.onSel?.(undefined, true) }, [p.sel, open])
+  const { busy, error, run } = useRun()
   return <>
-    <Table rows={rows} empty="No contracts." onSelect={(c) => p.onSel?.(c.name)} selected={(c) => c === open} columns={[
+    {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, overflowWrap: 'anywhere' }}>{error}</p>}
+    <AliasesTable {...p} rows={rows} open={open} run={busy ? () => {} : run} />
+    {open && <AliasDrawer key={open.name} {...p} c={open} among={rows.map((c) => c.name)} />}
+  </>
+}
+
+/** The table itself (hook-free): a drop writes the new order (`reorder`, one block) through `run`, then re-reads. */
+export function AliasesTable(p: AppViewProps & { rows: ContractView[]; open?: ContractView; run(fn: () => Promise<void>): void }) {
+  const { rows } = p
+  const drop = (from: number, to: number) => {
+    const names = moved(rows.map((c) => c.name), from, to)
+    if (names) p.run(() => p.ws.reorder(p.chain.id, names).then(p.refresh))
+  }
+  return (
+    <Table rows={rows} empty="No contracts." onSelect={(c) => p.onSel?.(c.name)} selected={(c) => c === p.open} onMove={p.admin === true && p.meta ? drop : undefined} columns={[
       { title: 'Icon', cell: (c) => <ContractIcon meta={c.meta} kind={kindOf(c, p.market)} size={28} /> },
-      { title: 'Name', cell: (c) => labelOf([c], c.name) },
+      { title: 'Name', cell: (c) => <NavLink to={{ s: 'contracts', on: p.chain.id, ...place(rows, c.name, p.market) }}>{labelOf([c], c.name)}</NavLink> },
       { title: 'Alias', cell: (c) => c.name },
       { title: 'Kind', cell: (c) => kindOf(c, p.market)?.name ?? 'Other' },
       { title: 'Address', cell: (c) => <code style={{ fontFamily: FONT.mono, fontSize: 12 }}>{c.address}</code> },
       { title: 'Position', cell: (c) => c.meta.position ?? '—' },
     ]} />
-    {open && <AliasDrawer key={open.name} {...p} c={open} among={rows.map((c) => c.name)} />}
-  </>
+  )
 }
 
 /** The drawer's Save, as MetaDialog's. */
 export { saveMeta }
 
 /**
- * `c`'s drawer: Label and Icon with Save, and Move up / Move down within the table (`among`, disabled at its ends), when the chain's
+ * `c`'s drawer: Label, Icon, Colour, Fill and Show in nav bar with Save, and Move up / Move down within the table (`among`, disabled at its ends), when the chain's
  * Aliases keeps metadata; Open (its app); Uninstall (not for kept names). Not an admin: each disabled with why (`denied`); while that read is pending, disabled with none.
  */
 function AliasDrawer(p: AppViewProps & { among: string[] }) {
@@ -63,6 +77,9 @@ function AliasDrawer(p: AppViewProps & { among: string[] }) {
     <Drawer title={name} onClose={() => p.onSel?.(undefined)}>
       {p.meta && <>
         <MetaFields alias={c.name} look={look} onLook={setLook} kind={kind?.type ?? 'Custom'} kindChoice />
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, cursor: 'pointer' }}>
+          <input type="checkbox" checked={!!look.nav} onChange={(e) => setLook({ ...look, nav: e.target.checked })} style={{ width: 18, height: 18, margin: 0 }} />Show in nav bar
+        </label>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           {button('Save', false, save)}
           {button('Move up', at <= 0, () => move(-1))}

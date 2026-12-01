@@ -8,25 +8,20 @@ import { Modal } from '../shell/Modal'
 import { C, S } from '../theme'
 import type { Kind } from './kinds'
 
-/** What MetaFields edits: `icon` a TYPES id or `lucide:<name>` (undefined: the kind's); `color`, `style` undefined: the kind's colours, tinted. */
-export type Look = { label: string; icon?: string; color?: string; style?: Meta['style'] }
+/** What MetaFields edits: `icon` a TYPES id or `lucide:<name>` (undefined: the kind's); `color`, `style` undefined: the kind's colours, tinted; `nav`: Show in nav bar. */
+export type Look = { label: string; icon?: string; color?: string; style?: Meta['style']; nav?: boolean }
 
-/** `c`'s meta as Look; an icon that's neither a TYPES id nor `lucide:…`, a colour not in COLOURS, a style not in STYLES: none. */
-export const lookOf = (c: ContractView): Look => ({
-  label: c.meta.label ?? '',
-  color: c.meta.color && Object.hasOwn(COLOURS, c.meta.color) ? c.meta.color : undefined,
-  style: STYLES.includes(c.meta.style!) ? c.meta.style : undefined,
-  icon: c.meta.icon && (Object.hasOwn(TYPES, c.meta.icon) || c.meta.icon.startsWith('lucide:')) ? c.meta.icon : undefined,
-})
+/** `c`'s meta as Look, as stored: an icon, colour or style this app doesn't know is kept (ContractIcon falls back when showing it), so a Save leaves it. */
+export const lookOf = (c: ContractView): Look => ({ label: c.meta.label ?? '', icon: c.meta.icon, color: c.meta.color, style: c.meta.style, nav: c.meta.nav })
 
-/** Save: a blank label clears it; the kind's own icon (its type, Custom without a kind) and tinted (the default) store none. */
-export const saveMeta = (l: Look, kind?: Kind): Pick<Meta, 'label' | 'icon' | 'color' | 'style'> => ({
+/** Save: a blank label clears it; the kind's own icon (its type, Custom without a kind), tinted (the default) and not in the nav store none. */
+export const saveMeta = (l: Look, kind?: Kind): Pick<Meta, 'label' | 'icon' | 'color' | 'style' | 'nav'> => ({
   label: l.label.trim() || undefined, icon: l.icon === (kind?.type ?? 'Custom') ? undefined : l.icon,
-  color: l.color, style: l.style === 'tinted' ? undefined : l.style,
+  color: l.color, style: l.style === 'tinted' ? undefined : l.style, nav: l.nav || undefined,
 })
 
 /** `c`'s Label, Icon, Colour and Fill. `onSave` gets the new meta (undefined clears); it rejects with the error to show. */
-export function MetaDialog(p: { c: ContractView; kind?: Kind; onSave(m: Pick<Meta, 'label' | 'icon' | 'color' | 'style'>): Promise<void>; onClose(): void }) {
+export function MetaDialog(p: { c: ContractView; kind?: Kind; onSave(m: Pick<Meta, 'label' | 'icon' | 'color' | 'style' | 'nav'>): Promise<void>; onClose(): void }) {
   const type = p.kind?.type ?? 'Custom'
   const [look, setLook] = useState(() => { const l = lookOf(p.c); return { ...l, icon: l.icon ?? type } })
   const { busy, error, run } = useRun()
@@ -51,15 +46,16 @@ const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
  * The Label (max 40; `alias` its placeholder), Icon (one radio per TYPES id, then Search icons over Lucide: its results, else the
  * current Lucide icon), Colour (Kind’s colour, then COLOURS) and Fill (Tinted, Solid, Outline) fields; previews in the chosen
  * colour and fill. `kind`: the kind's type; with `kindChoice`, first a "Kind’s icon" radio, checked when `look.icon` is undefined.
- * Lucide loads when the search is focused or the icon is one.
+ * Lucide loads when the search is focused or the icon is one; a failed load says so and retries on the next focus.
  */
 export function MetaFields(p: { alias: string; look: Look; onLook(l: Look): void; kind: ContractType; kindChoice?: boolean }) {
   const { look, onLook } = p
   const set = (o: Partial<Look>) => onLook({ ...look, ...o })
   const [q, setQ] = useState('')
-  const [want, setWant] = useState(false)
+  // focuses of Search icons: the first loads Lucide, each later one retries a failed load
+  const [want, setWant] = useState(0)
   const current = look.icon?.startsWith('lucide:') ? look.icon.slice(7) : undefined
-  const lib = useLucide(want || current !== undefined)
+  const { lib, failed } = useLucide(want > 0 || current !== undefined, want)
   const found = lib ? (q.trim() ? searchIcons(q) : current !== undefined ? [current] : []) : []
   const preview = (icon?: string) => <ContractIcon meta={{ icon, color: look.color, style: look.style }} kind={{ type: p.kind }} size={40} />
   const icon = (value: string | undefined, label: string) => radio(label, label, look.icon === value, () => set({ icon: value }), preview(value))
@@ -70,7 +66,8 @@ export function MetaFields(p: { alias: string; look: Look; onLook(l: Look): void
         {p.kindChoice && icon(undefined, 'Kind’s icon')}
         {(Object.keys(TYPES) as ContractType[]).map((t) => icon(t, t))}
       </div>
-      <input type="search" aria-label="Search icons" placeholder="Search icons" value={q} onFocus={() => setWant(true)} onChange={(e) => setQ(e.target.value)} style={S.input} />
+      <input type="search" aria-label="Search icons" placeholder="Search icons" value={q} onFocus={() => setWant((n) => n + 1)} onChange={(e) => setQ(e.target.value)} style={S.input} />
+      {failed && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error }}>Couldn't load icons.</p>}
       {found.length > 0 && <div role="radiogroup" aria-label="Icon results" style={row}>{found.map((n) => icon(`lucide:${n}`, n))}</div>}
     </div>
     <div style={S.label}>Colour

@@ -6,7 +6,7 @@ import { ApiPage } from './apis/ApiPage'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
 import { Empty } from './shell/Empty'
-import { Nav, type Section } from './shell/Nav'
+import { Nav, navPins, type Pin, type Section } from './shell/Nav'
 import type { ProfileProps } from './shell/ProfileMenu'
 import { ImportKeyDialog } from './keys/ImportKeyDialog'
 import { UnlockDialog } from './keys/UnlockDialog'
@@ -56,6 +56,8 @@ import { formatNav, parseNav, refApp, refOf, type Nav as NavState } from './nav'
 export function Shell(p: {
   navOpen: boolean; onToggleNav(): void; section: Section; onSection(s: Section): void
   contactCount?: number; chainCount: number; contractCount?: number; walletCount?: number; profile: ProfileProps; workerUrl: string
+  /** the selected chain's contracts pinned to the nav */
+  pins?: Pin[]
   query?: string; onQuery?(q: string): void
   notice?: Notice; onDismiss?(): void; children?: ReactNode
   heading?: ReactNode; aside?: ReactNode; chain?: { label: string; dot: string }
@@ -75,7 +77,7 @@ export function Shell(p: {
       )}
       {p.ribbon}
       <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', overflow: 'hidden' }}>
-        <Nav open={p.navOpen} section={p.section} contactCount={p.contactCount} chainCount={p.chainCount} contractCount={p.contractCount} walletCount={p.walletCount} onPick={p.onSection} />
+        <Nav open={p.navOpen} section={p.section} contactCount={p.contactCount} chainCount={p.chainCount} contractCount={p.contractCount} walletCount={p.walletCount} pins={p.pins} onPick={p.onSection} />
         {p.aside}
         <main style={{ flex: '1 1 480px', minWidth: 0, overflowY: 'auto', background: C.bg }}>{p.children}</main>
       </div>
@@ -479,6 +481,7 @@ export function App() {
         navOpen={navOpen} onToggleNav={() => setNavOpen(!navOpen)} section={section} onSection={onSection}
         contactCount={people && people.contacts.length + people.groups.length}
         chainCount={s.workspace?.chains().length ?? 0} contractCount={contractCount} walletCount={s.wallets.list().length} workerUrl={s.workerUrl}
+        pins={listed?.list && navPins(chain?.id, listed.list, market)}
         query={contactQuery} onQuery={setContactQuery}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)} signedIn={s.signedIn} onSignIn={() => void s.signIn()}
         ribbon={walking && <Ribbon walkthroughs={[rootMovesToAWallet, keyGroupsAcrossWallets]} ws={ws} wallets={s.wallets} me={s.me} onGo={go} onExit={() => setWalking(false)} />}

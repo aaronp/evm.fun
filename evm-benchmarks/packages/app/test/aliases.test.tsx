@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import type { ChainRecord, ContractView, Workspace } from '@evmb/workspace'
-import { AliasesView, saveMeta } from '../src/aliases/AliasesView'
+import { AliasesTable, AliasesView, saveMeta } from '../src/aliases/AliasesView'
+import { lookOf } from '../src/apps/MetaDialog'
+import { groupApps } from '../src/apps/group'
+import { moved } from '../src/keygroups/Table'
 import { AppsPage } from '../src/apps/AppsPage'
 import { AppView } from '../src/apps/AppView'
 import { available, kindOf, kinds } from '../src/apps/kinds'
@@ -49,7 +52,7 @@ describe('the Aliases table', () => {
     const h = table()
     expect([...h.matchAll(/<th scope="col"[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(['Icon', 'Name', 'Alias', 'Kind', 'Address', 'Position'])
     const rows = [...h.matchAll(/<tr [^>]*aria-selected[^>]*>(.*?)<\/tr>/g)].map((m) => [...m[1]!.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((c) => c[1]!.replace(/<[^>]+>/g, '')))
-    expect(rows.map((r) => r.slice(1))).toEqual([
+    expect(rows.map((r) => r.slice(2))).toEqual([
       ['bench', 'bench', 'Other', bench.address, '0'],
       ['aliases', 'aliases', 'Aliases', aliases.address, '—'],
       ['keys', 'keys', 'Key entries', keys.address, '—'],
@@ -69,6 +72,50 @@ describe('the Aliases table', () => {
       onBack={noop} onOpen={noop} onChanged={noop} onInstalled={noop} onUninstalled={noop} onStudio={noop} /></Ctx.Provider>)
     expect(h).toContain('<th scope="col"')
     expect(h).toContain('>Position<')
+  })
+})
+
+describe('drag to reorder, Name links (plan 52)', () => {
+  const handles = (h: string) => (h.match(/aria-label="Drag to reorder"/g) ?? []).length
+  test('a handle per row for an admin; none for a non-admin, while the admin read is pending, or without metas()', () => {
+    expect(handles(table())).toBe(4)
+    expect(handles(table({ admin: false }))).toBe(0)
+    expect(handles(table({ admin: undefined }))).toBe(0)
+    expect(handles(table({ meta: false }))).toBe(0)
+  })
+  test('moved: the dragged row lands at the drop row; on itself or out of range, nothing', () => {
+    const xs = ['a', 'b', 'c', 'd']
+    expect(moved(xs, 0, 2)).toEqual(['b', 'c', 'a', 'd'])
+    expect(moved(xs, 3, 0)).toEqual(['d', 'a', 'b', 'c'])
+    expect(moved(xs, 1, 1)).toBeUndefined()
+    expect(moved(xs, -1, 1)).toBeUndefined(); expect(moved(xs, 0, 4)).toBeUndefined()
+    expect(xs).toEqual(['a', 'b', 'c', 'd'])
+  })
+  test('Review Focus 3: a drop calls reorder with the new order, then refresh; a drop on itself changes nothing', async () => {
+    const calls: unknown[] = []
+    const w = { reorder: async (id: string, names: string[]) => { calls.push(['reorder', id, names]) } } as unknown as Workspace
+    const runs: Promise<void>[] = []
+    const t = AliasesTable({ ws: w, chain: root, c: aliases, installed: list, open: noop, refresh: () => { calls.push('refresh') }, admin: true, meta: true,
+      rows: [bench, aliases, keys, tok], run: (f) => { runs.push(f()) } } as Parameters<typeof AliasesTable>[0])
+    const onMove = (t as { props: { onMove?(a: number, b: number): void } }).props.onMove!
+    onMove(1, 1)
+    expect(runs).toHaveLength(0)
+    onMove(0, 2)
+    await Promise.all(runs)
+    expect(calls).toEqual([['reorder', 'root', ['aliases', 'keys', 'bench', 'tok']], 'refresh'])
+  })
+  test('Review Focus 3: the new positions reorder the grid too (one list feeds both)', () => {
+    const names = moved([bench, aliases, keys, tok].map((c) => c.name), 3, 0)!
+    const after = list.map((c) => ({ ...c, meta: { ...c.meta, position: names.indexOf(c.name) } }))
+    expect(groupApps(after).map((e) => ('single' in e ? e.single.name : e.collection[0]!.name))).toEqual(names)
+    const h = table({ installed: after })
+    expect([...h.matchAll(/<tr [^>]*aria-selected[^>]*>.*?<\/tr>/g)].map((m) => m[0].match(/<code[^>]*>([^<]*)</)![1])).toEqual(names.map((n) => list.find((c) => c.name === n)!.address))
+  })
+  test('the Name cell links to the contract\'s app; the row still opens the drawer', () => {
+    const h = table()
+    expect(h).toMatch(/<a href="\?s=contracts&on=root&app=token&item=tok"[^>]*>Ledger<\/a>/)
+    expect(h).toMatch(/<a href="\?s=contracts&on=root&app=keys"[^>]*>keys<\/a>/)
+    expect(h).toContain('class="row-select"')
   })
 })
 
@@ -121,6 +168,18 @@ describe('the Aliases drawer', () => {
     for (const l of ['>Label<', 'aria-label="Icon"', '>Save<', '>Move up<', '>Move down<']) expect(h).not.toContain(l)
     expect(h).toContain('>Open<')
   })
+  test('Show in nav bar: a toggle, checked when pinned; Save stores nav: true, unchecked none; none without metas()', () => {
+    expect(drawer(table({ sel: 'tok' }))).toMatch(/<input type="checkbox"(?![^>]*checked)[^>]*>Show in nav bar</)
+    const pinned = [aliases, keys, { ...tok, meta: { ...tok.meta, nav: true } }, bench]
+    expect(drawer(table({ installed: pinned, sel: 'tok' }))).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*>Show in nav bar</)
+    expect(saveMeta({ label: '', nav: true }, kindOf(keys)).nav).toBe(true)
+    expect(saveMeta({ label: '', nav: false }, kindOf(keys)).nav).toBeUndefined()
+    expect(drawer(table({ sel: 'tok', meta: false }))).not.toContain('Show in nav bar')
+  })
+  test('Save keeps a stored colour, style or icon it doesn\'t know (validated only when shown)', () => {
+    const odd = { ...tok, meta: { label: 'Ledger', icon: 'lucide:gone', color: 'mauve', style: 'weird' as 'solid', nav: true } }
+    expect(saveMeta({ ...lookOf(odd), label: 'Book' }, kindOf(tok))).toEqual({ label: 'Book', icon: 'lucide:gone', color: 'mauve', style: 'weird' as 'solid', nav: true })
+  })
   test('Permissions: the self-entry, managed by the chain’s ChainAccess, says the chain’s access list', () => {
     const ca = '0x00000000000000000000000000000000000000c0' as ContractView['address']
     const self = { ...aliases, access: ca }
@@ -140,6 +199,15 @@ describe('ContractIcon (plan 52)', () => {
   test('a Lucide icon before its set loads: a placeholder the same size, no glyph', () => {
     const h = icon({ icon: 'lucide:anchor' }, kindOf(keys), 36)
     expect(h).toContain('width:36px;height:36px'); expect(h).not.toContain('<svg')
+  })
+  test('a failed Lucide load: the kind\'s icon, Couldn\'t load icons. in the picker, and the next load retries', async () => {
+    let failed = false
+    await loadLucide(() => Promise.reject(new Error('chunk'))).catch(() => { failed = true })
+    expect(failed).toBe(true)
+    expect(icon({ icon: 'lucide:anchor' })).toContain(TYPES.Registry.icon)
+    expect(drawer(table({ sel: 'tok' }))).toContain("Couldn't load icons.")
+    expect((await loadLucide()).has('anchor')).toBe(true)
+    expect(drawer(table({ sel: 'tok' }))).not.toContain("Couldn't load icons.")
   })
   test('a Lucide icon after load: its shapes, as elements', async () => {
     const { icons } = await import('lucide')

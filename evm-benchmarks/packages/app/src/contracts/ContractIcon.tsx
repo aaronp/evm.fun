@@ -16,26 +16,30 @@ type IconNode = [tag: string, attrs: Record<string, string | number | undefined>
 /** `ArrowDownAZ` → `arrow-down-az`, `ALargeSmall` → `a-large-small`: what `lucide:<name>` stores. */
 const kebab = (n: string) => n.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/([A-Z])([A-Z][a-z])/g, '$1-$2').replace(/([a-zA-Z])(\d)/g, '$1-$2').toLowerCase()
 
-/** Lucide's set by kebab name (aliases too), once loaded; `ICONS` each glyph once, under its last name. */
+/** Lucide's set by kebab name (aliases too), once loaded; `ICONS` each glyph once, under its last name; `failed`: the last load failed. */
 let LIB: Map<string, IconNode> | undefined
 let ICONS: string[] = []
 let loading: Promise<Map<string, IconNode>> | undefined
-/** Loads Lucide (its own chunk) once; a failed load is an empty set, so every Lucide icon shows its kind's. */
-export function loadLucide(): Promise<Map<string, IconNode>> {
-  return loading ??= import('lucide').then((m) => Object.entries(m.icons as Record<string, IconNode>), () => []).then((es) => {
-    LIB = new Map(es.map(([k, v]) => [kebab(k), v]))
+let failed = false
+/** Loads Lucide (its own chunk) once; a failed load rejects and is forgotten, so the next call retries (`load`: the import, for tests). */
+export function loadLucide(load: () => Promise<{ icons: unknown }> = () => import('lucide')): Promise<Map<string, IconNode>> {
+  return loading ??= load().then((m) => {
+    LIB = new Map(Object.entries(m.icons as Record<string, IconNode>).map(([k, v]) => [kebab(k), v]))
     const last = new Map<IconNode, string>()
     for (const [name, node] of LIB) last.set(node, name)
     ICONS = [...last.values()].sort()
+    failed = false
     return LIB
-  })
+  }, (e) => { loading = undefined; failed = true; throw e })
 }
 
-/** The set once loaded (undefined meanwhile); `need` starts the load. */
-export function useLucide(need: boolean) {
-  const [lib, setLib] = useState(LIB)
-  useEffect(() => { if (need && !lib) loadLucide().then(setLib) }, [need, lib])
-  return lib
+/** The set once loaded (undefined meanwhile) and whether the last load failed; `need` starts the load, a new `retry` tries again. */
+export function useLucide(need: boolean, retry = 0) {
+  const [s, set] = useState({ lib: LIB, failed })
+  useEffect(() => {
+    if (need && !s.lib) loadLucide().then((lib) => set({ lib, failed: false }), () => set({ lib: undefined, failed: true }))
+  }, [need, s.lib, retry])
+  return s
 }
 
 /** Lucide names containing `q` (any case), at most `max`; [] for a blank query or before load. */
@@ -53,16 +57,16 @@ export function Glyph(p: { d: string | IconNode; size: number }) {
   )
 }
 
-/** Lucide's `name` (else `fallback`) once the set loads; nothing meanwhile. */
+/** Lucide's `name` (else `fallback`) once the set loads, `fallback` if it failed; nothing meanwhile. */
 function LucideGlyph(p: { name: string; fallback: string; size: number }) {
-  const lib = useLucide(true)
-  return lib ? <Glyph d={lib.get(p.name) ?? p.fallback} size={p.size} /> : null
+  const { lib, failed } = useLucide(true)
+  return lib || failed ? <Glyph d={lib?.get(p.name) ?? p.fallback} size={p.size} /> : null
 }
 
 /**
  * `meta`'s icon in a `size` tile: `icon` a TYPES id or `lucide:<name>` (unknown, or a name Lucide lacks: the kind's type, Custom
  * without one); `color` one of COLOURS (else the kind's type colours); `style` solid, outline, else tinted. A Lucide icon loads
- * the set on first show, the empty tile meanwhile.
+ * the set on first show, the empty tile meanwhile (the kind's icon if it fails).
  */
 export function ContractIcon({ meta, kind, size }: { meta?: Pick<Meta, 'icon' | 'color' | 'style'>; kind?: { type: ContractType }; size: number }) {
   const icon = meta?.icon
