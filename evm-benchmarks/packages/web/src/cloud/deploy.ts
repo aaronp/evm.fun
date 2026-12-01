@@ -1,6 +1,9 @@
-// Deploy a browser chain to the worker with a deploy code (spec: 2026-11-23-deploy-to-cf-design, "Deploying a chain").
-import { getAddress, keccak256, numberToHex, type Address, type Hex, type LocalAccount } from 'viem'
-import { MAX_CREATE_BYTES, NodeClient, NodeError, claimTx, setupTxs, type CreateChainResult } from '@evmb/node/src/client'
+// Deploy a browser chain to the worker with a deploy code (spec: 2026-11-23-deploy-to-cf-design, "Deploying a chain";
+// 2026-12-01-deploy-keeps-the-chain-design: the chain keeps its own ChainAccess and Aliases; the code is redeemed on root's Onboarding).
+import { decodeFunctionResult, encodeFunctionData, getAddress, keccak256, numberToHex, type Address, type Hex, type LocalAccount } from 'viem'
+import { Onboarding } from '@evmb/contracts'
+import { MAX_CREATE_BYTES, NodeClient, NodeError, prepareChain, type CodeRecord, type CreateChainResult } from '@evmb/node/src/client'
+import { redeemTx } from '@evmb/node/src/onboarding'
 import type { ChainHandle, ChainInfo, Deployed } from '../chain/handle'
 import type { createChainRegistry } from '../chain/registry'
 
@@ -23,9 +26,27 @@ export const cannotDeploy = (info: ChainInfo): string | undefined =>
 const at = <E extends Error>(e: E, step: DeployStep, extra: { chainId?: string; url?: string } = {}) => Object.assign(e, { step }, extra)
 const msg = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Error ? e.message : String(e))
 
+/** A code as Onboarding stores it (4–16 of A–Z 0–9): "205 117" and "abcd-efgh" are typed forms of "205117" and "ABCDEFGH". */
+export const normalizeCode = (s: string) => s.replace(/[\s-]/g, '').toUpperCase()
+/** A fresh 6-digit code, as the app issues. */
+// ponytail: modulo bias of 2^32 % 10^6 is ~2^-12 per draw; fine for a rate-limited code
+export const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, '0')
+
+/** Root's Onboarding codes and who redeemed each for which chain (read through /call; root's members only). */
+export async function rootCodes(client: NodeClient, onboarding: Address): Promise<CodeRecord[]> {
+  const read = async <T>(functionName: 'codes' | 'grants', args: unknown[] = []) =>
+    decodeFunctionResult({ abi: Onboarding.abi, functionName, data: await client.call('root', onboarding, encodeFunctionData({ abi: Onboarding.abi, functionName, args } as never)) } as never) as T
+  const codes = await read<{ hash: Hex; expiresAt: bigint; usesLeft: number; revoked: boolean }[]>('codes')
+  return Promise.all(codes.map(async (c) => ({
+    hash: c.hash, expiry: c.revoked ? 0 : Number(c.expiresAt), usesLeft: c.usesLeft,
+    redeemed: (await read<{ by: Address; chainId: string; at: bigint }[]>('grants', [c.hash])).map((g) => ({ by: g.by, chainId: g.chainId, at: Number(g.at) })),
+  })))
+}
+
 /**
- * Upload the chain with two set-up txs signed by `account` and a claim of `code` on the root chain; on success the
- * local chain is replaced by the deployed one, its head hash checked, then converted to a follower of it (same id)
+ * Install ChainAccess and Aliases into a copy of the chain, signed by `account` (its admin), redeem `code` on root's
+ * Onboarding for a new chain id and upload that copy, which keeps them; on success the local chain is replaced by the
+ * deployed one, its head hash checked, then converted to a follower of it (same id)
  * signing as `account`. Errors carry `step` (where it failed). Before the cloud chain exists, nothing local changes.
  * After, a failed match says "Deployed as <id>…", the browser copy is put back and `deployed` is not recorded (the
  * copies differ); a failed put-back is reported too. A failed conversion says "Deployed as <id>…" too and leaves a
@@ -44,26 +65,33 @@ export async function deployChain(o: {
   if (pending > 0) throw at(new Error(`Wait for ${pending} pending transactions to settle, then deploy`), 'prepare')
   const id = chain.info.id
   const dump = await chain.approach.snapshot!()
-  const nonce = Number(BigInt((await chain.request('eth_getTransactionCount', [account.address, 'latest'])) as string))
-  const setup = await setupTxs(account, nonce, 31337)
-  // the claim tx (added below) is a few hundred bytes; the dump is ASCII JSON, so length = bytes
-  const size = JSON.stringify({ dump, setup }).length + 1024
-  if (size > MAX_CREATE_BYTES) throw at(new Error(`Your chain is too large to deploy (${(size / 2 ** 20).toFixed(1)} MB, limit ${MAX_CREATE_BYTES / 2 ** 20} MB)`), 'prepare')
-  onStep('prepare', `set-up txs ${keccak256(setup[0])}, ${keccak256(setup[1])} from ${account.address}`)
+  // the dump is ASCII JSON, so length = bytes; the redeem tx (added below) is a few hundred bytes
+  const tooLarge = (d: unknown) => {
+    const size = JSON.stringify(d).length + 1024
+    if (size > MAX_CREATE_BYTES) throw at(new Error(`Your chain is too large to deploy (${(size / 2 ** 20).toFixed(1)} MB, limit ${MAX_CREATE_BYTES / 2 ** 20} MB)`), 'prepare')
+  }
+  tooLarge(dump)
+  // the chain keeps these: the worker serves it through its own Aliases and ChainAccess, with `account` as admin
+  let prepared: Awaited<ReturnType<typeof prepareChain>>
+  try { prepared = await prepareChain(account, dump) } catch (e) { throw at(e as Error, 'prepare') }
+  tooLarge(prepared) // their block adds ~75 KB
+  onStep('prepare', `ChainAccess ${prepared.access} and Aliases ${prepared.aliases}, admin ${account.address}`)
 
-  let claim: Hex
+  const chainId = crypto.randomUUID()
+  let redeem: Hex
   try {
     const root = (await client.health()).root
     if (!root) throw new Error(`${client.baseUrl} has no root chain yet`)
-    claim = await claimTx(account, await client.nonce('root'), o.code.trim(), root.access)
+    if (!root.onboarding) throw new Error(`${client.baseUrl} has no onboarding on its root chain`)
+    redeem = await redeemTx(account, await client.nonce('root'), root.onboarding, normalizeCode(o.code), chainId)
   } catch (e) { throw at(e as Error, 'code') }
-  onStep('code', `claim tx ${keccak256(claim)} on the root chain at ${client.baseUrl}`)
+  onStep('code', `redeem tx ${keccak256(redeem)} for chain ${chainId} on root's Onboarding at ${client.baseUrl}`)
   onStep('node', `POST ${new URL('/chains', client.baseUrl).href}`)
   let r: CreateChainResult
   try {
-    r = await client.createChain({ dump, setup, claim })
+    r = await client.createChain({ dump: prepared.dump, aliases: prepared.aliases, chainId, redeem })
   } catch (e) {
-    // one request checks the code (403 refused, 429 too many failures) and then starts the node (anything else)
+    // one request redeems the code (403 refused, 429 too many failures) and then starts the node (anything else)
     throw at(e as Error, e instanceof NodeError && (e.status === 403 || e.status === 429) ? 'code' : 'node')
   }
 

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { keccak256, type Address, type LocalAccount } from 'viem'
-import { generateCode, inviteTx, mined, type CodeRecord, type NodeClient } from '@evmb/node/src/client'
+import { mined, type CodeRecord, type NodeClient } from '@evmb/node/src/client'
+import { issueTx } from '@evmb/node/src/onboarding'
+import { newCode, normalizeCode, rootCodes } from '../../cloud/deploy'
 import { Button } from '../../ui/button'
 import { Input, fieldLabel } from '../../ui/input'
 import { Notice } from '../../ui/notice'
@@ -21,9 +23,9 @@ export function expiresIn(expiry: number, now = Date.now() / 1000): string {
   return `${Math.round(s / 86400)} days`
 }
 
-/** Root admin only: issue a deploy code (an invite tx on the root chain) and list the codes issued. */
-export function CodesPanel({ client, account, access }: { client: NodeClient; account: LocalAccount; access: Address }) {
-  const [code, setCode] = useState(generateCode)
+/** Root admin only: issue a deploy code (an issue tx on root's Onboarding) and list the codes issued. */
+export function CodesPanel({ client, account, onboarding }: { client: NodeClient; account: LocalAccount; onboarding: Address }) {
+  const [code, setCode] = useState(newCode)
   const [ttl, setTtl] = useState('3600')
   const [uses, setUses] = useState('1')
   const [busy, setBusy] = useState(false)
@@ -31,17 +33,18 @@ export function CodesPanel({ client, account, access }: { client: NodeClient; ac
   const [codes, setCodes] = useState<CodeRecord[]>()
   const [listErr, setListErr] = useState<string>()
 
-  const load = useCallback(() => client.codes().then((c) => { setCodes(c); setListErr(undefined) }, (e) => setListErr(message(e))), [client])
+  const load = useCallback(() => rootCodes(client, onboarding).then((c) => { setCodes(c); setListErr(undefined) }, (e) => setListErr(message(e))), [client, onboarding])
   useEffect(() => { load() }, [load])
 
   async function issue() {
     setBusy(true)
     setFlash(undefined)
     try {
-      const raw = await inviteTx(account, await client.nonce('root'), access, code.trim(), Number(ttl), Number(uses))
+      const c = normalizeCode(code)
+      const raw = await issueTx(account, await client.nonce('root'), onboarding, c, 'Playground', Math.floor(Date.now() / 1000) + Number(ttl), Number(uses))
       const { head } = mined(await client.submit('root', [raw]))
-      setFlash({ tone: 'success', text: `Code "${code.trim()}" is ready — share it with whoever should deploy a chain. Invite tx ${keccak256(raw)} in root block #${head.number}.` })
-      setCode(generateCode())
+      setFlash({ tone: 'success', text: `Code "${c}" is ready — share it with whoever should deploy a chain. Issue tx ${keccak256(raw)} in root block #${head.number}.` })
+      setCode(newCode())
       await load()
     } catch (e) {
       setFlash({ tone: 'warn', text: `Couldn't issue the code: ${message(e)}` })
@@ -51,7 +54,7 @@ export function CodesPanel({ client, account, access }: { client: NodeClient; ac
   }
 
   const n = Number(uses)
-  const valid = code.trim().length > 0 && Number.isInteger(n) && n >= 1 && n <= 1000
+  const valid = /^[A-Z0-9]{4,16}$/.test(normalizeCode(code)) && Number.isInteger(n) && n >= 1 && n <= 1000
   return (
     <>
       <Panel title="Issue a deploy code">
@@ -60,7 +63,7 @@ export function CodesPanel({ client, account, access }: { client: NodeClient; ac
             Code
             <div className="flex gap-2">
               <Input aria-label="Code" className="min-w-0 flex-1 font-mono" value={code} onChange={(e) => setCode(e.target.value)} />
-              <Button type="button" variant="ghost" onClick={() => setCode(generateCode())}>Generate</Button>
+              <Button type="button" variant="ghost" onClick={() => setCode(newCode())}>Generate</Button>
             </div>
           </label>
           <div className="flex flex-wrap items-end gap-4">

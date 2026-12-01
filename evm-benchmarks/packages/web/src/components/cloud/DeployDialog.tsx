@@ -67,7 +67,7 @@ export function DeployDialog({ dialogRef, chain, onDeployed }: { dialogRef: RefO
         {!acct && <Notice>Select an account first: it signs the deploy and becomes the chain's admin.</Notice>}
         {!result && !exists && (
           <div className="flex gap-2">
-            <Input aria-label="Deploy code" autoComplete="off" className="min-w-0 flex-1 font-mono" placeholder="Deploy code, e.g. apple-river-stone-moon" value={code} onChange={(e) => setCode(e.target.value)} disabled={running} />
+            <Input aria-label="Deploy code" autoComplete="off" className="min-w-0 flex-1 font-mono" placeholder="Deploy code, e.g. 205 117" value={code} onChange={(e) => setCode(e.target.value)} disabled={running} />
             <Button type="submit" disabled={running || !acct || !code.trim()}>{running ? 'Deploying…' : err && err.step !== 'node' ? 'Try again' : 'Deploy'}</Button>
           </div>
         )}

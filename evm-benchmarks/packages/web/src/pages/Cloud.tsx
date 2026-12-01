@@ -103,7 +103,7 @@ export function Cloud() {
       <JoinForm acct={acct} nodeUrl={link.nodeUrl ?? url} usualUrl={url} chainId={link.chainId} code={heldCodeFor(held, link)} onJoined={() => { setHeld(undefined); pathname !== '/cloud' && nav('/cloud', { replace: true }) }} />
 
       {root && !acct && <p className="text-sm text-muted">Select an account to issue codes or deploy chains.</p>}
-      {isAdmin && client && signer && <CodesPanel client={client} account={signer} access={root!.access} />}
+      {isAdmin && client && signer && root?.onboarding && <CodesPanel client={client} account={signer} onboarding={root.onboarding} />}
       {root && acct && !isAdmin && <p className="text-sm text-muted">Only the root admin issues deploy codes. Ask them for one, then use <b className="text-text-2">Deploy…</b> on the Chains page.</p>}
 
       <Panel title="Chains you follow">

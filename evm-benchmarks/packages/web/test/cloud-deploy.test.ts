@@ -1,43 +1,32 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { ChainHost, handle, type ChainHandleLike } from '@evmb/node/src/router'
-import { MAX_CREATE_BYTES, NodeClient, NodeError, generateCode, inviteTx, setupTxs } from '@evmb/node/src/client'
-import { bunSql } from '@evmb/node/test/bunSql'
-import { freshDump, wasm } from '@evmb/node/scripts/bootstrap'
+import { encodeFunctionData } from 'viem'
+import { Aliases } from '@evmb/contracts'
+import { MAX_CREATE_BYTES, NodeClient, NodeError } from '@evmb/node/src/client'
+import { wasm } from '@evmb/node/scripts/bootstrap'
 import { createKv } from '../src/store/kv'
 import { createChainRegistry } from '../src/chain/registry'
-import { convertDeployed, deployChain } from '../src/cloud/deploy'
+import { convertDeployed, deployChain, rootCodes } from '../src/cloud/deploy'
 import { createContractsRegistry } from '../src/contracts/registry'
 import type { FollowerStatus } from '../src/cloud/followerChain'
 import { nodeUrl, setNodeUrl, DEFAULT_NODE_URL } from '../src/cloud/node'
+import { startWorker } from './cloud-worker'
 
-// The worker stand-in: packages/node's own router over in-process ChainHosts on bun:sqlite.
+// The worker stand-in: root with its identity and Onboarding; codes are issued on root's Onboarding.
 const admin = privateKeyToAccount(generatePrivateKey())
 const user = privateKeyToAccount(generatePrivateKey())
 const B = '0x000000000000000000000000000000000000dEaD' as const
 const stranger = privateKeyToAccount(generatePrivateKey())
-const hosts = new Map<string, ChainHost>()
-const chainHost = (id: string): ChainHandleLike => {
-  let h = hosts.get(id)
-  if (!h) hosts.set(id, (h = new ChainHost(bunSql(), wasm, { rootAdmin: admin.address, chain: chainHost })))
-  return h
-}
-let srv: ReturnType<typeof Bun.serve>
+let w: Awaited<ReturnType<typeof startWorker>>
 let url: string
-let access: `0x${string}`
+let issue: () => Promise<string>
 const adminClient = () => new NodeClient(url, admin)
-async function issue(code: string) {
-  const c = adminClient()
-  await c.submit('root', [await inviteTx(admin, await c.nonce('root'), access, code, 600, 1)])
-}
 
 beforeAll(async () => {
-  srv = Bun.serve({ port: 0, fetch: (r) => handle(r, { chain: chainHost }) })
-  url = `http://localhost:${srv.port}`
-  await adminClient().createChain({ dump: await freshDump(), setup: await setupTxs(admin, 0, 31337) })
-  access = (await adminClient().health()).root!.access
+  w = await startWorker(admin)
+  ;({ url, issue } = w)
 })
-afterAll(() => srv.stop(true))
+afterAll(() => w.stop())
 
 /** A browser registry (memory persistence) with one plain chain where `user` has sent a tx; `user`'s key is in this browser unless `keys.off`. */
 async function browserChain() {
@@ -60,8 +49,7 @@ const head = async (c: { request(m: string, p?: unknown[]): Promise<unknown> }) 
 /** A plain chain deployed before follower conversion existed: the key is missing during the deploy, so the copy stays plain with `deployed` recorded. */
 async function legacyDeploy() {
   const chain = await browserChain()
-  const code = generateCode()
-  await issue(code)
+  const code = await issue()
   const before = await chain.chain.approach.snapshot!() // the browser copy before the deploy's set-up block
   chain.keys.off = true
   const e = await deployChain({ chain: chain.chain, account: user, code, client: new NodeClient(url, user), registry: chain.registry, onStep: () => {} }).catch((x) => x)
@@ -76,8 +64,7 @@ describe('deployChain', () => {
     const id = chain.info.id
     const rec = { address: '0x00000000000000000000000000000000000000aa', name: 'T', abi: [] as any[], deployer: user.address, txHash: `0x${'ab'.repeat(32)}` as const } as const
     await createContractsRegistry(kv).add(id, rec)
-    const code = generateCode()
-    await issue(code)
+    const code = await issue()
     const r = await deployChain({ chain, account: user, code, client: new NodeClient(url, user), registry, onStep: () => {} })
     const f = registry.peek(id)!
     expect(f).not.toBe(chain)
@@ -86,7 +73,7 @@ describe('deployChain', () => {
     const h = await head(f)
     expect(h.hash).toBe(r.head.hash)
     expect(Number(h.number)).toBe(r.head.number)
-    expect(await f.approach.getBalance(B)).toBe(7n) // the browser's state came back with the set-up block on top
+    expect(await f.approach.getBalance(B)).toBe(7n) // the browser's state came back with ChainAccess and Aliases installed on top
     expect(r.url).toBe(`${url}/chains/${r.chainId}`)
     expect(await createContractsRegistry(kv).list(id)).toEqual([{ ...rec, chainId: id }] as any)
     expect(await kv.get<any>('chains', id)).toMatchObject({ type: 'follower', follows: { chainId: r.chainId } })
@@ -97,11 +84,29 @@ describe('deployChain', () => {
     const again = await registry.open(id)
     expect([again.info.type, (await head(again)).hash]).toEqual(['follower', r.head.hash])
     // deployed once: refused before any step, code unspent
-    const steps: string[] = [], code2 = generateCode()
-    await issue(code2)
+    const steps: string[] = [], code2 = await issue()
     await expect(deployChain({ chain: again, account: user, code: code2, client: new NodeClient(url, user), registry, onStep: (s) => steps.push(s) })).rejects.toThrow(`Already follows ${r.chainId}`)
     expect(steps).toEqual([])
-    expect((await adminClient().codes()).find((c) => c.redeemed.length === 0 && c.usesLeft === 1)).toBeTruthy()
+    expect((await rootCodes(adminClient(), w.onboarding)).find((c) => c.redeemed.length === 0 && c.usesLeft === 1)).toBeTruthy()
+    await registry.remove(id)
+  })
+
+  test("a chain with none of our contracts gets its own ChainAccess and Aliases (its key admin) and deploys with a code redeemed on root's Onboarding", async () => {
+    const { registry, chain } = await browserChain()
+    const id = chain.info.id
+    const code = await issue()
+    const r = await deployChain({ chain, account: user, code: ` ${code.slice(0, 3)} ${code.slice(3).toLowerCase()} `, client: new NodeClient(url, user), registry, onStep: () => {} })
+    expect(r.chainId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+    const info = await new NodeClient(url, user).info(r.chainId)
+    expect(info.admin).toBe(user.address) // the playground key governs the chain through the chain's own ChainAccess
+    // the follower's state is the deployed dump: the Aliases the worker serves through is in it, pointing at that ChainAccess
+    const f = registry.peek(id)!
+    expect(await f.request('eth_getCode', [info.aliases, 'latest'])).not.toBe('0x')
+    const access = await f.request('eth_call', [{ to: info.aliases, data: encodeFunctionData({ abi: Aliases.abi, functionName: 'access' }) }, 'latest']) as string
+    expect(`0x${access.slice(-40)}`.toLowerCase()).toBe(info.access.toLowerCase())
+    // the code (typed with spaces, any case) was redeemed on root's Onboarding by the playground key, for this chain
+    const c = (await rootCodes(adminClient(), w.onboarding)).find((x) => x.redeemed.some((g) => g.chainId === r.chainId))!
+    expect([c.usesLeft, c.redeemed]).toEqual([0, [{ by: user.address, chainId: r.chainId, at: expect.any(Number) }]])
     await registry.remove(id)
   })
 
@@ -116,8 +121,7 @@ describe('deployChain', () => {
     expect(chain.info.deployed).toBeUndefined()
     expect(await kv.get<any>('chains', chain.info.id)).toMatchObject({ type: 'plain' })
     expect((await kv.get<any>('chains', chain.info.id)).deployed).toBeUndefined()
-    const code = generateCode()
-    await issue(code)
+    const code = await issue()
     const r = await deployChain({ chain, account: user, code, client: new NodeClient(url, user), registry, onStep: () => {} })
     expect((await head(registry.peek(chain.info.id)!)).hash).toBe(r.head.hash)
     await registry.remove(chain.info.id)
@@ -125,13 +129,12 @@ describe('deployChain', () => {
 
   test('steps are reported in order, with tx hashes and the worker URL', async () => {
     const { registry, chain } = await browserChain()
-    const code = generateCode()
-    await issue(code)
+    const code = await issue()
     const steps: [string, string][] = []
     const r = await deployChain({ chain, account: user, code, client: new NodeClient(url, user), registry, onStep: (s, d) => steps.push([s, d]) })
     expect(steps.map(([s]) => s)).toEqual(['prepare', 'code', 'node', 'replace'])
-    expect(steps[0]![1]).toMatch(/0x[0-9a-f]{64}.*0x[0-9a-f]{64}/)
-    expect(steps[1]![1]).toMatch(/0x[0-9a-f]{64}/)
+    expect(steps[0]![1]).toMatch(new RegExp(`ChainAccess 0x[0-9a-fA-F]{40} and Aliases 0x[0-9a-fA-F]{40}, admin ${user.address}`))
+    expect(steps[1]![1]).toMatch(new RegExp(`redeem tx 0x[0-9a-f]{64} for chain [0-9a-f-]{36} on root's Onboarding at ${url}`))
     expect(steps[2]![1]).toContain(url)
     expect(steps[3]![1]).toContain(r.head.hash)
     await registry.remove(chain.info.id)
@@ -178,8 +181,7 @@ describe('deployChain', () => {
     const before = await head(chain)
     let calls = 0
     const flaky = { setDeployed: registry.setDeployed, convertToFollower: registry.convertToFollower, replaceState: async (id: string, d: unknown) => { if (++calls === 1) throw new Error('disk full'); return registry.replaceState(id, d) } }
-    const code = generateCode()
-    await issue(code)
+    const code = await issue()
     const e = await deployChain({ chain, account: user, code, client: new NodeClient(url, user), registry: flaky, onStep: () => {} }).catch((x) => x)
     expect(e.message).toMatch(/^Deployed as [0-9a-f-]{36} \(http:\/\/localhost:\d+\/chains\/[0-9a-f-]{36}\), but your browser copy couldn't be matched: disk full$/)
     expect(e.step).toBe('replace')
@@ -190,8 +192,7 @@ describe('deployChain', () => {
     expect((await kv.get<any>('chains', chain.info.id)).deployed).toBeUndefined()
     // a rollback that fails too is surfaced, not swallowed
     const broken = { setDeployed: registry.setDeployed, convertToFollower: registry.convertToFollower, replaceState: async () => { throw new Error('gone') } }
-    const code2 = generateCode()
-    await issue(code2)
+    const code2 = await issue()
     const e2 = await deployChain({ chain, account: user, code: code2, client: new NodeClient(url, user), registry: broken as any, onStep: () => {} }).catch((x) => x)
     expect(e2.message).toMatch(/couldn't be matched: gone; putting your browser copy back failed too: gone$/)
     await chain.dispose()
