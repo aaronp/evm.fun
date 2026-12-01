@@ -5,7 +5,7 @@ import { ChainAccess } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, NodeClient, accessTx, mined } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
-import { adminKey, admin, startWorker, wasm, noWallets } from './harness'
+import { adminKey, admin, startWorker, wasm, noWallets, sessionOf } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('ac-a'), B = acct('ac-b'), C = acct('ac-c'), W = acct('ac-w'), O = acct('ac-o')
@@ -13,8 +13,8 @@ let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 const aStorage = new MemoryWorkspaceStorage()
-const open = (me: Address, storage = me === A.a.address ? aStorage : new MemoryWorkspaceStorage()) =>
-  Workspace.open({ workerUrl: w.url, keys, me, storage, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
+const open = async (me: Address, storage = me === A.a.address ? aStorage : new MemoryWorkspaceStorage()) =>
+  Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, me), storage, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
 /** A's deployed chain id; its `admins` KeyGroup (A a member) is its ChainAccess admin, as it was locally. */
 let id: string, admins: Address
 

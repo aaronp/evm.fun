@@ -10,16 +10,16 @@ import { MemoryFollowerStore } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, sha256Hex } from '../src'
-import { startWorker, wasm } from './harness'
+import { startWorker, wasm, sessionOf } from './harness'
 
 const A = privateKeyToAccount(keccak256(toBytes('meta-a')))
 let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
-const open = (storage = new MemoryWorkspaceStorage()) => {
+const open = async (storage = new MemoryWorkspaceStorage()) => {
   const wallets = createWallets()
   wallets.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }), 'This browser')
-  return Workspace.open({ workerUrl: w.url, keys, me: A.address, storage, wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
+  return Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, A.address), storage, wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
 }
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 const group = async (name: string) => ({ name, abi: KeyGroup.abi as Abi, bytecode: KeyGroup.bytecode as Hex, args: [A.address, salt(), '0x0000000000000000000000000000000000000000'],

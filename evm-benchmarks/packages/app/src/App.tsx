@@ -92,7 +92,16 @@ const paneOf = (n: NavState) => (n.s === 'contracts' && n.on && n.app ? { id: n.
 /** Why nothing installs on an unfinished chain (the workspace's refusal). */
 const UNFINISHED = 'This chain wasn’t created; retry its deploy first.'
 
+/**
+ * The app, its views keyed by the current key: a switch of key starts every view afresh (no read for the old key can land
+ * on the new one's page), while the Workspace, opened once, stays (it signs through the current session).
+ */
 export function App() {
+  const s = useApp()
+  return <Main key={s.current ? `${s.current.wallet}|${s.current.key}` : ''} />
+}
+
+function Main() {
   const s = useApp()
   const [navOpen, setNavOpen] = useState(true)
   // navigation lives in the URL (nav.ts): read here on load, written by the effect below, restored on Back/Forward
@@ -126,12 +135,12 @@ export function App() {
     setReread((r) => ({ contracts: r.contracts + 1, signin: r.signin + 1 }))
     setIdent((x) => (x?.error || x?.groupsError ? undefined : x))
   }, [s.signins])
-  // the selected chain's access (any chain: its ChainAccess), read once per chain and Workspace (key): a shared one's canRead, then access (one prompt at a time)
+  // the selected chain's access (any chain: its ChainAccess), read once per chain and current key: a shared one's canRead, then access (one prompt at a time)
   const [access, setAccess] = useState<{ id: string; ws: Workspace; readable?: boolean; view?: AccessView; error?: string }>()
   useEffect(() => s.workspace?.onChange(() => rerender((n) => n + 1)), [s.workspace])
 
   const ws = s.workspace
-  // a key drawer's Used on: re-read for a new workspace (a switch of "You") and after each Sign in
+  // a key drawer's Used on: re-read after each Sign in (a switch of the current key starts the views afresh)
   const keyUse = useMemo(() => ws && ((a: Address) => ws.keyUse(a)), [ws, s.signins])
   const chains = (ws?.chains() ?? []).sort((a, b) => a.createdAt - b.createdAt)
   const chain = chains.find((c) => c.id === selected)
@@ -197,6 +206,8 @@ export function App() {
   useEffect(() => { if (ws && shownId && accessRead) loadIdentity(ws, shownId) }, [ws, shownId, accessRead])
   const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
   // a wallet's keys, for Add key: primed first, in the click that chose it
+  // a wallet's name as listed here, else its id
+  const labelOf = (id: string) => s.wallets.list().find((w) => w.id === id)?.label ?? id
   const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
   // New chain's ＋ New key: wallets that generate without a popup (This browser, with its remembered protection)
   const generatorOf = (id: string) => { const f = s.wallets.get(id); return f.ok && !s.connects(id) ? f.wallet.generator : undefined }
@@ -496,8 +507,12 @@ export function App() {
           : undefined}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
-          open: profileOpen, me: s.me, keys: s.held, onToggle: () => setProfileOpen(!profileOpen),
-          onChoose: s.choose, onLock: s.lock,
+          open: profileOpen, me: s.me, meLabel: s.current && labelOf(s.current.wallet), onToggle: () => setProfileOpen(!profileOpen),
+          keys: [...s.held.map((key) => ({ wallet: THIS_BROWSER, key })), ...Object.entries(s.walletKeys).flatMap(([wallet, ks]) => ks.map((key) => ({ wallet, key })))]
+            .map((k) => ({ ...k, label: labelOf(k.wallet) })),
+          unread: s.wallets.list().filter((w) => s.connects(w.id) && !s.walletKeys[w.id]),
+          onRead: (id) => void s.readKeys(id),
+          onChoose: (p) => void s.choose(p), onLock: s.lock,
           onWalkthroughs: () => setWalking(true),
         }}
       >
@@ -577,7 +592,7 @@ export function App() {
               onUninstalled={(name) => uninstalled(chain!, name)} onChanged={() => setReread((r) => ({ ...r, contracts: r.contracts + 1 }))}
               onStudio={(d) => newDraft(chain!.id)(d).catch((e) => s.setNotice({ text: text(e), kind: 'warn' }))} />)}
       </Shell>
-      {dialog?.kind === 'new' && <NewChainModal chains={chains} wallets={s.wallets.list()} me={s.me} onKeys={keysOf}
+      {dialog?.kind === 'new' && <NewChainModal chains={chains} wallets={s.wallets.list()} current={s.current} popup={s.connects} onKeys={keysOf}
         generators={s.wallets.list().map((w) => w.id).filter((id) => generatorOf(id))} onNewKey={newKey} protection={{ value: s.protection, onChange: s.setProtection }} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
       {dialog?.kind === 'open' && <OpenChainModal initialId={dialog.id} onOpen={ws && open} onClose={() => setDialog(undefined)} />}
       {deploying && <DeployModal key={deploying.id} chain={deploying} issuer={s.issuer} initialCode={dialog?.kind === 'deploy' ? dialog.code : undefined} onDeploy={deploy(deploying.id)} onClose={() => setDialog(undefined)} />}

@@ -7,7 +7,7 @@ import { MemoryFollowerStore } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace, normalizeCode } from '../src'
-import { admin, adminKey, startWorker, wasm } from './harness'
+import { admin, adminKey, startWorker, wasm, sessionOf } from './harness'
 
 const sueKey = keccak256(toBytes('o-sue')), sue = privateKeyToAccount(sueKey)
 const carlKey = keccak256(toBytes('o-carl')), carl = privateKeyToAccount(carlKey) // a key of root's `me`: an issuer
@@ -16,10 +16,10 @@ let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 /** `me`'s workspace; its wallet holds only `holds` (codes are signed by a key of root's `me` through it, sent from `me`). */
-const open = (me: Address, holds = me) => {
+const open = async (me: Address, holds = me) => {
   const wallets = createWallets()
   wallets.register('this-browser', localWallet({ list: async () => [holds], resolve: (a, p) => keys.resolve(a, p) }, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }))
-  return Workspace.open({ workerUrl: w.url, keys, me, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
+  return Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, me), storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
 }
 const hashOf = (code: string) => keccak256(toBytes(normalizeCode(code)))
 

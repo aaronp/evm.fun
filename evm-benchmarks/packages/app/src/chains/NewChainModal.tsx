@@ -7,6 +7,7 @@ import { GenerateButton } from '../keys/GenerateButton'
 import { useKeyPicker } from '../identity/IdentityCard'
 import { cancelled } from '../state'
 import type { WalletOption } from '../wallets/SignWith'
+import type { KeyPick } from '../keys/current'
 import { Modal } from '../shell/Modal'
 import { FONT, S, short } from '../theme'
 import { checkChainName } from './view'
@@ -17,12 +18,13 @@ export const govChoice = (wallet: string, key: string, name: string): Gov => ({ 
 
 /**
  * The prototype's "New chain" modal. `onCreate` undefined: the workspace isn't open yet. Governed by: a key one of `wallets`
- * holds (read by `onKeys`, in the click), the first wallet's first key preselected, and its name (the wallet's label until edited).
+ * holds (read by `onKeys`, in the click), the current key preselected (a `popup` wallet's other keys are read once it is
+ * picked again, in that click), else the first wallet's first key, and its name (the wallet's label until edited).
  * `＋ New key` for a wallet in `generators`: `onNewKey` makes one there (the protection picked in its split button, remembered), then it's re-read and selected;
  * a cancelled prompt leaves the choice as it was.
  */
 export function NewChainModal(p: {
-  chains: ChainRecord[]; wallets: WalletOption[]; me?: Address; onKeys(wallet: string): Promise<KeyInfo[]>
+  chains: ChainRecord[]; wallets: WalletOption[]; current?: KeyPick; popup?(wallet: string): boolean; onKeys(wallet: string): Promise<KeyInfo[]>
   generators?: string[]; onNewKey?(wallet: string): Promise<Address>
   /** the remembered protection for ＋ New key, and its setter (the split button's menu) */
   protection?: { value: Mechanism; onChange(m: Mechanism): void }
@@ -33,7 +35,8 @@ export function NewChainModal(p: {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [keyName, setKeyName] = useState<string>()
-  const k = useKeyPicker(p.wallets, p.onKeys, [], () => setError(''), p.me)
+  const cur = p.current && p.wallets.some((w) => w.id === p.current!.wallet) ? p.current : undefined
+  const k = useKeyPicker(p.wallets, p.onKeys, [], () => setError(''), cur?.key, cur && { wallet: cur.wallet, ...(p.popup?.(cur.wallet) && { keys: [{ address: cur.key }] }) })
   const label = p.wallets.find((w) => w.id === k.wallet)?.label ?? k.wallet ?? ''
   const gov = (keyName ?? label).trim()
   const keys = k.fields.held?.keys

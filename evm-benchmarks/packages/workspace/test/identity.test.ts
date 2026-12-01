@@ -10,7 +10,7 @@ import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, OLD_CHAIN, Workspace, siteHash, type Install } from '../src'
 import v2 from '../../node/test/ChainAccess.v2.json'
-import { admin, adminKey, now, startWorker, wasm } from './harness'
+import { admin, adminKey, now, startWorker, wasm, sessionOf } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('id-a'), B = acct('id-b'), K = acct('id-k'), RB = acct('id-rb'), RC = acct('id-rc')
@@ -21,7 +21,7 @@ const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ p
 const storage = new MemoryWorkspaceStorage()
 // signs identity actions with the first key of `me` this store holds, without asking
 const wallets = () => { const ws = createWallets(); ws.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }), 'This browser'); return ws }
-const open = (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore(), wallets: wallets(), defaultWallet: 'this-browser' })
+const open = async (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, me), storage: s, wasm, followerStore: new MemoryFollowerStore(), wallets: wallets(), defaultWallet: 'this-browser' })
 /** The names every new chain starts with. */
 const BUNDLE = ['aliases', 'admins', 'policy', 'keys']
 const newChain = async (a: Workspace) => (await a.deploy((await a.createChain('id', '')).id, { code: await w.issue() })).id

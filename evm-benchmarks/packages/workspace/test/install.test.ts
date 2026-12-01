@@ -7,7 +7,7 @@ import { MemoryFollowerStore } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, parseRecipe, sha256Hex, validName, type Recipe } from '../src'
 import { createNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
-import { startWorker, wasm, noWallets } from './harness'
+import { startWorker, wasm, noWallets, sessionOf } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('in-a'), B = acct('in-b'), W = acct('in-w')
@@ -16,7 +16,7 @@ let prompts = 0
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => (prompts++, 'pw') }) })
 const storage = new MemoryWorkspaceStorage()
-const open = (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
+const open = async (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, me), storage: s, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
 let recipe: string
 /** A creation that leaves no code, so its register reverts with `no contract`. */
 const empty = { name: 'empty', abi: [] as Abi, bytecode: '0x00' as const, args: [], recipe: '' }

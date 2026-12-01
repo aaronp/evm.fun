@@ -133,12 +133,13 @@ export function AddKeyForm(p: KeyFields & { canAdd: boolean; onAdd(): void; bare
  * `onEdit` runs on each name or paste edit; `prefer`: the key preselected when the wallet holds it; `start`: the wallet chosen, or a paste, at first.
  */
 export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) => Promise<KeyInfo[]>, onChain: { key: Address }[], onEdit = () => {}, prefer?: Address,
-  start?: { wallet?: string; paste?: string }) {
+  start?: { wallet?: string; paste?: string; keys?: KeyInfo[] }) {
   const [name, setName] = useState('')
   const [paste, setPaste] = useState(start?.paste ?? '')
   const [pick, setPicked] = useState('')
   const [wallet, setWallet] = useState(start?.wallet ?? wallets[0]?.id)
-  const [held, setHeld] = useState<{ id: string; keys?: KeyInfo[]; error?: string }>()
+  // `start.keys`: the starting wallet's keys as already known (a popup wallet's, which can't be read outside a click)
+  const [held, setHeld] = useState<{ id: string; keys?: KeyInfo[]; error?: string } | undefined>(() => (start?.keys && start.wallet ? { id: start.wallet, keys: start.keys } : undefined))
   // `id`'s keys; called in the click that chose it (a popup wallet opens then)
   const load = (id: string) => {
     setHeld({ id })
@@ -148,7 +149,7 @@ export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) =
       (e) => setHeld((h) => (still(h) ? { id, error: text(e) } : h)))
   }
   // ponytail: reads the starting wallet's keys on mount, outside a click: safe only while it needs no popup (this-browser is registered first; a Register prefill starts only on this-browser)
-  useEffect(() => { if (wallet) load(wallet) }, [])
+  useEffect(() => { if (wallet && !start?.keys) load(wallet) }, [])
   // the wallet's keys not already on the chain (all already on it: the no-keys copy)
   const shown = held && held.id === wallet ? { ...held, keys: held.keys && addable(held.keys, onChain) } : undefined
   const picked = pick || defaultKey(shown?.keys ?? [], prefer) // `prefer` if the wallet holds it, else the first new one, until one is picked

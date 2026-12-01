@@ -10,7 +10,7 @@ import { createNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { MemoryWorkspaceStorage, PREDATES, Workspace, formatRecipe, sha256Hex } from '../src'
 import old from './fixtures/KeyGroup-pre38.json'
-import { startWorker, wasm } from './harness'
+import { startWorker, wasm, sessionOf } from './harness'
 
 const A = privateKeyToAccount(keccak256(toBytes('ke-a')))
 const X = privateKeyToAccount(keccak256(toBytes('ke-x'))).address
@@ -19,10 +19,10 @@ let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 const storage = new MemoryWorkspaceStorage()
-const open = (k: KeyVault = keys) => {
+const open = async (k: KeyVault = keys) => {
   const wallets = createWallets()
   wallets.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }), 'This browser')
-  return Workspace.open({ workerUrl: w.url, keys: k, me: A.address, storage, wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
+  return Workspace.open({ workerUrl: w.url, sessions: await sessionOf(k, A.address), storage, wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
 }
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string, args: unknown[]) =>
@@ -80,9 +80,12 @@ test('setupChain resumes', async () => {
   const g = await ws.install(id, await builtin('admins', KeyGroup, 'key-group', [A.address, salt(), index(ws, id)]))
   await ws.install(id, await builtin('policy', Policy, 'policy', [A.address, salt()]))
   expect(await ws.chainSetup(id)).toBe('missing')
-  // a cancelled unlock sends nothing: the rule goes with my registration, so the chain isn't `ready` without it
+  // a cancelled signature sends nothing: the rule goes with my registration, so the chain isn't `ready` without it
   const cancelling = Object.assign(Object.create(keys), {
-    resolve: (a: Hex, why: string) => (why === 'Register this browser' ? Promise.reject(new Error('cancelled')) : keys.resolve(a, why)),
+    resolve: async (a: Hex, p: string) => {
+      const r = await keys.resolve(a, p)
+      return { ...r, withSigner: (fn: (s: unknown) => Promise<unknown>) => r.withSigner((s) => fn({ ...s, signTransaction: () => Promise.reject(new Error('cancelled')) })) }
+    },
   }) as KeyVault
   await expect((await open(cancelling)).setupChain(id)).rejects.toThrow('cancelled')
   expect(await ws.chainSetup(id)).toBe('missing')
@@ -135,16 +138,16 @@ test('a contract named keys that is not Key Entries is not read as one', async (
 })
 
 test('a create that reverts says why', async () => {
-  // the vault's signer claims another key's public key: my entry's register reverts
+  // the vault's signer signs Actions as another key: my entry's register reverts
   const lying = Object.assign(Object.create(keys), {
     resolve: async (a: Hex, p: string) => {
       const r = await keys.resolve(a, p)
-      return { ...r, withSigner: (fn: (s: unknown) => Promise<unknown>) => r.withSigner((s) => fn({ ...s, publicKey: Y.publicKey })) }
+      return { ...r, withSigner: (fn: (s: unknown) => Promise<unknown>) => r.withSigner((s) => fn({ ...s, signTypedData: Y.signTypedData })) }
     },
   }) as KeyVault
   const ws = await open(lying)
   const before = ws.chains()
-  await expect(ws.createChain('liar', '')).rejects.toThrow('bad public key')
+  await expect(ws.createChain('liar', '')).rejects.toThrow('not allowed')
   expect(ws.chains()).toEqual(before)
 })
 

@@ -1,13 +1,14 @@
-// The app's one context: the key store, the chosen `me`, the Workspace opened for it, the app's wallets by id, and the
-// passphrase prompts.
+// The app's one context: the key store, the current key (one signing session over the app's wallets), the Workspace
+// (opened once; it signs through the current session), the app's wallets by id, and the passphrase prompts.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Address, Hex } from 'viem'
 import { wasmUrl } from 'revm-wasm/wasm-url' // Vite emits and rewrites this asset URL
 import { BrowserKeyVault, IndexedDbKeyPersistence, WrongPassphrase, firstPassphrase, noneProvider, passkeyProvider, passphraseProvider, type KeyVault, type Mechanism } from '@evmb/keys'
 import { IndexedDbWorkspaceStorage, SignInNeeded, Workspace } from '@evmb/workspace'
-import { WalletError, type Wallets } from '@mychain/signer'
+import { WalletError, createSessions, type SigningSession, type Wallets } from '@mychain/signer'
 import { openRefusalCopy } from './chains/view'
 import type { UnlockPrompt } from './keys/UnlockDialog'
+import { currentKey, type KeyPick } from './keys/current'
 import { loadProtection, protectionLabel, saveProtection } from './keys/protection'
 import { THIS_BROWSER, appWallets } from './wallets/wallets'
 
@@ -23,16 +24,23 @@ export type AppState = {
   keys: BrowserKeyVault
   /** addresses held in this browser */
   held: Address[]
+  /** the current key: the last one chosen, in any wallet (also while signed out) */
   me?: Address
-  /** open for `me`; reopened when `me` changes */
+  /** the current key and its wallet */
+  current?: KeyPick
+  /** opened once; it signs through the current key's session, so a switch of key doesn't reopen it */
   workspace?: Workspace
   issuer: boolean
-  /** "You" is open (unlocked, or protected with nothing): signed reads run; else they stop with SignInNeeded */
+  /** the current key has a session (chosen, and This browser's still unlocked): signed reads run; else they stop with SignInNeeded */
   signedIn: boolean
-  /** bumped by each Sign in that unlocked (not by an action's own unlock): the stopped reads run again on it */
+  /** bumped each time a key is chosen (Sign in, or a switch): the stopped reads run again on it */
   signins: number
-  /** unlock "You" once (purpose `Sign in`); a cancel or failure is a notice, never a rejection */
+  /** choose the current key again (in the click; This browser's unlocks); a cancel or failure is a notice, never a rejection */
   signIn(): Promise<void>
+  /** the keys read from each popup wallet so far (This browser's are `held`), for the Current key picker */
+  walletKeys: Record<string, Address[]>
+  /** read wallet `id`'s keys (call in the click: a popup wallet is primed first) */
+  readKeys(id: string): Promise<void>
   prompt?: UnlockPrompt & { seq: number }
   /** the wallets that sign identity actions, by id (each action passes its "Sign with" choice) */
   wallets: Wallets
@@ -47,12 +55,13 @@ export type AppState = {
   importAsk?: { answer(a: { key: Hex; m: Mechanism } | null): Promise<void> }
   notice?: Notice
   setNotice(n: Notice | undefined): void
-  choose(a: Address): void
+  /** make `p` the current key (call in the click: a popup wallet is primed first); a cancel or failure is a notice */
+  choose(p: KeyPick): Promise<void>
   /** name wallet `id` on this device (blank: its own name); `wallets.list()` shows it at once */
   renameWallet(id: string, name: string): void
   /** encrypt This browser's key `a` again under `m` (asks for its current unlock, then the new one) */
   reprotect(a: Address, m: Mechanism): Promise<void>
-  /** forget key `a` in this browser (its signer first); when it was "You", the first remaining key becomes "You" */
+  /** forget key `a` in this browser (its signer first); when it was the current key, the first remaining one becomes it */
   removeKey(a: Address): Promise<void>
   lock(): void
   submitPassphrase(p: string): void
@@ -86,29 +95,44 @@ export const signInCopy = (chain: string) => { const t = `Sign in to read ${chai
 export const isSignInCopy = (t: string) => signInCopies.has(t)
 /** a read's error as shown for chain `chain`: SignInNeeded as `signInCopy`, a refusal as `openRefusalCopy` */
 export const readError = (e: unknown, chain: string) => (e instanceof SignInNeeded ? signInCopy(chain) : openRefusalCopy(text(e)))
-const remember = (a: Address) => { try { localStorage.setItem(ME_KEY, a) } catch {} }
-const remembered = () => { try { return localStorage.getItem(ME_KEY) } catch { return null } }
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+const remember = (p: KeyPick) => { try { localStorage.setItem(ME_KEY, JSON.stringify(p)) } catch {} }
+/** the current key last chosen (a bare address, as kept before plan 53: This browser's) */
+const remembered = (): KeyPick | undefined => {
+  try {
+    const v = localStorage.getItem(ME_KEY)
+    if (!v) return undefined
+    if (v.startsWith('0x')) return { wallet: THIS_BROWSER, key: v as Address }
+    const p = JSON.parse(v)
+    return typeof p?.wallet === 'string' && typeof p?.key === 'string' ? p : undefined
+  } catch { return undefined }
+}
 
 /**
- * The handler for a key this browser just generated or imported: re-list the held keys (`list` → `setHeld`); "You" stays
- * (only the profile menu switches it), except on first run, when there is none yet and the new key is `use`d.
+ * The handler for a key this browser just generated or imported: re-list the held keys (`list` → `setHeld`); the current
+ * key stays (only the Current key picker switches it), except on first run, when there is none yet and the new key is `use`d.
  */
 export const keyAdded = (list: () => Promise<Address[]>, setHeld: (l: Address[]) => void, me: () => Address | undefined, use: (a: Address) => void) =>
   (a: Address) => list().then((l) => { setHeld(l); if (!me()) use(a) })
 
-/** The "You" after `removed` is forgotten from `held`: unchanged unless it was the one, then the first key left (none: undefined). */
+/** The current key after `removed` is forgotten from `held`: unchanged unless it was the one, then the first key left (none: undefined). */
 export const afterRemove = (held: Address[], me: Address | undefined, removed: Address): Address | undefined =>
   me && me.toLowerCase() !== removed.toLowerCase() ? me : held.find((a) => a.toLowerCase() !== removed.toLowerCase())
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [prompt, setPrompt] = useState<AppState['prompt']>()
   const [held, setHeld] = useState<Address[]>([])
-  const [me, setMe] = useState<Address>()
+  // the current key (the last chosen, also while signed out) and its session (none: signed out)
+  const [current, setCurrent] = useState<KeyPick>()
+  const [session, setSession] = useState<SigningSession>()
+  const me = current?.key
   const [workspace, setWorkspace] = useState<Workspace>()
   const [issuer, setIssuer] = useState(false)
-  // assumed open until checked, so a `none` key never shows Sign in (a locked one shows it once checked)
-  const [signedIn, setSignedIn] = useState(true)
+  // signed in until the remembered key is resumed, so a `none` key never shows Sign in (a locked one shows it once resumed)
+  const [resumed, setResumed] = useState(false)
+  const signedIn = !resumed || !!session
   const [signins, setSignins] = useState(0)
+  const [walletKeys, setWalletKeys] = useState<Record<string, Address[]>>({})
   const [notice, setNotice] = useState<Notice>()
   const answer = useRef<(p: string | null) => void>(undefined)
   const [protection, setProtectionState] = useState<Mechanism>(loadProtection)
@@ -118,6 +142,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [importAsk, setImportAsk] = useState<AppState['importAsk']>()
   const meNow = useRef(me)
   meNow.current = me
+  const lockedNow = useRef<() => Promise<void>>(undefined)
 
   const core = useMemo(() => {
     const persistence = new IndexedDbKeyPersistence()
@@ -132,12 +157,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         })
       },
     })
-    // whether `me` is open now (never prompts): on choose, after each unlock, and on Lock (or idle)
-    const check = () => {
-      const a = meNow.current
-      const set = (o: boolean) => { if (meNow.current !== a) return; setSignedIn(o); if (!o) setIssuer(false) }
-      if (a) store.isOpen(a).then(set, () => set(false))
-    }
+    // on Lock (or idle): a This browser current key that locked drops its session (Sign in)
+    const check = () => void lockedNow.current?.()
     const store = new BrowserKeyVault({ onLock: check, persistence, provider, providers: [noneProvider({ persistence }), passkeyProvider({ persistence, rp: { name: 'Chain workspace' } })] })
     // Runs fn, re-asking on a wrong passphrase (the dialog stays open, busy, until fn settles).
     // ponytail: one dialog; a second concurrent prompt replaces the first (whose ask then never settles)
@@ -151,7 +172,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         wrong = false
-        check()
         if (!answer.current) setPrompt(undefined) // else another unlock is waiting on the dialog
       }
     }
@@ -187,34 +207,50 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
   const take = () => { const a = answer.current; answer.current = undefined; return a }
   const warn = (e: unknown) => { if (!cancelled(e)) setNotice({ text: text(e), kind: 'warn' }) }
-  const use = (a: Address) => { remember(a); setMe(a) }
-  // a new key in this browser is listed; it becomes "You" only on first run (no "You" yet)
-  const added = (a: Address) => keyAdded(() => core.store.list(), setHeld, () => meNow.current, use)(a).catch(warn)
-  // the wallets, built once (so a connected popup wallet survives a switch of `me`); this browser reads `me` at each grant
-  // (the Workspace, reopened per `me`, caches grants per wallet)
+  // the wallets, built once (so a connected popup wallet survives a switch of key); This browser reads the current key at
+  // each grant, preferring it among the keys an action allows
   const [, setRenames] = useState(0)
   const { wallets, prime, connects, rename } = useMemo(() => appWallets({
     keys: core.keys, me: () => meNow.current, simpleUrl: SIMPLE_WALLET_URL, onAdded: (a) => void added(a),
     local: core.local,
   }), [])
+  // the one current key: a session over those wallets, which the Workspace signs through
+  const { sessions, cur } = useMemo(() => {
+    const sessions = createSessions(wallets)
+    const cur = currentKey({
+      sessions, local: THIS_BROWSER, prime,
+      unlock: (a) => core.unlocked(() => core.store.resolve(a, 'Sign in').then((k) => k.withSigner(async () => {}))),
+      isOpen: (a) => core.store.isOpen(a).catch(() => false),
+    })
+    return { sessions, cur }
+  }, [])
+  lockedNow.current = cur.locked
+  useEffect(() => sessions.onChange((x) => { setSession(x); if (!x) setIssuer(false) }), [])
+  const picked = (p: KeyPick) => { remember(p); setCurrent(p) }
+  // This browser's key `a` as the current key without asking (open: chosen; locked: Sign in)
+  const use = (a: Address) => { picked({ wallet: THIS_BROWSER, key: a }); return cur.resume(a).catch(warn).finally(() => setResumed(true)) }
+  // a new key in this browser is listed; it becomes the current key only on first run (none yet)
+  const added = (a: Address) => keyAdded(() => core.store.list(), setHeld, () => meNow.current, (k) => void use(k))(a).catch(warn)
+  const choose = (p: KeyPick) => cur.choose(p).then(() => { picked(p); setSignins((n) => n + 1) }, warn)
 
-  // First run (no keys yet): generate one, protected with nothing (no prompt); else the last chosen key, or the first held.
+  // First run (no keys yet): generate one, protected with nothing (no prompt); else the last chosen key (another wallet's
+  // waits for Sign in: its popup opens only in a click), or the first held.
   useEffect(() => {
     core.store.list().then(async (list) => {
       setHeld(list)
-      const saved = remembered()?.toLowerCase()
-      const pick = list.find((a) => a.toLowerCase() === saved) ?? list[0]
-      if (pick) return setMe(pick)
+      const saved = remembered()
+      if (saved && saved.wallet !== THIS_BROWSER) { picked(saved); return setResumed(true) }
+      const pick = list.find((a) => a.toLowerCase() === saved?.key.toLowerCase()) ?? list[0]
+      if (pick) return use(pick)
       await added(await core.store.generate('none'))
     }).catch(warn)
   }, [])
 
+  // opened once: every send and signed read goes through the current session, read at each use
   useEffect(() => {
-    if (!me) return
-    core.check()
     let live = true, ws: Workspace | undefined
     // each identity action passes its "Sign with" choice; none: the default
-    Workspace.open({ workerUrl: WORKER_URL, keys: core.keys, me, storage: core.storage, wasm: wasmUrl, wallets, defaultWallet: DEFAULT_WALLET }).then((w) => {
+    Workspace.open({ workerUrl: WORKER_URL, sessions, storage: core.storage, wasm: wasmUrl, wallets, defaultWallet: DEFAULT_WALLET }).then((w) => {
       if (!live) return void w.dispose()
       ws = w
       setWorkspace(w)
@@ -225,21 +261,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setIssuer(false)
       void ws?.dispose()
     }
-  }, [me])
+  }, [])
 
-  // reads root as me on open, after each Sign in, and when an action's unlock signs in (never prompts: false while signed
-  // out); unreachable or refused → not an issuer
+  // reads root as the current key on open, after each choice of key (never prompts: false while signed out); unreachable
+  // or refused → not an issuer
   useEffect(() => {
     if (!workspace) return
     let live = true
     workspace.isIssuer().then((i) => { if (live) setIssuer(i) }, () => {})
     return () => { live = false }
-  }, [workspace, signedIn, signins])
+  }, [workspace, session, signins])
 
   const value: AppState = {
-    workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
+    workerUrl: WORKER_URL, keys: core.store, held, me, current, workspace, issuer, prompt, notice, setNotice,
     wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, protection, setProtection, importAsk,
-    choose: use, signedIn, signins,
+    choose, signedIn, signins, walletKeys,
+    readKeys: (id) => {
+      prime(id)
+      const f = wallets.get(id)
+      return (f.ok ? f.wallet.keys() : Promise.resolve([])).then((ks) => setWalletKeys((m) => ({ ...m, [id]: ks.map((k) => k.address) })), warn)
+    },
     renameWallet: (id, name) => { rename(id, name); setRenames((n) => n + 1) },
     reprotect: (a, m) => core.unlocked(() => core.store.reprotect(a, m)),
     removeKey: async (a) => {
@@ -247,14 +288,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const l = await core.store.list()
       setHeld(l)
       const next = afterRemove(l, meNow.current, a)
-      if (next && next !== meNow.current) use(next)
+      if (next && next !== meNow.current) await use(next)
+      else if (!next && current?.wallet === THIS_BROWSER && same(current.key, a)) { sessions.clear(); setCurrent(undefined) }
     },
-    signIn: async () => {
-      if (!me) return
-      await core.unlocked(() => core.store.resolve(me, 'Sign in').then((k) => k.withSigner(async () => {})))
-        .then(() => setSignins((n) => n + 1), warn)
-    },
-    lock: () => core.store.lock(),
+    signIn: () => (current ? choose(current) : Promise.resolve()),
+    // Lock signs out whatever wallet the current key is in; This browser's keys lock too
+    lock: () => { core.store.lock(); sessions.clear() },
     submitPassphrase: (p) => { setPrompt((x) => x && { ...x, busy: true, error: '' }); take()?.(p) },
     cancelPassphrase: () => { take()?.(null); setPrompt(undefined) },
   }

@@ -7,9 +7,9 @@ import { createWallets } from '@mychain/signer'
 import { memoryWallet } from '@mychain/signer/memory'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
-import { startWorker, wasm } from './harness'
+import { startWorker, wasm, sessionIn } from './harness'
 
-// "You" (A) sends the bootstrap; B, held by a second wallet (standing in for a popup wallet), may be chosen to govern
+// the current key (A) sends the bootstrap; B, held by a second wallet (standing in for a popup wallet), may be chosen to govern
 const A = privateKeyToAccount(keccak256(toBytes('gov-a')))
 // C: a second key in This browser's key store
 const C = privateKeyToAccount(keccak256(toBytes('gov-c')))
@@ -26,11 +26,11 @@ const otherWallet = { ...other.wallet, grant: async (r: Parameters<typeof other.
   const g = await other.wallet.grant(r)
   return { ...g, revoke: async () => { revoked++; return g.revoke() } }
 } }
-const open = (me: Address = A.address) => {
+const open = async (me: Address = A.address) => {
   const wallets = createWallets()
   wallets.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }), 'Laptop')
   wallets.register('other', otherWallet, 'Other wallet')
-  return Workspace.open({ workerUrl: w.url, keys, me, storage, wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
+  return Workspace.open({ workerUrl: w.url, sessions: await sessionIn(wallets, me === B ? 'other' : 'this-browser', me), storage, wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
 }
 
 beforeAll(async () => {
@@ -63,7 +63,7 @@ test('cancel in the chosen wallet saves nothing', async () => {
   expect((await open()).chains()).toEqual(before)
 })
 
-test('by default "You" governs, its entry named after the default wallet', async () => {
+test('by default the current key governs, its entry named after its wallet, with its public key', async () => {
   const ws = await open()
   const { id } = await ws.createChain('mine', '')
   const admins = (await ws.keyGroups(id)).find((g) => g.name === 'admins')!
@@ -72,28 +72,29 @@ test('by default "You" governs, its entry named after the default wallet', async
   expect((await ws.adminOf(id)).ok).toBe(true)
 })
 
-test('governed by another key This browser holds: signed from the key store, one unlock', async () => {
+test('governed by another key This browser holds: the current key sends, the governor signs its entry through its wallet', async () => {
   const ws = await open()
   keys.lock()
-  await (await keys.resolve(A.address, 'sign in')).withSigner(async () => {}) // "You" signed in; C still locked
+  await (await keys.resolve(A.address, 'sign in')).withSigner(async () => {}) // the current key unlocked; C still locked
   asks = 0
   const { id } = await ws.createChain('spare', '', { wallet: 'this-browser', key: C.address, name: 'Spare' })
   expect(asks).toBe(1)
   const admins = (await ws.keyGroups(id)).find((g) => g.name === 'admins')!
   expect(admins.keys.map((k) => [k.key, k.name, k.walletId])).toEqual([[C.address, 'Spare', 'this-browser']])
-  expect((await ws.keyEntries(id))[0]!.publicKey).toBe(C.publicKey)
+  expect((await ws.keyEntries(id))[0]!.publicKey).toBe('')
   expect((await ws.adminOf(id)).ok).toBe(false)
+  expect(ws.chains().find((c) => c.id === id)!.by).toBe(A.address)
 })
 
-test('governed by a This browser key: it sends the setup itself, so a locked "You" is never asked', async () => {
-  const ws = await open()
+test('the governor as the current key: it sends the setup and signs its own entry, one unlock', async () => {
+  const ws = await open(C.address)
   keys.lock()
   asks = 0
   const { id } = await ws.createChain('solo', '', { wallet: 'this-browser', key: C.address, name: 'Solo' })
-  expect(asks).toBe(1) // C's own unlock only
+  expect(asks).toBe(1)
   const admins = (await ws.keyGroups(id)).find((g) => g.name === 'admins')!
   expect(admins.keys.map((k) => k.key)).toEqual([C.address])
-  expect((await ws.adminOf(id)).ok).toBe(false)
+  expect((await ws.adminOf(id)).ok).toBe(true)
 })
 test('a wallet not set up here is refused before any prompt', async () => {
   const ws = await open()
@@ -105,7 +106,7 @@ test('a wallet not set up here is refused before any prompt', async () => {
   expect(ws.chains()).toEqual(before)
 })
 
-test('setupChain registers "You" under the default wallet and its label', async () => {
+test('setupChain registers the current key under its wallet and that wallet\'s label', async () => {
   const ws = await open()
   const { dump, aliases } = await prepareChain(A)
   const local = crypto.randomUUID()

@@ -14,7 +14,7 @@ const me = '0x1234567890abcdef1234567890abcdef12345678' as const
 const other = '0xaBcDef0000000000000000000000000000009999' as const
 const noop = () => {}
 const profile = (o: Partial<ProfileProps> = {}): ProfileProps =>
-  ({ open: false, me, keys: [me], onToggle: noop, onChoose: noop, onLock: noop, ...o })
+  ({ open: false, me, keys: [{ wallet: 'this-browser', label: 'This browser', key: me }], onToggle: noop, onChoose: noop, onLock: noop, ...o })
 const shell = () => html(
   <Shell navOpen onToggleNav={noop} section="chains" onSection={noop} chainCount={2} profile={profile()} workerUrl="http://127.0.0.1:8799" />,
 )
@@ -31,12 +31,15 @@ describe('shell', () => {
     expect(h).not.toContain('Onboarding') // a contract on root, not a nav item
   })
 
-  test('profile menu lists the other keys to use and Lock; keys are generated and imported in Wallets', () => {
+  test('profile menu: the Current key, the other keys in every wallet to use, unread popup wallets, and Lock; keys are generated and imported in Wallets', () => {
     expect(html(<ProfileMenu {...profile()} />)).not.toContain('role="menu"')
-    const h = html(<ProfileMenu {...profile({ open: true, keys: [me, other] })} />)
+    const keys = [{ wallet: 'this-browser', label: 'This browser', key: me }, { wallet: 'simple-wallet', label: 'Simple wallet', key: other }]
+    const h = html(<ProfileMenu {...profile({ open: true, meLabel: 'This browser', keys, unread: [{ id: 'other', label: 'Other' }], onRead: noop })} />)
     const items = [...h.matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map((m) => m[1])
-    expect(items).toEqual(['Use 0xaBcD…9999', 'Lock'])
-    expect(h).toContain('0x1234…5678')
+    expect(items).toEqual(['Use 0xaBcD…9999 · Simple wallet', 'Keys in Other…', 'Lock'])
+    expect(h).toContain('Current key')
+    expect(h).toContain('0x1234…5678 · This browser')
+    expect(h).not.toContain('>You<')
   })
 
   test('app bar offers Sign in only while signed out', () => {

@@ -8,7 +8,7 @@ import { Follower, MemoryFollowerStore } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, sha256Hex, type ChainRecord } from '../src'
-import { startWorker, wasm } from './harness'
+import { startWorker, wasm, sessionOf } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('ad-a'), B = acct('ad-b')
@@ -19,7 +19,7 @@ const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ p
 const storage = new MemoryWorkspaceStorage()
 // key-group actions sign through a wallet on every chain: this store's keys, without asking
 const wallets = () => { const ws = createWallets(); ws.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true })); return ws }
-const open = (me: Address) => Workspace.open({ workerUrl: w.url, keys, me, storage, wasm, followerStore: new MemoryFollowerStore(), wallets: wallets(), defaultWallet: 'this-browser' })
+const open = async (me: Address) => Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, me), storage, wasm, followerStore: new MemoryFollowerStore(), wallets: wallets(), defaultWallet: 'this-browser' })
 let recipe: string
 const token = (name = 'token') => ({ name, abi: MintableToken.abi as Abi, bytecode: MintableToken.bytecode, args: ['Test', 'TST'], recipe })
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
