@@ -1789,3 +1789,22 @@ Rating proposed — for Aaron. A key's wallet id is stored in KeyGroup's `signin
 |---|---|---|
 | A missing id is refused with `No wallet "<id>" is set up in this app.` and nothing is sent | Preventive | Effective |
 | An empty id falls back to `this-browser`; Copy and paste works for any key | Corrective | Partial |
+
+## R101 · A transaction grant isn't bound to one chain
+- impact: 3
+- likelihood: 2
+- target: 2x2
+- appetite: 4
+- category: Security
+- driver: Claude
+- approver: Aaron
+
+Rating proposed by Claude, left for Aaron. Every mychain chain uses chainId 31337, and a transaction carries only its chainId, not the chain's name. So a grant's `chain` binds requests and salted Actions, but not transactions: a narrow transaction grant (one contract, some selectors) signs for that contract address on any mychain chain, and the current key's chain-wide grant (`chain: '*'`, `contract: '*'`, `deploy`) signs any transaction on any of them. A page holding such a grant could have the key sign transactions for a chain the user didn't mean, within what that key may do there. The same was already true of salt-less Actions. (plan 53, ADR-0049; see R56)
+
+### Controls
+| Control | Type | Effectiveness |
+|---|---|---|
+| Authority stays in the contracts: a transaction does only what the chain's ChainAccess and Policy allow its sender | Preventive | Partial |
+| `'*'` scopes only in wallet mode, through the wallet's own decision (This browser: the user choosing the key; popup wallets confirm on their screen) | Preventive | Partial |
+| Sessions revoke the grants they drop; Lock clears the current session | Corrective | Partial |
+| A per-chain chainId (later, as R56) binds each transaction to one chain | Preventive | Full |

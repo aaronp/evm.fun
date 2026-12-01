@@ -2574,3 +2574,56 @@ Lucide on demand, meta keys in Aliases, one `reorder` write (approach A). Claude
 - A reorder of many contracts sends one `setMeta` per changed position in one submit (the router's cap, as `move`).
 - Design `docs/superpowers/specs/2026-12-01-contract-look-design.md`, plan `docs/superpowers/plans/2026-12-01-plan52-contract-look.md`.
 - approver: Aaron, for the design and Lucide. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0049
+title: "One current key: the workspace and app sign through a SigningSession that delegates to a wallet"
+status: accepted
+date: 2026-12-01
+tags: signer, wallets, workspace, app
+decision: signing-session
+---
+
+## Goal
+Retire "You" (the `me` address plus the KeyVault) as the app's signing identity. One **current key**, any key in any wallet, signs every transaction, signed read and Action the workspace makes, through one mechanism that welive.here can also use with only `@mychain/signer`.
+
+## Hypothesis
+If a `SigningSession` wraps a wallet grant as a viem `LocalAccount`, and the `mychain-wallet/1` protocol signs transactions and the worker's request auth as well as Actions, then This browser is a wallet like any other, the workspace needs no key store, and switching keys is choosing another session.
+
+## People
+- Aaron: the "You" concept is a dead design, superseded by the admin key group; "There's just a 'choose current key'. This should be a simple mechanism, perhaps a `SigningSession { signer }` … `get session()`." Approved the design ("yes, write it up and build it").
+- Rulings during the build: sessions revoke the grants they drop; `chain: '*'` also covers POST /chains (wallet mode only); choosing This browser's key is the consent for its `'*'` grant (no second confirm), while popup wallets confirm `'*'` on their own screen; every mychain chain shares chainId 31337, so a narrow transaction grant isn't bound to one chain (recorded as R101).
+
+## Criteria
+- A narrow grant refuses a transaction to another contract, a deploy, another selector, and a request for another chain
+- A popup wallet signs a transaction and a request over postMessage; a closed popup rejects `unavailable`
+- Switching the current key mid-session: the next send and read use the new key; the Workspace isn't reopened; with no session (a locked This browser key, Lock) every read and action stops with `SignInNeeded` until Sign in
+- A key in a second wallet as the current key creates, deploys and installs on a chain
+
+## Solution
+- `@mychain/signer`: `Payload` gains `transaction` and `request` kinds; `Scope` may be chain-wide (`contract: '*'`, `chain: '*'`, `deploy`; wallet mode only). `createSessions(wallets)` → `{ current, choose(wallet, request), clear, onChange }`; a `SigningSession { key, wallet, grant, account }`'s account signs every kind through `grant.signer()`. `chainClient(url, account)` with the worker's request auth moved in from `@evmb/node`, which re-exports it.
+- Wallets (`wallet-local`, `wallet-window` both ends, the Simple wallet) sign the new kinds within their existing decide/confirm policy.
+- Workspace: `Workspace.open({ …, sessions })` replaces `me` and `keys`. Every send, signed read and signature reads `sessions.current()` at its use (none: `SignInNeeded`), on every chain alike (local, deployed, root; no branching on either). The worker client delegates each signature to whichever session is current, so root's kept copy and a live follow survive a switch; `onChange` listeners are told on a switch. `createChain` is always sent by the current key; a governor that isn't the current key signs its entry through its wallet as before. A session's account knows no public key: `createChain` recovers it from the first setup tx the key signed; `setupChain` registers the key with none (`0x`).
+- App: a `currentKey` helper over `createSessions(appWallets)`. The profile menu's **Current key** lists keys from every wallet (a popup wallet's after `Keys in <wallet>…`, primed in the click); choosing asks for one chain-wide grant (`CURRENT_SCOPE`), unlocking This browser's key first. Sign in chooses the current key again. Lock clears the session; an idle lock clears a This browser session. The Workspace opens once; the app's views are keyed by the current key, so a switch starts them afresh. New chain's Governed by defaults to the current key. "You" as the signing identity is renamed "current key" in the app and docs.
+
+Approaches:
+- A. One SigningSession that delegates to a wallet, protocol extended (chosen with Aaron's approval of the design): one path for every key.
+- B. Sessions only for This browser; other wallets via signed Actions: no protocol change, but two paths, and welive.here would still need a key of its own.
+
+## Decision
+Approach A. Claude's calls:
+- The package keeps its name `@mychain/signer`.
+- `'*'` scopes only through a wallet's own decision, never silently from a site; This browser's is the user's choice of key.
+- The current key's grant is chain-wide on chainId 31337 (`chain: '*'`, `contract: '*'`, `deploy: true`), because the workspace deploys, installs and creates chains as that key.
+- The app remounts its views on a switch of key (keyed by wallet and key) instead of re-keying each cache: no read for the old key can land on the new key's page. Dialogs and drawers open at a switch are closed.
+- On load, an open This browser key becomes current at once; a locked one, or a popup wallet's (whose popup can open only in a click), waits for Sign in.
+- Local chains now need the current key to read (they read as it), as cloud chains do.
+- The address-book self contact keeps the name "You": it is a person in Contacts, not the signing identity.
+
+## Consequences
+- One signing path for every key; the workspace no longer imports `@evmb/keys`.
+- A chain-wide grant on chainId 31337 signs a transaction for any mychain chain, and even a narrow transaction grant isn't bound to one chain (R101, with R56).
+- A Key entry made by `setupChain` has no public key; `createChain`'s has one.
+- Switching keys closes open dialogs and drawers; navigation (in the URL) stays.
+- Design `docs/superpowers/specs/2026-12-01-signing-session-design.md`, plan `docs/superpowers/plans/2026-12-01-plan53-signing-session.md`.
+- approver: Aaron, for the design and approach A, and for the rulings listed under People. The calls listed as Claude's above are Claude's, not approved by Aaron.

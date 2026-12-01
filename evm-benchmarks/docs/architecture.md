@@ -109,7 +109,7 @@ chain through that Aliases and the ChainAccess it points to, so `admins`, grants
 (ADR-0042). Root is the bootstrap case: the root admin creates it without a code.
 
 What a chain holds after `createChain` (workspace bootstrap): ChainAccess and Aliases (in the same block Aliases lists itself as `aliases`, recipe `builtin:aliases`; plan 51, ADR-0047), then `admins` (KeyGroup with the chosen
-key: the New chain form's Governed by, default "You"), `policy` (Policy), `keys` (KeyEntries), the rule chain WRITE to `admins`, the chosen key's entry (the chosen key signs it through its wallet; the block is sent by the chosen key when This browser holds it, else by "You", which
+key: the New chain form's Governed by, default the current key), `policy` (Policy), `keys` (KeyEntries), the rule chain WRITE to `admins`, the chosen key's entry (the chosen key signs it through its wallet; the block is always sent by the current key, which
 is no admin unless chosen), and `ChainAccess.setAdmin(admins)`. "Set up identity" (`setupIdentity`) adds `me` (KeyGroup), `profile` and `sessions`, then
 `ChainAccess.setSessions`. Everything else (Token, Onboarding, HttpApi, more KeyGroups, market kinds) is installed from
 `apps/kinds.ts`.
@@ -119,6 +119,11 @@ is no admin unless chosen), and `ChainAccess.setAdmin(admins)`. "Set up identity
   **KeyGenerator** (make a key in an algorithm it lists) and a **KeyStore** (import a key); the app shows Generate and
   Import only when they exist. A wallet's label can be renamed on this device (localStorage); chains record its id, so nothing on chain changes. Principle: wallets hold keys and sign; a key's metadata (name, algorithm, wallet id,
   groups) lives on chain (Key Entries), never in the wallet.
+- **Current key** (plan 53, ADR-0049): one `SigningSession` (`@mychain/signer`: `{ key, wallet, grant, account }`) chosen
+  from any key in any wallet (profile menu → Current key; Sign in chooses it again). Every send, signed read and signature
+  the workspace makes goes through it; with none, reads and actions stop with `SignInNeeded`. Its grant is chain-wide
+  (`chain: '*'`, `contract: '*'`, `deploy`); choosing This browser's key is the consent, a popup wallet confirms on its own
+  screen. Authority stays in the contracts: the current key may do only what the chain's ChainAccess and Policy allow.
 - **Key**: an address; its metadata (name, algorithm, wallet id, added) is one entry in **Key Entries**. A key with no entry is unregistered.
 - **Key Entries** (plan 38): one per chain, guarded by the Policy; register, update, remove.
 - **KeyGroup**: member addresses only, no metadata. Each governs itself (`onlyMember` adds and removes); `admins` governs the chain through ChainAccess. It reports its first key, each add and each remove to its index, the chain's Aliases (plan 50, ADR-0045).
