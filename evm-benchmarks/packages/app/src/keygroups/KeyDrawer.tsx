@@ -1,20 +1,8 @@
-import type { MouseEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { KeyEntryView, KeyView } from '@evmb/workspace'
 import { Drawer } from '../shell/Drawer'
-import { formatNav } from '../nav'
+import { WalletLink } from '../shell/NavLink'
 import { C, FONT, S, addedOn, link } from '../theme'
-
-/** A link to wallet `id`'s page (?s=wallets&app=id): a plain click navigates in place, as Back/Forward would. */
-export function WalletLink(p: { id: string; children: ReactNode }) {
-  const href = formatNav({ s: 'wallets', app: p.id }, '')
-  const go = (e: MouseEvent) => {
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
-    e.preventDefault()
-    history.pushState(history.state, '', `${location.pathname}${formatNav({ s: 'wallets', app: p.id }, location.search)}${location.hash}`)
-    dispatchEvent(new PopStateEvent('popstate'))
-  }
-  return <a href={href} onClick={go} style={{ ...link, textDecoration: 'none' }}>{p.children}</a>
-}
 
 const copy = (t: string) => void navigator.clipboard?.writeText(t).catch(() => {})
 

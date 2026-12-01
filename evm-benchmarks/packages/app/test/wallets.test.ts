@@ -301,6 +301,12 @@ describe('delete a key', () => {
     expect(off).toContain('title="This browser needs at least one key."')
     expect(off).toContain('disabled')
   })
+  test('the keys table links each key to its Key entry on the given chain', () => {
+    const h = renderToStaticMarkup(createElement(KeysTable, { rows: [{ address: A, label: '', algorithm: '', name: '', groups: '' }], label: 'W', withGroups: false, entries: { id: 'c1', name: 'Mine' } }))
+    expect(h).toContain('Key entry (Mine)')
+    expect(h).toContain(`href="?s=contracts&amp;on=c1&amp;app=keys&amp;sel=${A.toLowerCase()}"`)
+    expect(renderToStaticMarkup(createElement(KeysTable, { rows: [], label: 'W', withGroups: false }))).not.toContain('Key entry')
+  })
   test('the keys table: a delete button per row (full address) with onAsk; none without; disabled for the only key', () => {
     const row = (address: Address) => ({ address, label: 'Passphrase', algorithm: '', name: '', groups: '' })
     const table = (rows: ReturnType<typeof row>[], o: object = {}) => renderToStaticMarkup(createElement(KeysTable, { rows, label: 'W', withGroups: false, ...o }))
