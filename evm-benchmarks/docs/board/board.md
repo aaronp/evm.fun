@@ -1402,6 +1402,24 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: the Aliases app
+- id: t-213
+- parent: t-151
+- tags: contracts, apps, size-S
+- history:
+  - Doing @ 2026-12-01T12:00:00Z by Claude
+
+```md
+Check in a real browser after make clear-local and make dev-services (bootstrap changed). Plan 51; ADR-0047.
+```
+
+```dod
+- [ ] A new chain's Contracts show an Aliases card; it opens on a table of every contract (Icon, Name, Alias, Kind, Address, Position)
+- [ ] A row's drawer: change Label and Icon, Save; the table and grid follow; Kind's icon clears it
+- [ ] Move up / Move down follow the table and are disabled at its ends; Open goes to the contract; Uninstall hidden for kept names
+- [ ] Signed out or not admin: the controls are disabled with the reason
+```
+
 ### Browser check: labels, icons and order for contracts
 - id: t-212
 - parent: t-151
