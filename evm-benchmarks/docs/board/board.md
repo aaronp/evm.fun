@@ -1066,6 +1066,21 @@ Sign in approves a session key that signs reads, so the real key is used once pe
 - [ ] Reads while signed in are signed by the session key
 ```
 
+### Contacts from contract data; "you" by an O(1) device check
+- id: t-209
+- tags: contacts, wallets, size-L
+- history:
+  - Backlog @ 2026-12-01T08:00:00Z
+
+```md
+Aaron: the Contacts page should come from smart-contract data, and "you" should be derived from an O(1) query that checks whether a public key is in a wallet on the current device. Today "You" keeps its own list of public keys in this browser, separate from the wallets. Needs its own design (follows plan 48; relates to plan 40).
+```
+
+```dod
+- [ ] Contacts read from the chain's contracts
+- [ ] "You" = keys held by a wallet on this device, by an O(1) check
+```
+
 ## Next
 
 ### Documentation
@@ -1385,6 +1400,24 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] Generate with each protection adds a key; the key list shows its icon and label
 - [ ] Cancelling the passphrase prompt or passkey sheet shows Cancelled. and the button works again
 - [ ] The menu closes on choose, Escape and an outside click
+```
+
+### Browser check: choose who governs a new chain
+- id: t-208
+- parent: t-151
+- tags: chains, wallets, size-S
+- history:
+  - Doing @ 2026-12-01T08:00:00Z by Claude
+
+```md
+Check in a real browser that New chain asks who governs it. Plan 48; ADR-0043.
+```
+
+```dod
+- [ ] New chain shows Governed by (Wallet, Key, Name for this key), defaulting to This browser, "You" and "This browser"
+- [ ] Governed by a Simple wallet key: its popup asks to approve; admins holds that key; its key entry shows Simple wallet
+- [ ] Cancelling the approval creates no chain
+- [ ] Set up this chain names the entry after the default wallet
 ```
 
 ### Browser check: deploy keeps the chain
