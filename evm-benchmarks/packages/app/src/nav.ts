@@ -1,4 +1,4 @@
-// Navigation in the URL query: s (section), on (chain id), app, item, panel, sel (the selected row's address, lowercase). Other params (chain, code, approve, auto) are kept as they are.
+// Navigation in the URL query: s (section), on (chain id), app, item, panel, sel (the selected row's address, lowercase; in Aliases, its alias). Other params (chain, code, approve, auto) are kept as they are.
 import type { Ref } from '@evmb/workspace'
 import type { Panel } from './apps/GearMenu'
 import type { Section } from './shell/Nav'

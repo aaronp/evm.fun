@@ -85,7 +85,8 @@ export function AppView(p: {
   const { ws, chain, c } = p
   const signins = useContext(Ctx)?.signins
   const View = p.kind?.View
-  const own = p.body ?? (View && <View ws={ws} chain={chain} c={c} installed={p.installed} open={p.onOpen} refresh={p.onChanged} rereadAccess={p.rereadAccess} sel={p.sel} onSel={p.onSel} />)
+  const own = p.body ?? (View && <View ws={ws} chain={chain} c={c} installed={p.installed} open={p.onOpen} refresh={p.onChanged} rereadAccess={p.rereadAccess} sel={p.sel} onSel={p.onSel}
+    admin={p.canAdd} denied={p.denied} meta={p.meta} market={p.market} />)
   const panel = p.panel ?? (own ? undefined : 'Read & write')
   const setPanel = (x?: Panel) => p.onPanel?.(urlPanel(x, !!own))
   const [menu, setMenu] = useState(false)

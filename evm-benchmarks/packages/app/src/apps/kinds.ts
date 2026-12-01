@@ -1,8 +1,9 @@
 // The app's one list of contract kinds: what can be installed on a chain as an app, and how an installed one looks.
 import type { ReactNode } from 'react'
 import { hexToBytes, toHex, type Abi, type Address } from 'viem'
-import { HttpApi, KeyEntries, KeyGroup, MintableToken, Onboarding, Policy, Profile, Session, type Contract } from '@evmb/contracts'
+import { Aliases, HttpApi, KeyEntries, KeyGroup, MintableToken, Onboarding, Policy, Profile, Session, type Contract } from '@evmb/contracts'
 import { defaultMapping, formatRecipe, mappingText, parseMapping, parseRecipe, sha256Hex, type ChainRecord, type ContractView, type Workspace } from '@evmb/workspace'
+import { AliasesView } from '../aliases/AliasesView'
 import { plural } from '../chains/view'
 import { typeOf, type ContractType } from '../contracts/view'
 import { KeyEntriesView } from '../keyentries/KeyEntriesCard'
@@ -25,7 +26,9 @@ export type InstallInput = { name: string; values: Record<string, string>; targe
 /** An app's own view: `open` another app by alias (`sel`: the row to select there); `refresh` re-reads the chain's installed list (after the view installs something). */
 export type AppViewProps = { ws: Workspace; chain: ChainRecord; c: ContractView; /** the chain's contracts (labels) */ installed?: ContractView[]; open(alias: string, sel?: string): void; refresh(): void; /** re-read the chain's access (after this device's own key left `me`) */ rereadAccess?(): Promise<void>
   /** the selected row's address (lowercase; the URL's `sel`), opened and closed with `onSel` (`replace`: drop it without a history entry) */
-  sel?: string; onSel?(sel?: string, replace?: boolean): void }
+  sel?: string; onSel?(sel?: string, replace?: boolean): void
+  /** I'm the chain admin (undefined: not read yet); else `denied`, why not; `meta`: the chain's Aliases keeps metadata; `market` resolves market kinds */
+  admin?: boolean; denied?: string; meta?: boolean; market?: Market }
 
 /** `routes`, or when blank the default mapping of the target's ABI (`abi` resolves it). */
 export async function routesOr(routes: string, abi: () => Promise<Resolved>): Promise<string> {
@@ -65,6 +68,9 @@ const count = (k: Contract, fn: string, one: string, many: string) => async (ws:
   plural(((await ws.read(chain.id, c.address, k.abi as Abi, fn, [])) as unknown[]).length, one, many)
 
 const BUILTINS: Kind[] = [
+  // every chain's bootstrap lists it (plan 51); no install: never offered
+  { id: 'aliases', file: 'Aliases.sol', name: 'Aliases', type: 'Registry', source: 'builtin', contract: Aliases, single: true, alias: 'aliases',
+    desc: 'The chain’s installed contracts: their names, labels, icons and order.', View: AliasesView },
   { id: 'key-group', file: 'KeyGroup.sol', name: 'Key group', type: 'Identity', source: 'builtin', contract: KeyGroup, plural: 'Key groups', noun: ['group', 'groups'],
     desc: 'A named set of keys that can act together, for example the people who may change a contract.',
     params: (x) => [{ name: 'first', label: 'First key', value: x.me ?? '' }, { name: 'keyName', label: 'Its name', value: '' }, { name: 'wallet', label: 'Its wallet', value: '' }],
@@ -111,8 +117,8 @@ export function kindOf(c: ContractView, market?: Market): Kind | undefined {
   if (r?.kind === 'market' && r.index === market?.url) return kinds(market).find((k) => k.source === 'market' && k.id === r.id)
 }
 
-/** What a chain can install: every kind (the same on every chain; its contracts refuse what they refuse), less singles already installed. */
+/** What a chain can install: every kind (the same on every chain; its contracts refuse what they refuse), less singles already installed and built-ins without `install` (Aliases). */
 export function available(_chain: ChainRecord, installed: ContractView[], market?: Market): Kind[] {
   const have = new Set(installed.map((c) => kindOf(c, market)))
-  return kinds(market).filter((k) => !(k.single && have.has(k)))
+  return kinds(market).filter((k) => !(k.single && have.has(k)) && (k.source === 'market' || !!k.install))
 }

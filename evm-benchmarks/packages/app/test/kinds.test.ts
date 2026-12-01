@@ -11,8 +11,8 @@ const builtin = (name: string, id: string) => view(name, `builtin:${id};sha256=$
 const URL_ = 'https://m.test/market/index.json'
 const entry: MarketEntry = { id: 'kv', name: 'Key-value store', type: 'Storage', version: 'v0.1', roles: ['Writer'], desc: 'A store.', source: 'KeyValueStore.sol' }
 const market = { url: URL_, entries: [entry] }
-const IDS = ['key-group', 'policy', 'key-entries', 'profile', 'sessions', 'token', 'onboarding', 'http-api']
-const NOT_OFFERED = ['aliases', 'chain-access', 'allow-list', 'asset-token', 'swap', 'pool', 'order-book', 'settlement', 'hash-lock', 'atomic-swap']
+const IDS = ['aliases', 'key-group', 'policy', 'key-entries', 'profile', 'sessions', 'token', 'onboarding', 'http-api']
+const NOT_OFFERED = ['chain-access', 'allow-list', 'asset-token', 'swap', 'pool', 'order-book', 'settlement', 'hash-lock', 'atomic-swap']
 
 describe('kinds', () => {
   test('every built-in kind id once, built-ins first, then the market', () => {
@@ -23,7 +23,7 @@ describe('kinds', () => {
     for (const k of ks.filter((k) => k.source === 'builtin')) expect(k.contract).toBeDefined()
   })
   test('singles and their fixed aliases', () => {
-    expect(kinds().filter((k) => k.single).map((k) => [k.id, k.alias])).toEqual([['policy', 'policy'], ['key-entries', 'keys'], ['profile', 'profile'], ['sessions', 'sessions']])
+    expect(kinds().filter((k) => k.single).map((k) => [k.id, k.alias])).toEqual([['aliases', 'aliases'], ['policy', 'policy'], ['key-entries', 'keys'], ['profile', 'profile'], ['sessions', 'sessions']])
   })
   test('not-offered contracts are no kind', () => {
     const names = kinds().flatMap((k) => [k.id, k.name.toLowerCase()])
