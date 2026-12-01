@@ -78,7 +78,7 @@ export function KeyEntriesCard(p: {
         onEdit={(name, wallet) => p.onEdit(picked.key, name, wallet, signWith)} onRemove={() => p.onRemove(picked.key, signWith)}
         onSel={select} onOpenGroup={(a) => p.onOpenGroup?.(a)} />}
       {unregistered && <KeyDrawer key={unregistered} entry={{ key: unregistered, name: '', algorithm: '', signingUrl: '', walletId: '', addedAt: 0, registered: false } satisfies KeyView}
-        wallet={p.holder ? label(p.holder) : '—'} groups={[]} onOpenGroup={(a) => p.onOpenGroup?.(a)} onClose={() => select(undefined)} actions={
+        wallet={p.holder ? label(p.holder) : '—'} walletId={p.holder} groups={[]} onOpenGroup={(a) => p.onOpenGroup?.(a)} onClose={() => select(undefined)} actions={
           <button type="button" disabled={!signers.length} title={refusal} onClick={() => setRegistering({ key: unregistered, wallet: p.holder })} className="hov" style={small(!!signers.length)}>Register</button>} />}
       {registering && p.entries && <RegisterKeyModal chain={p.chain} entries={p.entries} wallets={p.wallets} onKeys={p.onKeys} onClose={() => setRegistering(undefined)}
         prefill={registering.key && { key: registering.key, wallet: registering.wallet }} onRegister={(raw, name, wallet) => p.onRegister(raw, name, wallet, signWith).then(() => setRegistering(undefined))} />}
@@ -87,7 +87,7 @@ export function KeyEntriesCard(p: {
 }
 
 /**
- * Entry `entry`'s KeyDrawer with Edit (a dialog) and Remove when `canChange`; keyed by the entry, so its dialog never
+ * Entry `entry`'s KeyDrawer with Edit (the pencil by the name: a dialog) and Remove when `canChange`; its wallet links to its page when on this device; keyed by the entry, so its dialog never
  * outlives it. `dialog`: the one open at first. Removing it closes the drawer (replace: Back shouldn't reopen it).
  */
 export function EntryDetail(p: {
@@ -99,8 +99,9 @@ export function EntryDetail(p: {
   const done = () => setDialog(undefined)
   return <>
     <KeyDrawer entry={p.entry} wallet={p.wallet} groups={p.entry.groups.map((name) => ({ name, alias: name }))}
+      walletId={p.wallets.some((w) => w.id === p.entry.walletId) ? p.entry.walletId : undefined}
+      onEditName={p.canChange && !busy ? () => setDialog('edit') : undefined}
       onOpenGroup={p.onOpenGroup} onClose={() => p.onSel(undefined)} actions={p.canChange && <>
-        <button type="button" disabled={busy} onClick={() => setDialog('edit')} className="hov" style={small(!busy)}>Edit</button>
         <button type="button" disabled={busy} onClick={() => run(p.onRemove, () => p.onSel(undefined, true, p.entry.key))} className="hov" style={small(!busy)}>Remove</button>
         {alert(error)}
       </>} />

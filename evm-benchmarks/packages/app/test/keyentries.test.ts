@@ -57,16 +57,22 @@ describe('KeyEntriesCard', () => {
     const other = html({ setup: 'missing', canSetup: false, entries: [entry({})] })
     expect(other).not.toContain('Set up this chain')
     expect(other).not.toContain('Register key')
-    expect(other).not.toContain('>Edit<')
+    expect(other).not.toContain('aria-label="Edit"')
     expect(other).not.toContain('>Remove<')
   })
   test('rows have no inline Edit or Remove; the selected row’s drawer has both', () => {
     const rows = html({ setup: 'ready', entries: [entry({})] })
-    expect(rows).not.toContain('>Edit<'); expect(rows).not.toContain('>Remove<')
+    expect(rows).not.toContain('aria-label="Edit"'); expect(rows).not.toContain('>Remove<')
     const d = html({ setup: 'ready', entries: [entry({})], sel: A })
-    expect(d).toContain('role="dialog"'); expect(d).toContain('>Edit<'); expect(d).toContain('>Remove<')
+    expect(d).toContain('role="dialog"'); expect(d).toContain('aria-label="Edit"'); expect(d).toContain('>Remove<')
     expect(d).toMatch(/<button[^>]*>me<\/button>/)
-    expect(html({ setup: 'missing', entries: [entry({})], sel: A })).not.toContain('>Edit<')
+    expect(html({ setup: 'missing', entries: [entry({})], sel: A })).not.toContain('aria-label="Edit"')
+  })
+  test('the drawer links a wallet on this device to its page; an unknown wallet stays text', () => {
+    const d = html({ setup: 'ready', entries: [entry({})], sel: A, wallets: [{ id: 'this-browser', label: 'This browser' }] })
+    expect(d).toContain('href="?s=wallets&amp;app=this-browser"')
+    expect(d).toMatch(/<a [^>]*>This browser<\/a>/)
+    expect(html({ setup: 'ready', entries: [entry({ walletId: 'zeta' })], sel: A })).not.toContain('s=wallets')
   })
   test('the Edit dialog belongs to the open entry: EntryDetail holds it, so another selection starts with none', () => {
     const d = (o: Partial<Parameters<typeof EntryDetail>[0]>) => renderToStaticMarkup(createElement(EntryDetail, {
@@ -94,7 +100,7 @@ describe('KeyEntriesCard', () => {
     const TB = [{ id: 'this-browser', label: 'This browser' }]
     const d = html({ setup: 'ready', entries: [entry({})], signers: TB, sel: B })
     expect(d).toContain('role="dialog"'); expect(d).toContain(B)
-    expect(d).toMatch(/<button[^>]*>Register<\/button>/); expect(d).not.toContain('>Edit<')
+    expect(d).toMatch(/<button[^>]*>Register<\/button>/); expect(d).not.toContain('aria-label="Edit"')
     expect(html({ setup: 'ready', entries: [entry({})], signers: [], sel: B })).toMatch(/title="Only admins can change key entries."[^>]*>Register</)
     expect(html({ setup: 'ready', entries: [entry({})], signers: [], signedOut: true, sel: B })).toMatch(/title="Sign in to add"[^>]*>Register</)
     // not an address: no drawer
