@@ -194,6 +194,9 @@ export function App() {
   const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
   // a wallet's keys, for Add key: primed first, in the click that chose it
   const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
+  // New chain's ＋ New key: wallets that generate without a popup (This browser, with its remembered protection)
+  const generatorOf = (id: string) => { const f = s.wallets.get(id); return f.ok && !s.connects(id) ? f.wallet.generator : undefined }
+  const newKey = async (id: string) => { const g = generatorOf(id)!; return (await g.generate({ algorithm: g.algorithms[0]! })).address }
   // a key's wallet as the Wallet columns show and count it: the recorded id (even one no longer registered), else the default; an unregistered key's is unknown (—)
   const shownWallet = (k: KeyView) => (k.registered === false ? '—' : k.walletId || ws!.walletOf(k))
   // ...by its label, else its id
@@ -280,8 +283,8 @@ export function App() {
   const apps = useMemo(() => listed?.list && groupApps(listed.list, market), [listed?.list, market.url, market.entries])
   const openApp = detail ? apps?.find((e) => e.app === detail.app) : undefined
   const openContract = !openApp ? undefined : 'single' in openApp ? openApp.single : openApp.collection.find((c) => c.name === detail?.item)
-  // open `alias` on chain `id`: a single as its app, else in its collection
-  const setOpened = (id: string, alias: string) => setPane({ id, kind: 'detail', ...place(listed?.list ?? [], alias, market) })
+  // open `alias` on chain `id`: a single as its app, else in its collection (`sel`: its row to select)
+  const setOpened = (id: string, alias: string, sel?: string) => setPane({ id, kind: 'detail', ...place(listed?.list ?? [], alias, market), sel })
   // the walkthrough's Onboarding step: root's Onboarding, opened by its alias once root's list is read
   const [toOnboarding, setToOnboarding] = useState(false)
   const onSection = (x: Section) => { setSection(x); setPane(undefined); setToOnboarding(false) }
@@ -553,11 +556,12 @@ export function App() {
                 ? <OnboardingPage workspace={ws} issuer={s.issuer} notRoot={chain!.id !== 'root'} plain={plain} onNotice={s.setNotice} prime={s.prime} chainName={chain!.name} contract={openContract.address} />
                 : isApi(openContract) ? <ApiPage ws={ws!} chain={chain!} contract={openContract} origin={s.workerUrl} me={s.me} contacts={people?.contacts} groups={people?.groups} held={s.held} />
                 : undefined}
-              onBack={() => setPane(undefined)} onOpen={(alias) => setOpened(chain!.id, alias)} rereadAccess={() => rereadAccess(ws!, chain!.id)} onInstalled={(name) => installedKind(chain!, name)}
+              onBack={() => setPane(undefined)} onOpen={(alias, sel) => setOpened(chain!.id, alias, sel)} rereadAccess={() => rereadAccess(ws!, chain!.id)} onInstalled={(name) => installedKind(chain!, name)}
               onUninstalled={(name) => uninstalled(chain!, name)} onChanged={() => setReread((r) => ({ ...r, contracts: r.contracts + 1 }))}
               onStudio={(d) => newDraft(chain!.id)(d).catch((e) => s.setNotice({ text: text(e), kind: 'warn' }))} />)}
       </Shell>
-      {dialog?.kind === 'new' && <NewChainModal chains={chains} wallets={s.wallets.list()} me={s.me} onKeys={keysOf} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
+      {dialog?.kind === 'new' && <NewChainModal chains={chains} wallets={s.wallets.list()} me={s.me} onKeys={keysOf}
+        generators={s.wallets.list().map((w) => w.id).filter((id) => generatorOf(id))} onNewKey={newKey} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
       {dialog?.kind === 'open' && <OpenChainModal initialId={dialog.id} onOpen={ws && open} onClose={() => setDialog(undefined)} />}
       {deploying && <DeployModal key={deploying.id} chain={deploying} issuer={s.issuer} initialCode={dialog?.kind === 'deploy' ? dialog.code : undefined} onDeploy={deploy(deploying.id)} onClose={() => setDialog(undefined)} />}
       {adding === 'contact' && <NewContactModal contacts={people?.contacts ?? []} onCreate={ws && people && createContact} onClose={() => setAdding(undefined)} />}

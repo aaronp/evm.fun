@@ -129,13 +129,14 @@ export function AddKeyForm(p: KeyFields & { canAdd: boolean; onAdd(): void; bare
 /**
  * The state behind AddKeyForm's fields: the first of `wallets` preselected, a wallet's keys read by `onKeys` in the click
  * that chose it, those already in `onChain` left out. `raw`: the pasted address, else the picked key ('' = none), with its `wallet` ('' for a pasted one);
- * `onEdit` runs on each name or paste edit.
+ * `onEdit` runs on each name or paste edit; `prefer`: the key preselected when the wallet holds it; `start`: the wallet chosen, or a paste, at first.
  */
-export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) => Promise<KeyInfo[]>, onChain: { key: Address }[], onEdit = () => {}, prefer?: Address) {
+export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) => Promise<KeyInfo[]>, onChain: { key: Address }[], onEdit = () => {}, prefer?: Address,
+  start?: { wallet?: string; paste?: string }) {
   const [name, setName] = useState('')
-  const [paste, setPaste] = useState('')
+  const [paste, setPaste] = useState(start?.paste ?? '')
   const [pick, setPicked] = useState('')
-  const [wallet, setWallet] = useState(wallets[0]?.id)
+  const [wallet, setWallet] = useState(start?.wallet ?? wallets[0]?.id)
   const [held, setHeld] = useState<{ id: string; keys?: KeyInfo[]; error?: string }>()
   // `id`'s keys; called in the click that chose it (a popup wallet opens then)
   const load = (id: string) => {

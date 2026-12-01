@@ -6,8 +6,6 @@ import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider, type KeyVaul
 import { MemoryFollowerStore, prepareChain } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
-import { createNode } from 'webevm'
-import { createRevmEngine } from 'webevm/revm'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, sha256Hex } from '../src'
 import { startWorker, wasm } from './harness'
 

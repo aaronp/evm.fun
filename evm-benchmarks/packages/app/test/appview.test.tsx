@@ -6,7 +6,7 @@ import { zeroAddress } from 'viem'
 import type { ChainRecord, ContractView, Workspace } from '@evmb/workspace'
 import { ActivityPanel } from '../src/apps/ActivityPanel'
 import { EventsPanel } from '../src/contracts/ContractDetail'
-import { AppView, studioDraft, urlPanel, writeRule } from '../src/apps/AppView'
+import { AppView, GovernedBy, studioDraft, urlPanel, writeRule } from '../src/apps/AppView'
 import { GearMenu } from '../src/apps/GearMenu'
 import { PermissionsPanel } from '../src/apps/PermissionsPanel'
 import type { Kind } from '../src/apps/kinds'
@@ -147,5 +147,14 @@ describe('urlPanel', () => {
     expect(urlPanel(undefined, true)).toBeUndefined()
     expect(urlPanel('Read & write', true)).toBe('Read & write')
     expect(urlPanel('Events', false)).toBe('Events')
+  })
+})
+
+describe('Governed by', () => {
+  const g = (rule: ContractView['address'] | null | undefined) => html(<GovernedBy rule={rule} installed={[kv, admins]} onOpen={noop} />)
+  test('a listed key group by its alias, a link to its app; another key set by its short address; none: nothing', () => {
+    expect(g(admins.address)).toMatch(/Governed by <button[^>]*>admins<\/button>/)
+    expect(g(kv.address)).toMatch(/Governed by <span[^>]*>0x0000…0009</)
+    for (const r of [null, undefined, zeroAddress]) expect(g(r)).toBe('')
   })
 })

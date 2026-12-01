@@ -16,9 +16,12 @@ export const govChoice = (wallet: string, key: string, name: string): Gov => ({ 
 /**
  * The prototype's "New chain" modal. `onCreate` undefined: the workspace isn't open yet. Governed by: a key one of `wallets`
  * holds (read by `onKeys`, in the click), the first wallet's first key preselected, and its name (the wallet's label until edited).
+ * `＋ New key` for a wallet in `generators`: `onNewKey` makes one there (its remembered protection), then it's re-read and selected;
+ * a cancelled prompt leaves the choice as it was.
  */
 export function NewChainModal(p: {
   chains: ChainRecord[]; wallets: WalletOption[]; me?: Address; onKeys(wallet: string): Promise<KeyInfo[]>
+  generators?: string[]; onNewKey?(wallet: string): Promise<Address>
   onCreate?(name: string, desc: string, gov: Gov): Promise<void>; onClose(): void
 }) {
   const [name, setName] = useState('')
@@ -30,6 +33,12 @@ export function NewChainModal(p: {
   const label = p.wallets.find((w) => w.id === k.wallet)?.label ?? k.wallet ?? ''
   const gov = (keyName ?? label).trim()
   const keys = k.fields.held?.keys
+  const newKey = () => {
+    const id = k.wallet!
+    setBusy(true); setError('')
+    p.onNewKey!(id).then((a) => { k.fields.onWallet(id); k.fields.onPick(a) }, (e) => { if (!cancelled(e)) setError(e instanceof Error ? e.message : String(e)) })
+      .finally(() => setBusy(false))
+  }
   const submit = () => {
     const bad = checkChainName(p.chains, name)
     if (bad) return setError(bad)
@@ -54,11 +63,16 @@ export function NewChainModal(p: {
               {p.wallets.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
             </select>
           </label>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           {keys?.length ? <label style={S.label}>Key
             <select value={k.fields.picked} onChange={(e) => k.fields.onPick(e.target.value)} disabled={busy} style={{ ...S.input, fontFamily: FONT.mono, fontSize: 13 }}>
               {keys.map((x) => <option key={x.address} value={x.address}>{x.label ? `${x.label} · ${short(x.address)}` : x.address}</option>)}
             </select>
           </label> : <span style={{ fontSize: 13 }}>{k.fields.held?.error ?? (keys ? `${label} has no keys yet — create one there.` : 'Reading the wallet’s keys…')}</span>}
+          </div>
+          {p.onNewKey && k.wallet && p.generators?.includes(k.wallet) && <button type="button" disabled={busy} onClick={newKey} className="hov" style={{ ...S.secondary(!busy), flex: 'none' }}>＋ New key</button>}
+          </div>
           <label style={S.label}>Name for this key
             <input type="text" value={keyName ?? label} onChange={(e) => setKeyName(e.target.value)} disabled={busy} style={S.input} />
           </label>

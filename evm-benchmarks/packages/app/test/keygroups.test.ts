@@ -73,8 +73,8 @@ describe('Key group app', () => {
   const entries = [{ key: K1.key, publicKey: PUB as `0x${string}`, algorithm: 'secp256k1', name: 'k1', walletId: 'this-browser', addedAt: 0, groups: ['me', 'ops'] }]
   const members = async (o: Record<string, unknown> = {}) => {
     const { KeyGroupMembers } = await import('../src/keygroups/KeyGroupView')
-    return html(createElement(KeyGroupMembers, { chain: 'root', group: g, entries, wallets: LABELS, signers: LABELS, walletLabel: (k: KeyView) => k.walletId || '—',
-      onKeys: async () => [], onAdd: async () => {}, onRemove: async () => {}, onEdit: async () => {}, onSel: () => {}, onOpenGroup: () => {}, ...o }))
+    return html(createElement(KeyGroupMembers, { chain: 'root', chainId: 'c1', group: g, entries, wallets: LABELS, signers: LABELS, walletLabel: (k: KeyView) => k.walletId || '—',
+      onKeys: async () => [], onAdd: async () => {}, onRemove: async () => {}, onEdit: async () => {}, onSel: () => {}, onOpenGroup: () => {}, onEditEntry: () => {}, ...o }))
   }
   test('the kind has a View; members as a table (Name, Key, Wallet, Added), unregistered muted, ＋ Add key, no Remove group', async () => {
     const { kinds } = await import('../src/apps/kinds')
@@ -120,5 +120,30 @@ describe('Key group app', () => {
     expect(body('boom')).toContain('boom'); expect(body('boom')).not.toContain('MEMBERS')
     expect(body('boom', g)).toMatch(/boom.*MEMBERS/)
     expect(body(PREDATES)).toContain(PREDATES)
+  })
+  test('each member row links Edit entry to the Key entries app with that key as sel (lowercase); so does its drawer', async () => {
+    const h = await members()
+    for (const k of [K1, K2]) expect(h).toContain(`href="?s=contracts&amp;on=c1&amp;app=keys&amp;sel=${k.key.toLowerCase()}"`)
+    expect(h.match(/>Edit entry<\/a>/g)?.length).toBe(2)
+    const d = await members({ sel: K2.key.toLowerCase() })
+    expect(d.match(/>Edit entry<\/a>/g)?.length).toBe(3)
+  })
+  test('Controls: a contract by its alias (a link to its app) and action; the chain-wide rule as all contracts; empty copy', async () => {
+    const { Controls } = await import('../src/keygroups/KeyGroupView')
+    const W = '0x' as `0x${string}`
+    const rows = [
+      { target: '0x0000000000000000000000000000000000000000' as const, alias: 'all contracts', action: W, label: 'write' },
+      { target: '0x00000000000000000000000000000000000000aa' as const, alias: 'keys', action: W, label: 'register' },
+      { target: '0x00000000000000000000000000000000000000bb' as const, action: W, label: 'write' },
+    ]
+    const c = (o: Record<string, unknown>) => html(createElement(Controls, { onOpen: () => {}, ...o }))
+    const h = c({ rows })
+    expect(h).toContain('>Controls<')
+    expect(h).toContain('all contracts · write'); expect(h).not.toMatch(/<button[^>]*>all contracts/)
+    expect(h).toMatch(/<button[^>]*>keys<\/button> · register/)
+    expect(h).toMatch(/>0x0000…00bb<\/span> · write/)
+    expect(c({ rows: [] })).toContain('This group doesn’t control any contracts.')
+    expect(c({})).toContain('Reading…')
+    expect(c({ error: 'boom' })).toContain('boom')
   })
 })

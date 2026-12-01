@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Address } from 'viem'
-import { PREDATES, SignInNeeded, type KeyEntryView, type Workspace } from '@evmb/workspace'
+import { isAddress, type Address } from 'viem'
+import { PREDATES, SignInNeeded, type KeyEntryView, type KeyView, type Workspace } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
 import type { AppViewProps } from '../apps/kinds'
 import { alert, card, h3, muted, small, useRun } from '../identity/IdentityCard'
@@ -9,6 +9,7 @@ import { cancelled, readError, useApp } from '../state'
 import { KeyDrawer } from '../keygroups/KeyDrawer'
 import { Table } from '../keygroups/Table'
 import { FONT, S, short } from '../theme'
+import { THIS_BROWSER } from '../wallets/wallets'
 import { SignWith, chosen, type WalletOption } from '../wallets/SignWith'
 import { EditKeyModal, RegisterKeyModal } from './RegisterKeyModal'
 import { entryRows, keyEntryError } from './view'
@@ -18,7 +19,8 @@ import { entryRows, keyEntryError } from './view'
  * `Register key` (disabled: `Sign in to add` while `signedOut`, or `Only admins can change key entries.` when `signers` is read
  * and none may write); a row opens its KeyDrawer (`sel`, the address, lowercase;
  * `onSel` opens and closes it; its groups open by alias with `onOpenGroup`) with Edit and Remove, signed through the wallet
- * chosen in Sign with (`signers`); removing the open entry closes it. `setup`: the chain's bootstrap (`chainSetup`);
+ * chosen in Sign with (`signers`); removing the open entry closes it. A `sel` (an address) with no entry opens a drawer with
+ * Register (the form prefilled with it, under `holder` when known), disabled with why as the ＋ is. `setup`: the chain's bootstrap (`chainSetup`);
  * `missing` offers Set up this chain when `canSetup`, `old` shows why there's nothing to show. Each change rejects with the error.
  */
 export function KeyEntriesCard(p: {
@@ -26,16 +28,19 @@ export function KeyEntriesCard(p: {
   wallets: WalletOption[]; signers?: WalletOption[]; signersError?: string; onKeys(wallet: string): Promise<KeyInfo[]>; onSetup(): Promise<void>
   onRegister(raw: string, name: string, wallet: string, signWith?: string): Promise<void>
   onEdit(key: Address, name: string, wallet: string, signWith?: string): Promise<void>; onRemove(key: Address, signWith?: string): Promise<void>
-  sel?: string; onSel?(sel?: string, replace?: boolean, ifSel?: string): void; onOpenGroup?(alias: string): void
+  sel?: string; onSel?(sel?: string, replace?: boolean, ifSel?: string): void; onOpenGroup?(alias: string): void; holder?: string
 }) {
   const [by, setBy] = useState<string>()
-  const [registering, setRegistering] = useState(false)
+  const [registering, setRegistering] = useState<{ key?: Address; wallet?: string }>() // open: {} (＋) or prefilled
   const { busy, error, run } = useRun(keyEntryError)
   const signers = p.signers ?? []
   const signWith = chosen(signers, by)
   const label = (id: string) => p.wallets.find((w) => w.id === id)?.label ?? id
   const ready = p.setup === 'ready'
   const picked = p.sel ? p.entries?.find((e) => e.key.toLowerCase() === p.sel) : undefined
+  const unregistered = ready && p.entries && !picked && p.sel && isAddress(p.sel, { strict: false }) ? p.sel as Address : undefined
+  // why I can't register (plan 44): signed out, or no wallet may write; signers unread: none, so the ＋ is absent
+  const refusal = signers.length ? undefined : p.signedOut ? 'Sign in to add' : p.signers ? 'Only admins can change key entries.' : undefined
   const selRef = useRef(p.sel); selRef.current = p.sel
   const select = (sel?: string, replace?: boolean, ifSel?: string) => { if (!ifSel || stillSel(selRef.current, ifSel)) p.onSel?.(sel, replace) }
   return (
@@ -56,8 +61,7 @@ export function KeyEntriesCard(p: {
             </div>}
             {!p.entries ? muted('Reading…') : (
               <Table rows={entryRows(p.entries, label)} empty="No key entries yet."
-                add={!ready ? undefined : signers.length ? { label: 'Register key', onClick: () => setRegistering(true) }
-                  : p.signedOut || p.signers ? { label: 'Register key', onClick: () => {}, disabled: p.signedOut ? 'Sign in to add' : 'Only admins can change key entries.' } : undefined}
+                add={!ready || !(signers.length || refusal) ? undefined : { label: 'Register key', onClick: () => setRegistering({}), disabled: refusal }}
                 onSelect={(r) => select(r.key.toLowerCase())} selected={(r) => r.key === picked?.key} columns={[
                 { title: 'Key', cell: (r) => <span title={r.key} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.key)}</span> },
                 { title: 'Name', cell: (r) => <span style={{ fontWeight: 600 }}>{r.name}</span> },
@@ -73,8 +77,11 @@ export function KeyEntriesCard(p: {
       {picked && <EntryDetail key={picked.key} entry={picked} wallet={picked.walletId ? label(picked.walletId) : '—'} wallets={p.wallets} canChange={ready}
         onEdit={(name, wallet) => p.onEdit(picked.key, name, wallet, signWith)} onRemove={() => p.onRemove(picked.key, signWith)}
         onSel={select} onOpenGroup={(a) => p.onOpenGroup?.(a)} />}
-      {registering && p.entries && <RegisterKeyModal chain={p.chain} entries={p.entries} wallets={p.wallets} onKeys={p.onKeys} onClose={() => setRegistering(false)}
-        onRegister={(raw, name, wallet) => p.onRegister(raw, name, wallet, signWith).then(() => setRegistering(false))} />}
+      {unregistered && <KeyDrawer key={unregistered} entry={{ key: unregistered, name: '', algorithm: '', signingUrl: '', walletId: '', addedAt: 0, registered: false } satisfies KeyView}
+        wallet={p.holder ? label(p.holder) : '—'} groups={[]} onOpenGroup={(a) => p.onOpenGroup?.(a)} onClose={() => select(undefined)} actions={
+          <button type="button" disabled={!signers.length} title={refusal} onClick={() => setRegistering({ key: unregistered, wallet: p.holder })} className="hov" style={small(!!signers.length)}>Register</button>} />}
+      {registering && p.entries && <RegisterKeyModal chain={p.chain} entries={p.entries} wallets={p.wallets} onKeys={p.onKeys} onClose={() => setRegistering(undefined)}
+        prefill={registering.key && { key: registering.key, wallet: registering.wallet }} onRegister={(raw, name, wallet) => p.onRegister(raw, name, wallet, signWith).then(() => setRegistering(undefined))} />}
     </section>
   )
 }
@@ -105,7 +112,7 @@ export function EntryDetail(p: {
 /**
  * The Key entries app (the `key-entries` kind's View): `c` is the chain's `keys`. Reads the chain's bootstrap, its entries,
  * the wallets that may sign for `c` and whether I may set it up, then shows KeyEntriesCard; each change re-reads. `sel`: the
- * open entry (from the URL), dropped once the entries are read if it isn't one.
+ * open key (from the URL): an entry, or a key to register (held here: under This browser); dropped if it isn't an address.
  */
 export function KeyEntriesView({ ws, chain, c, open, refresh, sel, onSel }: AppViewProps) {
   const s = useApp()
@@ -124,12 +131,12 @@ export function KeyEntriesView({ ws, chain, c, open, refresh, sel, onSel }: AppV
     ws.canInstall(chain.id).then((can) => set({ can }), () => set({ can: false }))
     return () => { live = false }
   }, [ws, chain.id, c.address, n, s.signins])
-  // Review Focus 1: a selected key with no entry (any more) closes, replacing the URL entry
-  useEffect(() => { if (got.list && sel && !got.list.some((e) => e.key.toLowerCase() === sel)) onSel?.(undefined, true) }, [got.list, sel])
+  // a sel that isn't an address closes, replacing the URL entry (one with no entry offers Register)
+  useEffect(() => { if (sel && !isAddress(sel, { strict: false })) onSel?.(undefined, true) }, [sel])
   const change = (by: string | undefined, fn: (w: Workspace) => Promise<void>) => { s.prime(by); return fn(ws).then(() => setN((x) => x + 1)) }
   const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
   return <KeyEntriesCard chain={chain.name} setup={got.setup} canSetup={got.can} entries={got.list} error={got.error} signedOut={!s.signedIn}
-    sel={sel} onSel={onSel} onOpenGroup={open} wallets={s.wallets.list()} signers={got.signers} signersError={got.signersError} onKeys={keysOf}
+    sel={sel} onSel={onSel} onOpenGroup={open} holder={sel && s.held.some((a) => a.toLowerCase() === sel) ? THIS_BROWSER : undefined} wallets={s.wallets.list()} signers={got.signers} signersError={got.signersError} onKeys={keysOf}
     onSetup={() => change(undefined, (w) => w.setupChain(chain.id)).then(refresh)}
     onRegister={(raw, name, wallet, by) => change(by, (w) => w.registerKey(chain.id, raw, name, wallet, by))}
     onEdit={(key, name, wallet, by) => change(by, (w) => w.updateKeyEntry(chain.id, key, name, wallet, by))}

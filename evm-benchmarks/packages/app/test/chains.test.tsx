@@ -50,6 +50,13 @@ describe('chains', () => {
     expect(h).not.toContain('paste')
   })
 
+  test('New chain: ＋ New key for a wallet that can generate (This browser), not for one that can’t', () => {
+    const tb = { id: 'this-browser', label: 'This browser' }, led = { id: 'ledger', label: 'Ledger' }
+    const m = (wallets: typeof tb[]) => html(<NewChainModal chains={[]} wallets={wallets} generators={['this-browser']} onNewKey={async () => '0x1' as never} onKeys={async () => []} onCreate={async () => {}} onClose={noop} />)
+    expect(m([tb, led])).toMatch(/<button[^>]*>＋ New key<\/button>/)
+    expect(m([led, tb])).not.toContain('New key')
+  })
+
   test('default governor: me when the wallet holds it, else its first key; the choice is trimmed', () => {
     const k = (address: string) => ({ address, label: '' }) as never
     const [a, b, me] = ['0xA1', '0xB2', '0xC3']

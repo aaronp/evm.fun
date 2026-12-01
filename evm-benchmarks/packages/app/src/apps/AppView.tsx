@@ -1,6 +1,6 @@
 // An opened app: icon and label, its own view below, and the gear (⚙) for the rest.
 import { useContext, useEffect, useState, type ReactNode } from 'react'
-import { keccak256, toHex, type Abi, type Address, type Hex } from 'viem'
+import { keccak256, toHex, zeroAddress, type Abi, type Address, type Hex } from 'viem'
 import { compileInWorker } from '@evmb/solc'
 import { KeyEntries, Policy } from '@evmb/contracts'
 import { absent, defaultMapping, mappingText, parseRecipe, type ChainRecord, type ContractView, type Draft, type EventView, type Workspace } from '@evmb/workspace'
@@ -14,7 +14,7 @@ import { builtinSources } from '../studio/builtinSources'
 import { flatten } from '../studio/flatten'
 import { loadIndex, loadSource } from '../studio/market'
 import { resolveAbi, type Resolved } from '../studio/resolve'
-import { C, link } from '../theme'
+import { C, FONT, link, short } from '../theme'
 import { ActivityPanel } from './ActivityPanel'
 import { GearMenu, type GearItem, type Panel } from './GearMenu'
 import { kindOf, kinds, type Kind, type Market } from './kinds'
@@ -37,6 +37,18 @@ export async function writeRule(ws: Workspace, id: string, c: ContractView, poli
   return typeof at === 'string' && same(at, policy.address) ? await ws.read(id, policy.address, Policy.abi as Abi, 'ruleOf', [c.address, WRITE]) as Address : null
 }
 
+/**
+ * `Governed by <alias>` for a WRITE rule (`writeRule`) on a listed key group (a link opening it), else `Governed by <short
+ * address>`; nothing when not guarded or no rule.
+ */
+export function GovernedBy(p: { rule?: Address | null; installed: ContractView[]; onOpen(alias: string): void }) {
+  if (!p.rule || same(p.rule, zeroAddress)) return null
+  const g = p.installed.find((x) => same(x.address, p.rule!) && kindOf(x)?.id === 'key-group')
+  return <p style={{ margin: 0, fontSize: 13, color: C.muted }}>Governed by {g
+    ? <button type="button" onClick={() => p.onOpen(g.name)} style={link}>{g.name}</button>
+    : <span title={p.rule} style={{ fontFamily: FONT.mono }}>{short(p.rule)}</span>}</p>
+}
+
 /** `c`'s source as a new draft (`from` its recipe): a built-in's flattened Solidity, a marketplace entry's or this browser's draft; else undefined. */
 export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof fetch, sources = builtinSources): Promise<NewDraft | undefined> {
   const r = parseRecipe(c.recipe)
@@ -55,7 +67,7 @@ export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof f
  */
 export function AppView(p: {
   ws: Workspace; chain: ChainRecord; c: ContractView; kind?: Kind; collection?: { title: string; onOpen(): void }; installed: ContractView[]; market: Market; canAdd?: boolean; denied?: string; body?: ReactNode; panel?: Panel; sel?: string
-  onBack(): void; onOpen(alias: string): void; onChanged(): void; rereadAccess?(): Promise<void>; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void; onPanel?(p?: Panel): void; onSel?(sel?: string, replace?: boolean): void
+  onBack(): void; onOpen(alias: string, sel?: string): void; onChanged(): void; rereadAccess?(): Promise<void>; onInstalled(name: string): void; onUninstalled(name: string): void; onStudio(d: NewDraft): void; onPanel?(p?: Panel): void; onSel?(sel?: string, replace?: boolean): void
 }) {
   const { ws, chain, c } = p
   const signins = useContext(Ctx)?.signins
@@ -84,10 +96,10 @@ export function AppView(p: {
   const loadEvents = (a: Abi) => ws.events(chain.id, c.address, a).then((list) => setEv({ list }), (e) => setEv(cancelled(e) ? {} : { error: readError(e, chain.name) }))
   const wantsEvents = panel === 'Events' || panel === 'Block explorer'
   useEffect(() => { if (abi && wantsEvents) void loadEvents(abi) }, [abi, wantsEvents, signins])
-  // Permissions: for a contract guarded by the chain's policy, the key group its WRITE rule resolves to (null: not guarded)
+  // Governed by and Permissions: for a contract guarded by the chain's policy, the key group its WRITE rule resolves to
+  // (null: not guarded); read on open and again with each panel shown
   const [perm, setPerm] = useState<{ rule?: Address | null; error?: string }>({})
   useEffect(() => {
-    if (panel !== 'Permissions') return
     let live = true
     writeRule(ws, chain.id, c, p.installed.find((x) => kindOf(x)?.id === 'policy'))
       .then((rule) => { if (live) setPerm({ rule }) }, (e) => { if (live) setPerm(cancelled(e) ? {} : { error: readError(e, chain.name) }) })
@@ -121,7 +133,10 @@ export function AppView(p: {
           <span aria-hidden="true" style={tile(type, 40, 10)}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={TYPES[type].icon} /></svg>
           </span>
-          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600, overflowWrap: 'anywhere' }}>{c.name}</h2>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600, overflowWrap: 'anywhere' }}>{c.name}</h2>
+            <GovernedBy rule={perm.rule} installed={p.installed} onOpen={p.onOpen} />
+          </div>
         </div>
         <GearMenu open={menu} name={c.name} admin={p.canAdd} denied={p.denied} studio={!!got.studio} onToggle={() => setMenu((o) => !o)} onChoose={choose} />
       </div>
