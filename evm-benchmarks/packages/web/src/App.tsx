@@ -53,6 +53,9 @@ function Main({ children }: { children: ReactNode }) {
   )
 }
 
+/** The Chain workspace app (packages/app): built into ./app/ beside this site; in dev, its own server (make app). */
+const WORKSPACE_URL = import.meta.env.DEV ? 'http://localhost:5174/' : './app/'
+
 /** The bar on top; below it the navigation sidebar and the page. From `sm` the shell fills the screen and the page scrolls in place, so the bar stays. */
 export function Shell() {
   const ws = useWorkspaceDialogs()
@@ -82,6 +85,7 @@ export function Shell() {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-3 sm:mt-auto sm:ml-0 sm:flex-col sm:items-start sm:px-2">
+            <a href={WORKSPACE_URL} target="_blank" rel="noopener" className="text-sm font-medium text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent">Chain workspace ↗</a>
             <ThemeSwitcher />
             <span className="hidden font-mono text-[11px] text-muted sm:block">{ENGINE}</span>
           </div>
