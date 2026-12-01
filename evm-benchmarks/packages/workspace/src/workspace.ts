@@ -40,9 +40,9 @@ export type EventView = { name: string; args: Record<string, unknown>; block: nu
  */
 export type KeyView = { key: Address; algorithm: string; name: string; signingUrl: string; walletId: string; addedAt: number; registered: boolean }
 export type KeyGroupView = { name: string; address: Address; keys: KeyView[] }
-/** A `keys` entry; `groups`: the names of the listed key groups holding its key. */
 /** One policy rule whose key set is the one asked about: `alias` is the target's Aliases name (`all contracts` for the chain-wide target), `label` the action. */
 export type ControlView = { target: Address; alias?: string; action: Hex; label: string }
+/** A `keys` entry; `groups`: the names of the listed key groups holding its key. */
 export type KeyEntryView = { key: Address; publicKey: Hex | ''; algorithm: string; name: string; walletId: string; addedAt: number; groups: string[] }
 /** Why identity can't be set up on a chain whose ChainAccess predates sessions. */
 export const OLD_CHAIN = 'This chain was created before sessions; create a new chain to use identity.'
@@ -677,7 +677,7 @@ export class Workspace {
       const fn = abi?.find((i) => i.type === 'function' && toFunctionSelector(i) === action)
       return { target, alias: same(target, zeroAddress) ? 'all contracts' : c?.name, action,
         label: action === WRITE ? 'write' : action === READ ? 'read' : fn && 'name' in fn ? fn.name : action }
-    }).sort((a, b) => (a.alias ?? '~').localeCompare(b.alias ?? '~') || a.label.localeCompare(b.label))
+    }).sort((a, b) => (a.alias ?? '~').localeCompare(b.alias ?? '~') || a.label.localeCompare(b.label) || a.target.localeCompare(b.target))
   }
 
   /** The key set that governs `contract` on chain `id` (its WRITE rule, else the chain-wide one), with its alias; null when none or no policy. */

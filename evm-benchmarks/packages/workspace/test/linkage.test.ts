@@ -13,7 +13,6 @@ import { startWorker, wasm } from './harness'
 
 const A = privateKeyToAccount(keccak256(toBytes('ke-a')))
 const X = privateKeyToAccount(keccak256(toBytes('ke-x'))).address
-const Y = privateKeyToAccount(keccak256(toBytes('ke-y')))
 let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
@@ -26,15 +25,6 @@ const open = (k: KeyVault = keys) => {
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string, args: unknown[]) =>
   ({ name, abi: k.abi, bytecode: k.bytecode, args, recipe: formatRecipe({ kind: 'builtin', id, sha256: await sha256Hex(hexToBytes(k.bytecode)) }) })
-/** A local chain record saved as before plan 38: a fresh genesis, no contracts. */
-const bare = async () => {
-  const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
-  const dump = await node.dumpState()
-  await node.dispose()
-  const id = crypto.randomUUID()
-  await storage.save({ id, name: 'bare', desc: '', createdAt: Date.now(), status: 'local', dump })
-  return id
-}
 /** A local chain with only ChainAccess and Aliases (A their admin), none of the bundle: deployable. */
 const unbundled = async () => {
   const { dump, aliases } = await prepareChain(A)
@@ -42,6 +32,7 @@ const unbundled = async () => {
   await storage.save({ id, name: 'unbundled', desc: '', createdAt: Date.now(), status: 'local', by: A.address, aliases, dump })
   return id
 }
+const READ = keccak256(toHex('mychain.read')).slice(0, 10) as Hex
 const WRITE = keccak256(toHex('mychain.write')).slice(0, 10) as Hex
 
 beforeAll(async () => {
@@ -72,10 +63,18 @@ test('controls and governedBy on a new chain, a selector rule, a rule moved, an 
   // moved from team to admins: no longer listed under team
   await ws.write(id, policy, Policy.abi, 'setRule', [policy, WRITE, adm])
   expect((await ws.controls(id, team.address)).map((r) => r.label)).toEqual(['register'])
+  expect((await ws.controls(id, adm)).map((r) => `${r.alias}:${r.label}`)).toEqual(['all contracts:write', 'policy:write'])
+  // a READ rule is labelled read
+  await ws.write(id, policy, Policy.abi, 'setRule', [zeroAddress, READ, team.address])
+  expect((await ws.controls(id, team.address)).map((r) => r.label)).toEqual(['read', 'register'])
   // a key set that isn't a listed group: governs, with no alias
   await ws.write(id, policy, Policy.abi, 'setRule', [keysAt, WRITE, X])
   expect(await ws.governedBy(id, keysAt)).toEqual({ keySet: X })
   expect(await ws.controls(id, X)).toEqual([{ target: keysAt, alias: 'keys', action: WRITE, label: 'write' }])
+  // a policy with no rule for the contract and no chain-wide rule: nobody governs it
+  await ws.write(id, policy, Policy.abi, 'setRule', [zeroAddress, WRITE, zeroAddress])
+  await ws.write(id, policy, Policy.abi, 'setRule', [keysAt, WRITE, zeroAddress])
+  expect(await ws.governedBy(id, team.address)).toBeNull()
   // no policy on the chain
   expect(await ws.governedBy(await unbundled(), keysAt)).toBeNull()
   expect(await ws.controls(await unbundled(), adm)).toEqual([])
