@@ -1,6 +1,6 @@
 # Key groups link to what they control — design (short)
 
-Date: 2026-12-01 · Status: draft for approval · Plan 49 · (t-209's Contacts part waits — Aaron)
+Date: 2026-12-01 · Status: approved (Aaron) · Plan 49 · (t-209's Contacts part waits — Aaron)
 
 ## Intent
 
