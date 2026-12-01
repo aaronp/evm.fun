@@ -1,9 +1,8 @@
 import type { Address } from 'viem'
-import type { KeyPick } from '../keys/current'
+import type { KeyPick, PickerKey } from '../keys/current'
 import { C, FONT, S, short } from '../theme'
 
-/** A key the Current key picker offers: `wallet` holds it, `label` that wallet's name. */
-export type PickerKey = KeyPick & { label: string }
+export type { PickerKey }
 
 export type ProfileProps = {
   open: boolean; me?: Address

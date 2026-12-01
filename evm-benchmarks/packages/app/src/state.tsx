@@ -8,7 +8,9 @@ import { IndexedDbWorkspaceStorage, SignInNeeded, Workspace } from '@evmb/worksp
 import { WalletError, createSessions, type SigningSession, type Wallets } from '@mychain/signer'
 import { openRefusalCopy } from './chains/view'
 import type { UnlockPrompt } from './keys/UnlockDialog'
-import { currentKey, type KeyPick } from './keys/current'
+import { currentKey, knownKeys, type KeyPick, type PickerKey } from './keys/current'
+import { KeyChooser, chooserRows } from './keys/KeyChooser'
+import { formatNav } from './nav'
 import { loadProtection, protectionLabel, saveProtection } from './keys/protection'
 import { THIS_BROWSER, appWallets } from './wallets/wallets'
 
@@ -35,8 +37,10 @@ export type AppState = {
   signedIn: boolean
   /** bumped each time a key is chosen (Sign in, or a switch): the stopped reads run again on it */
   signins: number
-  /** choose the current key again (in the click; This browser's unlocks); a cancel or failure is a notice, never a rejection */
+  /** open the `Choose a key` chooser (every Sign in button); choosing there makes that key current, its own unlock then */
   signIn(): Promise<void>
+  /** the keys known to be held on this device, with their wallet's name: This browser's, then popup wallets' as read */
+  known: PickerKey[]
   /** the keys read from each popup wallet so far (This browser's are `held`), for the Current key picker */
   walletKeys: Record<string, Address[]>
   /** read wallet `id`'s keys (call in the click: a popup wallet is primed first) */
@@ -135,6 +139,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const signedIn = !resumed || !!session
   const [signins, setSignins] = useState(0)
   const [walletKeys, setWalletKeys] = useState<Record<string, Address[]>>({})
+  // the Sign in chooser, open: the selected row and This browser's keys' protection labels (by lowercase address)
+  const [chooser, setChooser] = useState<{ sel: number; protections?: Record<string, string> }>()
   const [notice, setNotice] = useState<Notice>()
   const answer = useRef<(p: string | null) => void>(undefined)
   const [protection, setProtectionState] = useState<Mechanism>(loadProtection)
@@ -235,6 +241,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     .finally(() => { picked({ wallet: THIS_BROWSER, key: a }); setResumed(true) })
   // a new key in this browser is listed; it becomes the current key only on first run (none yet)
   const added = (a: Address) => keyAdded(() => core.store.list(), setHeld, () => meNow.current, (k) => void use(k))(a).catch(warn)
+  const labelOf = (id: string) => wallets.list().find((w) => w.id === id)?.label ?? id
+  const known = knownKeys(held, walletKeys, THIS_BROWSER, labelOf)
   const noteKeys = (id: string, ks: Address[]) => { if (connects(id)) setWalletKeys((m) => ({ ...m, [id]: ks })) }
   const choose = (p: KeyPick) => cur.choose(p).then(() => { picked(p); setSignins((n) => n + 1) }, warn)
 
@@ -296,11 +304,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (next && next !== meNow.current) await use(next)
       else if (!next && current?.wallet === THIS_BROWSER && same(current.key, a)) { sessions.clear(); setCurrent(undefined) }
     },
-    signIn: () => (current ? choose(current) : Promise.resolve()),
+    signIn: async () => {
+      setChooser({ sel: 0 })
+      const f = wallets.get(THIS_BROWSER)
+      const ks = f.ok ? await f.wallet.keys().catch(() => []) : []
+      const protections = Object.fromEntries(ks.flatMap((k) => (k.label ? [[k.address.toLowerCase(), k.label]] : [])))
+      setChooser((c) => c && { ...c, protections })
+    },
+    known,
     // Lock signs out whatever wallet the current key is in; This browser's keys lock too
     lock: () => { core.store.lock(); sessions.clear() },
     submitPassphrase: (p) => { setPrompt((x) => x && { ...x, busy: true, error: '' }); take()?.(p) },
     cancelPassphrase: () => { take()?.(null); setPrompt(undefined) },
   }
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      {chooser && <KeyChooser rows={chooserRows(known, current)} sel={chooser.sel} protections={chooser.protections}
+        onSelect={(sel) => setChooser((c) => c && { ...c, sel })} onClose={() => setChooser(undefined)}
+        // in the confirm click: a popup wallet is primed before any await
+        onChoose={(p) => { setChooser(undefined); void choose(p) }}
+        onWallets={() => {
+          setChooser(undefined)
+          history.pushState(history.state, '', `${location.pathname}${formatNav({ s: 'wallets', app: THIS_BROWSER }, location.search)}${location.hash}`)
+          dispatchEvent(new PopStateEvent('popstate'))
+        }} />}
+    </Ctx.Provider>
+  )
 }

@@ -513,8 +513,7 @@ function Main() {
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
           open: profileOpen, me: s.me, meLabel: s.current && labelOf(s.current.wallet), onToggle: () => setProfileOpen(!profileOpen),
-          keys: [...s.held.map((key) => ({ wallet: THIS_BROWSER, key })), ...Object.entries(s.walletKeys).flatMap(([wallet, ks]) => ks.map((key) => ({ wallet, key })))]
-            .map((k) => ({ ...k, label: labelOf(k.wallet) })),
+          keys: s.known,
           unread: s.wallets.list().filter((w) => s.connects(w.id) && !s.walletKeys[w.id]),
           onRead: (id) => void s.readKeys(id),
           onChoose: (p) => void s.choose(p), onLock: s.lock,

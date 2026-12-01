@@ -5,6 +5,13 @@ import type { Sessions, SigningSession } from '@mychain/signer'
 /** What the app asks a wallet for its current key: chain-wide (every chain, any contract, deploys) on mychain's chainId. */
 export const CURRENT_SCOPE = { chain: '*', chainId: 31337, contract: '*', deploy: true } as const
 export type KeyPick = { wallet: string; key: Address }
+/** A key the Current key picker and the Sign in chooser offer: `wallet` holds it, `label` that wallet's name. */
+export type PickerKey = KeyPick & { label: string }
+
+/** The keys known to be held on this device: This browser's (`held`, wallet `local`), then each popup wallet's as read. */
+export const knownKeys = (held: Address[], walletKeys: Record<string, Address[]>, local: string, labelOf: (id: string) => string): PickerKey[] =>
+  [...held.map((key) => ({ wallet: local, key })), ...Object.entries(walletKeys).flatMap(([wallet, ks]) => ks.map((key) => ({ wallet, key })))]
+    .map((k) => ({ ...k, label: labelOf(k.wallet) }))
 
 /**
  * Choosing the current key over `sessions`. `local` is This browser's wallet id: its keys unlock (`unlock`, the passphrase)
