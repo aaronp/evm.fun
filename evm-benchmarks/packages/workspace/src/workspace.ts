@@ -163,8 +163,6 @@ const ruleCall = (policy: Address, admins: Address): Call => ({ to: policy, abi:
 /** `key`'s entry in the Key Entries at `entries` (`publicKey` `0x` when unknown). */
 const entryCall = (entries: Address, key: Address, publicKey: Hex, name: string, walletId: string): Call =>
   ({ to: entries, abi: KeyEntries.abi, fn: 'register', args: [key, publicKey, 'secp256k1', name, walletId] })
-/** My key's entry. */
-const registerMe = (entries: Address, me: Address, publicKey: Hex) => entryCall(entries, me, publicKey, 'This browser', 'this-browser')
 /** The public key in a pasted key (an address or 0x04 public key), else `0x`. */
 const publicKeyIn = (raw: string): Hex => (/^0x04/i.test(raw.trim()) ? raw.trim() : '0x') as Hex
 /** `p`'s `act` call with `sig`; KeyGroup's ABI for any SignedActions' act (a Session's, Key Entries'): the selector and encoding are the same. */
@@ -225,8 +223,9 @@ export class Workspace {
    */
   async createChain(name: string, desc: string, gov?: { wallet: string; key: Address; name: string }): Promise<ChainRecord> {
     const { keys, me, wasm, wallets, defaultWallet } = this.o
-    const def = wallets.get(defaultWallet)
-    const g = gov ?? { wallet: defaultWallet, key: me, name: def.ok ? def.label : defaultWallet }
+    const g = gov ?? { wallet: defaultWallet, key: me, name: this.defaultName() }
+    // a chosen wallet must be set up here, even when the key store signs for it
+    if (gov && !wallets.get(gov.wallet).ok) throw new Error(`No wallet "${gov.wallet}" is set up in this app.`)
     const id = crypto.randomUUID(), purpose = `Create ${name}`
     const at = (nonce: number) => getContractAddress({ from: me, nonce: BigInt(nonce) })
     const [aliases, admins, policy, entries] = [at(1), at(2), at(4), at(6)]
@@ -244,11 +243,14 @@ export class Workspace {
       if (!w.ok) throw new Error(`No wallet "${g.wallet}" is set up in this app.`)
       const p = entry('0x')
       const r: GrantRequest = { chain: id, chainId: CHAIN_ID, salt: entriesSalt, contract: entries, functions: [p.typedData.message.data.slice(0, 10) as Hex], purpose, keys: [g.key] }
-      const sig = await (await this.walletGrant(w.wallet, r)).signer().sign({ kind: 'typed', typedData: p.typedData } as Payload, purpose)
+      // a one-off grant (the chain isn't saved yet): revoked once it has signed
+      const grant = await this.walletGrant(w.wallet, r)
+      const sig = await grant.signer().sign({ kind: 'typed', typedData: p.typedData } as Payload, purpose).finally(() => grant.revoke().catch(() => {}))
       if (!await checkSignature(p, sig)) throw new Error(`That signature isn’t from ${short(g.key)}.`)
       return actData(p, sig)
     }
-    // a key other than "You" approves first (its wallet, or its own unlock), so a cancel there costs nothing
+    // a key other than "You" approves first (its wallet, or its own unlock), so a cancel there costs nothing; a locked key
+    // store asks once per locked key (each key is unlocked on its own)
     const theirs = same(g.key, me) ? undefined : (await keys.hasKey(g.key)) ? await (await keys.resolve(g.key, purpose)).withSigner(byVault) : await byWallet()
     const params = (c: Install) => JSON.stringify(c.args)
     const dump = await withNode(wasm, undefined, async (n) => {
@@ -272,6 +274,12 @@ export class Workspace {
       return n.dumpState()
     })
     return this.put({ id, name, desc, createdAt: Date.now(), status: 'local', by: me, aliases, dump })
+  }
+
+  /** The name of "You"'s entry: the default wallet's label (its id when it isn't set up). */
+  private defaultName() {
+    const w = this.o.wallets.get(this.o.defaultWallet)
+    return w.ok ? w.label : this.o.defaultWallet
   }
 
   /** Whether chain `id` has the bootstrap (`admins`, `policy`, `keys`, the rule): `old` when a key group predates Key Entries. */
@@ -307,7 +315,7 @@ export class Workspace {
     const unruled = BigInt(rule) === 0n
     // the rule and my registration in one submit, so an interrupted setup can't leave the chain `ready` with my key unregistered
     const publicKey = registered ? undefined : await (await this.o.keys.resolve(me, 'Register this browser')).withSigner(async (a) => a.publicKey ?? '0x')
-    const txs = [...(unruled ? [ruleCall(policy, admins)] : []), ...(publicKey ? [registerMe(entries, me, publicKey)] : [])]
+    const txs = [...(unruled ? [ruleCall(policy, admins)] : []), ...(publicKey ? [entryCall(entries, me, publicKey, this.defaultName(), this.o.defaultWallet)] : [])]
     // the register is allowed only once the rule is set, so with the rule only the rule is simulated first
     if (txs.length) await this.calls(id, 'Set up this chain', txs, unruled ? 1 : txs.length)
   }
