@@ -230,3 +230,22 @@ test('prime() opens the popup at once; the open after it takes that window and i
     g.window = was.window; g.addEventListener = was.add; g.removeEventListener = was.remove
   }
 })
+
+test('a popup closed while a transaction or request awaits its confirm rejects unavailable', async () => {
+  const h = memoryWallet()
+  // the served wallet's signer waits on its confirm screen forever
+  const pending: Wallet = { keys: h.wallet.keys, grant: async r => ({ ...await h.wallet.grant(r), signer: () => ({ key: { address: h.held }, sign: () => new Promise(() => {}) }) }) }
+  const payloads = [
+    { kind: 'transaction', tx: { chainId: 1, nonce: 0, to: '0x0000000000000000000000000000000000000001', data: '0x12345678', gas: '21000' } },
+    { kind: 'request', request: { method: 'POST', target: '/chains/c/submit', bodySha256: 'ab'.repeat(32), ts: '1', nonce: 'n' } },
+  ] as const
+  for (const payload of payloads) {
+    const links = memoryLinks(APP, WALLET)
+    serveWallet(pending, links.wallet)
+    const g = await windowWallet(async () => links.client).grant(grantRequest([h.held]))
+    const p = g.signer().sign(payload, 'p')
+    await tick()
+    links.wallet.close()
+    expect(await p.catch(e => (e as WalletError).code)).toBe('unavailable')
+  }
+})

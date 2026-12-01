@@ -22,6 +22,29 @@ test('describe of a sign request shows the inner selector and deadline', () => {
   expect(all).toContain(new Date(1700000000 * 1000).toISOString())
 })
 
+test("describe of a chain-wide grant reads as acting as this key on the chain, or every chain", () => {
+  const base = { origin: 'http://app.test', purpose: 'play', chainId: 7, keys: [a] }
+  const one = describe({ ...base, chain: 'mychain', contract: '*' }).join('\n')
+  expect(one).toContain('act as this key on mychain')
+  expect(describe({ ...base, chain: '*', contract: '*', deploy: true }).join('\n')).toContain('act as this key on every chain')
+  expect(describe({ ...base, chain: '*', contract: '*', deploy: true }).join('\n')).toContain('deploy')
+  expect(one).not.toContain('deploy')
+})
+
+test('describe of a transaction shows its to and selector; a deploy says so', () => {
+  const tx = { chainId: 7, nonce: 3, to: a, data: '0xdeadbeef00' as const, gas: '21000' }
+  const all = describe({ purpose: 'send', payload: { kind: 'transaction', tx } }).join('\n')
+  for (const s of ['send', a, '0xdeadbeef', '7']) expect(all).toContain(s)
+  const { to: _t, ...deploy } = tx
+  expect(describe({ purpose: 'send', payload: { kind: 'transaction', tx: deploy } }).join('\n')).toContain('deploy')
+})
+
+test('describe of a request shows its method and target', () => {
+  const request = { method: 'POST', target: '/chains/mychain/submit', bodySha256: 'ab'.repeat(32), ts: '1', nonce: 'n' }
+  const all = describe({ purpose: 'read', payload: { kind: 'request', request } }).join('\n')
+  for (const s of ['read', 'POST /chains/mychain/submit']) expect(all).toContain(s)
+})
+
 test('the wallet generates through the vault and imports through its import form; Cancel is denied', async () => {
   const added: string[] = []
   const vault = {

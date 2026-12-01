@@ -1,7 +1,8 @@
 // Cases every Wallet must pass, registered as bun:test tests.
 import { expect, test } from 'bun:test'
-import { encodeFunctionData, parseAbi, recoverTypedDataAddress, type Address, type Hex } from 'viem'
+import { encodeFunctionData, parseAbi, parseTransaction, recoverMessageAddress, recoverTransactionAddress, recoverTypedDataAddress, type Address, type Hex } from 'viem'
 import { generatePrivateKey, privateKeyToAddress } from 'viem/accounts'
+import { requestMessage } from './protocol'
 import { WalletError, type Grant, type GrantRequest, type Payload, type Scope, type Wallet } from './types'
 
 /** A wallet under test holding `held`; `answer` sets how it answers the next grant prompt, `importUi` how its import screen answers next. */
@@ -37,6 +38,16 @@ function payload(g: Grant, o: Override = {}): Payload {
   }
 }
 
+/** A transaction in `g`'s scope (any `to` under `'*'`); `to: null` makes it a deploy. */
+function txOf(g: Grant, o: { to?: Address | null; chainId?: number; selector?: Hex } = {}): Payload {
+  const to = o.to === null ? undefined : o.to ?? (g.scope.contract === '*' ? random() : g.scope.contract)
+  return { kind: 'transaction', tx: { chainId: o.chainId ?? g.scope.chainId, nonce: 7, ...(to && { to }), data: `${o.selector ?? SELECTOR}abcd`, gas: '210000' } }
+}
+/** A worker request on `chain` (`g`'s own by default). */
+function requestOf(g: Grant, chain = g.scope.chain === '*' ? 'any' : g.scope.chain): Payload {
+  return { kind: 'request', request: { method: 'POST', target: `/chains/${chain}/submit`, bodySha256: 'ab'.repeat(32), ts: String(Date.now()), nonce: 'conformance-1' } }
+}
+
 async function rejects(p: Promise<unknown>, code: WalletError['code']) {
   const e = await p.then(() => undefined, (e: unknown) => e)
   expect(e).toBeInstanceOf(WalletError)
@@ -58,7 +69,7 @@ export function conformance(name: string, setup: () => Promise<Harness>): void {
     const r = request([h.held])
     const g = await h.wallet.grant(r)
     expect(g.key.address.toLowerCase()).toBe(h.held.toLowerCase())
-    const lower = (s: Scope) => ({ chain: s.chain, chainId: s.chainId, salt: s.salt?.toLowerCase(), contract: s.contract.toLowerCase(),
+    const lower = (s: Scope) => ({ chain: s.chain, chainId: s.chainId, salt: s.salt?.toLowerCase(), contract: s.contract.toLowerCase(), deploy: s.deploy,
       functions: s.functions?.map(f => f.toLowerCase()), session: s.session?.toLowerCase() })
     expect(lower(g.scope)).toEqual(lower(r))
   })
@@ -75,6 +86,40 @@ export function conformance(name: string, setup: () => Promise<Harness>): void {
     if (g.mode === 'wallet') out.push({ selector: '0xdeadbeef' })
     else out.push({ target: random() }, { chainWrite: true }, { noGrants: true }, { expiry: inDays(40) })
     for (const o of out) await rejects(g.signer().sign(payload(g, o), 'conformance'), 'out-of-scope')
+  })
+  // Transactions and requests: a wallet-mode grant signs them in scope; a session-mode grant signs only an approve.
+  run('an in-scope transaction signs to a signed eip1559 tx from the held key (session mode: out-of-scope)', async h => {
+    const g = await granted(h)
+    const p = txOf(g)
+    if (g.mode === 'session') return rejects(g.signer().sign(p, 'conformance'), 'out-of-scope')
+    const raw = await g.signer().sign(p, 'conformance')
+    expect((await recoverTransactionAddress({ serializedTransaction: raw as never })).toLowerCase()).toBe(h.held.toLowerCase())
+    expect(parseTransaction(raw)).toMatchObject({ type: 'eip1559', chainId: g.scope.chainId, nonce: 7, to: (g.scope.contract as string).toLowerCase(), gas: 210000n, data: '0x12345678abcd' })
+    expect(parseTransaction(raw).value ?? 0n).toBe(0n)
+  })
+  run('an in-scope request signs the cf-chain v1 message with the held key (session mode: out-of-scope)', async h => {
+    const g = await granted(h)
+    const p = requestOf(g)
+    if (g.mode === 'session') return rejects(g.signer().sign(p, 'conformance'), 'out-of-scope')
+    const sig = await g.signer().sign(p, 'conformance')
+    expect(sig).toMatch(/^0x[0-9a-fA-F]{130}$/)
+    const message = requestMessage((p as Extract<Payload, { kind: 'request' }>).request)
+    expect((await recoverMessageAddress({ message, signature: sig })).toLowerCase()).toBe(h.held.toLowerCase())
+  })
+  run('an out-of-scope transaction or request rejects out-of-scope', async h => {
+    const g = await granted(h)
+    const out = [txOf(g, { to: random() }), txOf(g, { selector: '0xdeadbeef' }), txOf(g, { chainId: g.scope.chainId + 1 }), txOf(g, { to: null }), requestOf(g, 'another')]
+    for (const p of out) await rejects(g.signer().sign(p, 'conformance'), 'out-of-scope')
+  })
+  run("a chain-wide grant ('*') signs a deploy, any target and any chain's request (session mode: out-of-scope)", async h => {
+    h.answer('approve')
+    const g = await h.wallet.grant({ ...request([h.held]), chain: '*', contract: '*', deploy: true, functions: undefined })
+    expect(g.scope).toMatchObject({ chain: '*', contract: '*', deploy: true })
+    const ps = [txOf(g, { to: null }), txOf(g, { selector: '0xdeadbeef' }), requestOf(g, 'one'), requestOf(g, 'another')]
+    for (const p of ps) {
+      if (g.mode === 'session') await rejects(g.signer().sign(p, 'conformance'), 'out-of-scope')
+      else expect(await g.signer().sign(p, 'conformance')).toMatch(/^0x[0-9a-fA-F]+$/)
+    }
   })
   run('after revoke, signing rejects revoked', async h => {
     const g = await granted(h)
