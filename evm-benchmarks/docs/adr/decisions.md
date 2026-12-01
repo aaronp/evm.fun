@@ -2478,3 +2478,50 @@ Meta in Aliases (approach A). Claude's calls:
 - Moving moves what the user sees: `move(id, name, dir, among)` skips names not in `among` (up inserts before the neighbour, down swaps) (an instance: its collection's rows; a single: the grid's apps, each by its first contract), while the renumbering still covers every contract. The arrows' ends come from the same list.
 - Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md` (Plan 42), plan `docs/superpowers/plans/2026-12-01-plan42-alias-meta.md`.
 - approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0047
+title: "Aliases as an app: a table to edit every contract's label, icon and order"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, node, contracts
+decision: aliases-app
+---
+
+## Goal
+See Aliases among the chain's contracts, with its own table of every installed contract, and use it to change each one's label, icon and order.
+
+## Hypothesis
+If every chain's bootstrap registers Aliases in itself, then it is an ordinary installed contract (a grid card, the gear, a label and icon) and its app can be a table over plan 42's metadata, with no special case in the app.
+
+## People
+- Aaron: "see 'Aliases' in our Contracts, with a custom table UI, and … use it to support an edit function so we can change the icon, name, etc on our contracts." Approved the design with option 1 (self-register at bootstrap).
+
+## Criteria
+- A new local chain, a new cloud chain and root all list `aliases` after bootstrap
+- Uninstall of `aliases` is refused; the deploy path (plan 47 adopts the dump's Aliases) still works
+- Editing a row's label and icon in the drawer updates the grid card and the table
+- Move up / Move down in the drawer follow the table order and are disabled at its ends; non-admins see the reason
+
+## Solution
+- Node: `setupTxs` deploys ChainAccess, then Aliases, then sends `Aliases.register('aliases', <aliases>, 'builtin:aliases;sha256=…', '[<access>]', <access>)` from the bootstrap admin, in the same block. `setupLayout(from, nonce)` gives the addresses and the next nonce. Every path that installs the pair (a local first install, a cloud chain's `prepareChain`, root) goes through it; no local/deployed or root branching.
+- Workspace: `KEPT` gains `aliases` (uninstall refused, like `admins`); `builtin:aliases` resolves to Aliases' ABI (`BUILTIN_ABIS`).
+- App: the kind `{ id: 'aliases', name: 'Aliases', type: 'Registry', single: true, alias: 'aliases', View: AliasesView }`, never in Available (a built-in with no `install`). Its view is a table in `byPosition` order: Icon (`iconOf`), Name (`labelOf`), Alias, Kind (the kind's name, else `Other`), Address, Position (else `—`). A row opens a drawer (URL `sel`: the alias) titled with the label: Label (max 40) and Icon (`Kind’s icon`, storing none, then the type icons) with Save; Move up / Move down (`ws.move` with `among` = the table's names, disabled at its ends); Open (a link to the contract's app, `place()`); Uninstall (hidden for kept names, with the gear's confirm). Admin-only actions show plan 44's disabled-with-reason; on an Aliases without `metas()` the meta fields and arrows are hidden. The label and icon fields are shared with the gear's Rename, icon & position dialog (`MetaFields`). App views now also get `admin`, `denied`, `meta` and `market`.
+- Bootstrap changed, so a fresh local deploy (`make clear-local`, `make dev-services`).
+
+Approaches:
+- A. Self-register at bootstrap (chosen by Aaron): uniform, Aliases is just another listed contract.
+- B. An app-side card for the chain's inventory: no contract change and works on old chains, but a special case.
+
+## Decision
+Self-register at bootstrap (approach A). Claude's calls:
+- The recipe has a hash (`builtin:aliases;sha256=…`), like every built-in: `parseRecipe` requires it.
+- One `setupLayout(from, nonce)` gives the bootstrap's addresses (ChainAccess, Aliases) and the next nonce, so callers don't count the three txs themselves.
+- Moving works within the table (every contract in display order), not the grid: the drawer's arrows pass the table's names as `among`.
+- The drawer's `sel` is the alias, not the address: aliases are unique and lowercase, while two aliases may name one address.
+
+## Consequences
+- Chains made before plan 51 keep working without the Aliases card (their Aliases isn't listed).
+- Kind names show for built-ins and, with the market index loaded, market kinds; anything else is `Other`.
+- Design `docs/superpowers/specs/2026-12-01-aliases-app-design.md`, plan `docs/superpowers/plans/2026-12-01-plan51-aliases-app.md`.
+- approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
