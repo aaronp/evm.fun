@@ -414,8 +414,9 @@ export function App() {
     else { setSection('chains'); setSelected(undefined) }
   }
 
-  const create = async (name: string, desc: string) => {
-    const c = await ws!.createChain(name, desc)
+  const create = async (name: string, desc: string, gov: { wallet: string; key: Address; name: string }) => {
+    s.prime(gov.wallet) // in the click: a popup wallet opens now
+    const c = await ws!.createChain(name, desc, gov)
     setSelected(c.id)
     s.setNotice({ text: `Created “${c.name}”. It’s local until you deploy it.`, kind: 'ok' })
     setDialog(afterCreate(linkCode, c.id))
@@ -556,7 +557,7 @@ export function App() {
               onUninstalled={(name) => uninstalled(chain!, name)} onChanged={() => setReread((r) => ({ ...r, contracts: r.contracts + 1 }))}
               onStudio={(d) => newDraft(chain!.id)(d).catch((e) => s.setNotice({ text: text(e), kind: 'warn' }))} />)}
       </Shell>
-      {dialog?.kind === 'new' && <NewChainModal chains={chains} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
+      {dialog?.kind === 'new' && <NewChainModal chains={chains} wallets={s.wallets.list()} onKeys={keysOf} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
       {dialog?.kind === 'open' && <OpenChainModal initialId={dialog.id} onOpen={ws && open} onClose={() => setDialog(undefined)} />}
       {deploying && <DeployModal key={deploying.id} chain={deploying} issuer={s.issuer} initialCode={dialog?.kind === 'deploy' ? dialog.code : undefined} onDeploy={deploy(deploying.id)} onClose={() => setDialog(undefined)} />}
       {adding === 'contact' && <NewContactModal contacts={people?.contacts ?? []} onCreate={ws && people && createContact} onClose={() => setAdding(undefined)} />}

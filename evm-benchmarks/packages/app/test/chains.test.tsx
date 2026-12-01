@@ -8,6 +8,7 @@ import { Ctx, type AppState } from '../src/state'
 import { ChainList } from '../src/chains/ChainList'
 import { ChainDetail } from '../src/chains/ChainDetail'
 import { DeployModal } from '../src/chains/DeployModal'
+import { NewChainModal } from '../src/chains/NewChainModal'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
@@ -36,6 +37,16 @@ describe('chains', () => {
     expect(h).not.toContain('Admin')
     expect(h).toContain('aria-current="true"')
     expect(html(<ChainList chains={[]} onPick={noop} onNew={noop} />)).toContain('No chains yet')
+  })
+
+  test('New chain: Governed by Wallet, Key and Name for this key; the first wallet preselected, its label the name', () => {
+    const h = html(<NewChainModal chains={[]} wallets={[{ id: 'this-browser', label: 'This browser' }, { id: 'ledger', label: 'Ledger' }]} onKeys={async () => []} onCreate={async () => {}} onClose={noop} />)
+    expect(h).toContain('Governed by')
+    expect(h).toContain('>Wallet<')
+    expect(h).toContain('Name for this key')
+    expect(h).toContain('<option value="this-browser" selected="">This browser</option>')
+    expect(h).toContain('value="This browser"')
+    expect(h).not.toContain('paste')
   })
 
   test('deploy modal hides Vouch for non-issuers', () => {
