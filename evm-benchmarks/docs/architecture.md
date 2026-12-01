@@ -103,8 +103,9 @@ the browser (calls are sent into it); a deployed or shared chain is reached thro
 answer to "may this key act?", because both read the chain's own ChainAccess, Aliases, Policy and key groups, and
 every kind can be offered on every chain and is refused only by the contracts. The worker has one special case: it
 creates a chain when a code is redeemed against **root's** Onboarding (the code hashes, remaining uses and ttl pass
-on chain). Known limit until plan 47: deploying a local chain creates a new ChainAccess and Aliases on the worker with
-the deploying key as admin, so `admins` governs a chain only while it is local (ADR-0041).
+on chain), and only then. Deploy sends the chain as it is: its dump and its Aliases address. The worker serves the
+chain through that Aliases and the ChainAccess it points to, so `admins`, grants, sessions and identity carry over
+(ADR-0042). Root is the bootstrap case: the root admin creates it without a code.
 
 What a chain holds after `createChain` (workspace bootstrap): ChainAccess and Aliases, then `admins` (KeyGroup with my
 key), `policy` (Policy), `keys` (KeyEntries), the rule chain WRITE to `admins`, my key's entry, and

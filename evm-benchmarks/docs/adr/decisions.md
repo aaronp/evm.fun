@@ -2186,7 +2186,7 @@ Cons:
 contracts-decide. Claude's calls: Generate (and Import) no longer switch "You" (in the approved design, marked there as Claude's call); the first run's generated key still becomes "You", as the only key; the app reads `adminOf` once per chain and key (an unfinished chain can't install, with `This chain wasn’t created; retry its deploy first.`, as the workspace refuses it); the admin answer is re-read after a change on the chain (so adding "You" to `admins` enables the ＋) and is read for the selected chain in every section (the picker shows it); a ＋ whose signers are still being read stays hidden rather than flashing a refusal; one precedence for the reason everywhere: the chain's, else `Sign in to add` signed out, else `You don’t have Deploy permission…`; Uninstall in the gear and Add API show disabled with it too (kept names still have no Uninstall); the chain list drops `· Admin`.
 
 ## Consequences
-- Known limit: a deployed chain's cloud ChainAccess admin is the key that deployed it, so `admins` governs a chain only while it is local; to be addressed in design B (one way of talking to every chain).
+- Known limit: a deployed chain's cloud ChainAccess admin is the key that deployed it, so `admins` governs a chain only while it is local; to be addressed in design B (one way of talking to every chain); resolved by ADR-0042 (a deployed chain keeps its own ChainAccess).
 - The worker is unchanged (it already reads ChainAccess); root's access codes stay with Onboarding's issuers group.
 - A retry's 403 (`not allowed to create this chain`: the first attempt never reached the worker, so no grant) puts the record back to `local`, so it can be deployed again; it runs only after `adminOf` found "You" an admin, never by comparing with `by`. Cost: another admin's 403 resets a chain whose grant was the deployer's, who then needs a fresh code (final-review re-ruling).
 - A cloud chain's `adminOf` is signed reads through the worker (`info`, then `POST call` eth_calls to Aliases and ChainAccess), not a state download.
@@ -2228,13 +2228,69 @@ Pros:
 - Less code that has to be kept in step with the worker
 
 Cons:
-- Until plan 47, deploying a local chain still creates a new ChainAccess and Aliases with the deploying key as admin, so local `admins` and grants don't carry over
+- Until plan 47, deploying a local chain still created a new ChainAccess and Aliases with the deploying key as admin, so local `admins` and grants didn't carry over (resolved by ADR-0042)
 
 ## Decision
 same-on-every-chain. The deploy half, the worker keeping the chain's own ChainAccess and Aliases so that deploy depends only on redeeming a code against root's Onboarding, lands in plan 47 (not in this plan). Claude's calls: the wording `Works after you deploy.` and `The server accepts codes only from root's Onboarding.`; presence columns show `—` on a local chain; keeping Try it on a local chain's API; the list of approved exceptions above.
 
 ## Consequences
-- Known limit (unchanged until plan 47): deploy replaces the chain's ChainAccess and Aliases (risk R71). Deploying a local chain turns its identity and sessions off (the sessions pointer and roles aren't carried over), so set up identity again after deploy; the approval page says `Works after you deploy and set up identity there.`
+- Known limit until plan 47, resolved by ADR-0042: deploy replaced the chain's ChainAccess and Aliases (risk R71, closed), so identity and sessions were off after deploy. A deployed chain now keeps its own ChainAccess and Aliases, and the approval page says `Works after you deploy.` again.
 - Supersedes the "cloud only" notes for Identity in the app and workspace READMEs.
 - Plan `docs/superpowers/plans/2026-12-01-plan46-same-on-every-chain.md`.
 - approver: Aaron, for the principle and the audit items listed (the diagram redraw, every kind on every chain, smells #2 to #11). The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0042
+title: "Deploy keeps the chain"
+status: accepted
+date: 2026-12-01
+tags: node, workspace, app, playground, deploy, contracts
+decision: deploy-keeps-the-chain
+---
+
+## Goal
+A deployed chain is served with its own ChainAccess and Aliases, and a chain is created only when its deploying key has redeemed a code against root's Onboarding.
+
+## Hypothesis
+If the create request carries the chain's dump and its Aliases address, and the worker reads `Aliases.access()` from that dump instead of mining a fresh set-up pair, then `admins`, grants, the sessions pointer and identity carry over to the deployed chain with nothing to copy, and the only rule left for deploying is the on-chain redeem.
+
+## People
+- Aaron: "our 'deployment' logic only depends on whether the deploying contract is able to successfully redeem an access code against an onboarding contract: that the on-chain check logic passes (the code hashes and remaining allocations and ttl all pass)."
+- Aaron chose approach A: the worker adopts the chain's own contracts, one Onboarding rule, and the evm.fun playground moves onto it.
+
+## Criteria
+- A local chain with `admins`, a reader grant and identity, once deployed: the same ChainAccess admin (`admins`), the reader and `sessions` are in force on the worker; no names are copied and there is nothing to retry
+- A create whose `aliases` isn't an Aliases contract in the dump (an EOA, a token): `400` `aliases is not an Aliases contract in this chain`, and the code is not spent when no redeem was sent
+- A create with a granted chain id but another signer: `403` `not allowed to create this chain`
+- The playground deploys a chain that had none of our contracts: it gets ChainAccess and Aliases with its key as admin, then deploys with a code redeemed on root's Onboarding
+- Root bootstrap still creates root (the root admin, no code)
+
+## Solution: send the chain as it is; one deploy rule
+- `CreateChainRequest = { dump, aliases, chainId?, redeem? }`. The worker checks that `aliases` and `Aliases.access()` have code in the dump, records both, and mines nothing. There is no check that the signer is the admin.
+- One deploy rule: a non-root chain is created only when root's `Onboarding.isDeployAllowed(signer, chainId)` is true, after the signed `redeem` when one is sent. Root is created by the root admin without a code. The `claim` form (codes on root's ChainAccess) is gone from the router, the client and `NodeClient.createChain`. `claimTx` stays, because joining a chain claims an invite on that chain's ChainAccess.
+- `prepareChain(account, dump?)` (`@evmb/node`, client side) installs ChainAccess and Aliases into a dump, or into a fresh chain, with `account` as admin. Root's bootstrap, the scripts, the tests and the playground use it.
+- Workspace and app: `create` sends `{ dump, aliases, chainId, redeem }`. `copyNames`, the `names not copied` state, `Retry copying names` and plan 46's deploy caveats are gone.
+- Playground (`packages/web`): Deploy prepares a copy of the chain (its key is ChainAccess's admin), redeems the code on root's Onboarding for a new UUID, uploads that copy, and replaces the browser's chain with the worker's dump. Cloud → Issue a deploy code issues on root's Onboarding, and its list reads Onboarding's `codes()` and `grants()`.
+
+Pros:
+- Governance, grants and identity survive deploy; the deployed chain is the local chain
+- One deploy rule, decided on chain; less worker code (no set-up check, no claim form)
+
+Cons:
+- Chains already deployed with the old set-up keep their worker-made pair (not migrated)
+- The worker trusts the dump's ChainAccess: a dump whose admin is another key is that key's chain
+
+## Decision
+deploy-keeps-the-chain (approach A). Claude's calls:
+- The request names the Aliases address instead of the worker scanning the dump for it.
+- There is no signer-is-admin check.
+- A redeemed code with a bad dump or a non-Aliases `aliases` is `502 chain not created: …`, and the grant stays, so the body can be resent without `redeem`. Without a redeem, the target's own `4xx` passes through.
+- The playground leaves the browser chain untouched until the cloud chain exists. It prepares a copy, and the worker's returned dump, which holds that copy's ChainAccess and Aliases, replaces the browser chain as before. It does not `replaceState` with the prepared dump first. A refused code therefore changes nothing, and a retry does not install a second pair.
+- The playground normalizes a typed code (it drops spaces and `-` and upper-cases) and generates 6-digit codes, as the app does.
+- The playground's code issuing moved to Onboarding. Without that move it could only issue codes that no longer deploy.
+
+## Consequences
+- Resolves ADR-0041's known limit and closes risk R71.
+- `GET /chains/root/codes` still lists root ChainAccess invites, which no longer create chains. Onboarding's codes are read with `POST /chains/root/call`. `ChainService.redeem` and the `redeems` table have no production caller.
+- Design `docs/superpowers/specs/2026-12-01-deploy-keeps-the-chain-design.md`, plan `docs/superpowers/plans/2026-12-01-plan47-deploy-keeps-the-chain.md`.
+- approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
