@@ -1402,6 +1402,24 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: key groups link to what they control
+- id: t-210
+- parent: t-151
+- tags: keygroups, keyentries, size-S
+- history:
+  - Doing @ 2026-12-01T09:00:00Z by Claude
+
+```md
+Check in a real browser, after make clear-local and make dev-services (Policy changed). Plan 49; ADR-0044.
+```
+
+```dod
+- [ ] admins shows Controls: all contracts · write
+- [ ] Edit entry on a member opens Key entries on that key (Register if no entry, Edit if one)
+- [ ] Key entries shows Governed by admins, linking back; a key group shows no Governed by
+- [ ] New chain's ＋ New key makes a This browser key and selects it; cancelling leaves the selection
+```
+
 ### Browser check: choose who governs a new chain
 - id: t-208
 - parent: t-151
