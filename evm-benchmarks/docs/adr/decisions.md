@@ -2525,3 +2525,52 @@ Self-register at bootstrap (approach A). Claude's calls:
 - Kind names show for built-ins and, with the market index loaded, market kinds; anything else is `Other`.
 - Design `docs/superpowers/specs/2026-12-01-aliases-app-design.md`, plan `docs/superpowers/plans/2026-12-01-plan51-aliases-app.md`.
 - approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0048
+title: "Contract look and order: drag to reorder, pin to the nav, any Lucide icon with colour and fill"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, contracts
+decision: contract-look
+---
+
+## Goal
+Reorder contracts by dragging in the Aliases table, pin chosen contracts to the left nav, give each a much wider choice of icon with a colour and fill, and make the table's names links to the contracts.
+
+## Hypothesis
+If the look and the pin are more keys in plan 42's Aliases meta, and the order is one renumbering write, then all of it ships without a contract change or a fresh deploy, and one icon component keeps every place a contract shows consistent.
+
+## People
+- Aaron, on the Aliases app: "drag handles to reorder contracts", "a toggle to 'show in nav bar'", "a lot more filterable icons, and a choice of color / fill style", and "the entries in the table should be links to the actual contracts". Approved the design ("yes", Lucide included).
+
+## Criteria
+- `reorder` with the same order writes nothing; moving one name to the front shifts the others and keeps unlisted names after
+- An unknown or removed Lucide name shows the kind's icon, never a blank
+- A drop on itself or outside the table changes nothing; a drop updates the grid order too
+- Pinning shows the contract in the nav for that chain only; unpinning removes it; uninstalling a pinned contract removes it
+
+## Solution
+- Workspace: `Meta` gains `color?`, `style?: 'tinted' | 'solid' | 'outline'` and `nav?: boolean` (unknown keys still kept). `reorder(id, names)`: `names` first, then the rest in their current order, every contract its index as position, only changed positions written, in one block, as the chain admin (`move`'s path).
+- App: `ContractIcon({ meta, kind, size })` draws every contract icon (grid card, app title, Aliases table and drawer, nav pins). `icon` is a type id or `lucide:<kebab-name>`; colours are the app's tints (indigo, blue, green, amber, red, pink, teal, grey); fill tinted (default), solid or outline; anything unknown falls back to the kind's. `MetaFields` (shared by the gear dialog and the Aliases drawer) adds `Search icons` with a results grid, `Colour` and `Fill`; the drawer adds `Show in nav bar`. A Save keeps stored values the app doesn't know; they are checked only when drawn.
+- The Aliases table: a ⋮⋮ handle per row (`Drag to reorder`; the chain admin, on an Aliases with `metas()`). Dropping on another row moves it there (`moved(xs, from, to)`, a pure function) and calls `ws.reorder` with the table's new order, then re-reads, so the grid follows. The Name cell links to the contract's app (`place()`); the rest of the row opens the drawer.
+- Nav: under Contracts, the selected chain's contracts with `nav: true`, in display order, each its `ContractIcon` and label, linking to its app (`navPins`).
+- The Lucide set (`lucide`, ISC) is its own chunk. A failed load is not cached: the icon shows the kind's, the picker says `Couldn't load icons.`, and the next focus of `Search icons` retries.
+
+Approaches:
+- A. Lucide, loaded on demand (chosen with Aaron's approval of the design): thousands of searchable icons, no cost until used.
+- B. A hand-picked set of extra paths in the app: small, but far fewer icons and no real search.
+
+## Decision
+Lucide on demand, meta keys in Aliases, one `reorder` write (approach A). Claude's calls:
+- Lucide names come from its export names (PascalCase, aliases included) turned to kebab case; for names with digits this can differ from Lucide's file names (`arrow-down-01`, not `arrow-down-0-1`), but it round-trips within the app.
+- The set is loaded on demand: by the picker when `Search icons` is focused, and by `ContractIcon` only for a contract that uses a Lucide icon.
+- Drag uses native HTML5 drag and drop, no library; the handle carries the row index under an app-specific type, so text or files dragged in are ignored. Keyboard users keep the drawer's Move up / Move down.
+- Pins are per chain (stored in that chain's Aliases meta), not per device.
+
+## Consequences
+- No contract change and no fresh deploy; chains without `metas()` offer none of this (no handles, no drawer fields, no pins).
+- Pins show once the selected chain's contracts have been read (the Contracts view reads them); until then the nav shows none.
+- A reorder of many contracts sends one `setMeta` per changed position in one submit (the router's cap, as `move`).
+- Design `docs/superpowers/specs/2026-12-01-contract-look-design.md`, plan `docs/superpowers/plans/2026-12-01-plan52-contract-look.md`.
+- approver: Aaron, for the design and Lucide. The calls listed as Claude's above are Claude's, not approved by Aaron.
