@@ -2427,3 +2427,53 @@ The index in Aliases (approach A). Claude's calls:
 - Names already written in Key entries don't change on a rename; chains record the wallet's id.
 - Design `docs/superpowers/specs/2026-12-01-key-use-design.md`, plan `docs/superpowers/plans/2026-12-01-plan50-key-use.md`.
 - approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0046
+title: "Display metadata in Aliases: label, icon and order"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, contracts, architecture
+decision: alias-meta
+---
+
+## Goal
+Each installed contract has a label, an icon and a place in the order, the same for everyone on the chain, shown wherever the app names or lists it, and the chain admin can change them.
+
+## Hypothesis
+If the chain's Aliases keeps a small JSON meta per entry, read in one extra call per chain, then every view can show labels, icons and order without a new contract, and the alias stays the stable key for links and lookups.
+
+## People
+- Aaron: the contract-apps design's plan 42 (approved): Aliases gains `meta`/`setMeta`, the gear's **Rename, icon & position**, up/down arrows on the opened app (no drag and drop yet), and old Aliases keeps working.
+
+## Criteria
+- Removing an alias in the middle keeps `metas()` aligned with `all()`
+- `move` at either end writes nothing; down then up restores the order
+- An old Aliases (no `metas()`): `contracts()` still lists every contract with `meta: {}`; the app hides the gear item
+- Renaming `admins` changes what the grid, breadcrumb, Controls and Key entries' "In key groups" show, but links still use `admins`
+
+## Solution
+- Contracts: Aliases `meta(name) → string`, `setMeta(name, meta)` (`onlyAdmin`; an unknown name reverts `no such alias`) and `metas() → string[]` in `all()` order. `all()` and the `Alias` struct keep their shape; removing an alias clears its meta.
+- Workspace: `ContractView.meta: { label?, icon?, position? }` (always present; `{}` when none, invalid, or `metas()` can't be read). `byPosition` sorts: lower position first, the rest after in Aliases order. `setMeta(id, name, meta)` merges into the stored JSON (unknown keys kept); `move(id, name, -1 | 1)` swaps with the neighbour in that order, in one block, as the chain admin. `metaSupported(id)` is false on an older Aliases. `keyUse` groups carry their `label`.
+- App: one helper, `labelOf(contracts, alias)`, names a contract wherever the app shows one: the grid card, the app's title and breadcrumb, a collection's rows, Controls, Governed by, Permissions, the key drawer's and Key entries' "In key groups", and Used on. Links, URLs and lookups keep the alias. `iconOf` takes the meta's icon when it is one of `TYPES`' ids, else the kind's. The grid (an app sits where its first contract sits) and a collection's rows follow `byPosition`. A collection card keeps its kind's look. The gear's **Rename, icon & position** (first, admin only, hidden when `metaSupported` is false) opens a dialog with **Label** and an **Icon** picker; **Move up** / **Move down** beside the opened app's title (admin only, disabled at the ends).
+- Aliases changed, so a fresh local deploy (`make clear-local`, `make dev-services`).
+
+Approaches:
+- A. Meta in Aliases, keyed by name, read with one `metas()` call (chosen).
+- B. Extend the `Alias` struct: `all()` changes shape and every reader breaks on older chains.
+- C. Keep meta in this browser: not shared, and per-user layouts are a non-goal for now.
+
+## Decision
+Meta in Aliases (approach A). Claude's calls:
+- Metas are keyed by name (`keccak(name)`), not by index, so remove's swap-and-pop can't misalign them; `metas()` returns them in `all()` order.
+- The first `move` renumbers every contract: each gets its index in the current order as its position, and only the ones that change are written (after that, just the two swapped). Swapping two positions alone is wrong while others have none.
+- The Aliases deploy gas went from 1.5M to 3M (the contract grew).
+- A chain with no Aliases yet counts as supporting meta (`metaSupported` true): its first install deploys the current Aliases.
+- The arrows also need `metaSupported`, like the gear item; the dialog stores no icon when the kind's own is picked; a blank label clears it.
+
+## Consequences
+- Chains with an older Aliases keep working without metadata: labels are alias names, no gear item and no arrows, no refusal message. A fresh local deploy gets the new Aliases.
+- The first move on a chain with many contracts sends one `setMeta` per contract in one submit.
+- Moving is over all contracts' order, so moving a single past a collection's contract moves it past that collection's card only when that contract was the collection's first.
+- Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md` (Plan 42), plan `docs/superpowers/plans/2026-12-01-plan42-alias-meta.md`.
+- approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.
