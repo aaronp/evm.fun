@@ -1387,6 +1387,25 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: deploy keeps the chain
+- id: t-207
+- parent: t-151
+- tags: chains, worker, size-S
+- history:
+  - Doing @ 2026-12-01T06:00:00Z by Claude
+
+```md
+Check against a local worker (`make clear-local`, `make dev-services`, then `make e2e-node`) that deploying keeps the chain's own contracts. Plan 47; ADR-0042.
+```
+
+```dod
+- [ ] make e2e-node passes against the local worker
+- [ ] Deploy a local chain with admins, a reader and identity set up: after deploy the same admins, reader, identity and sessions are in force; no "copy names" step
+- [ ] A deploy with a bad or used code is refused; the local chain is unchanged
+- [ ] Playground: deploy a plain chain with a code issued on root's Onboarding (Cloud panel); its key is the chain's admin
+- [ ] Playground: a deploy that fails after the code is redeemed retries without a new code
+```
+
 ### Browser check: the same on every chain
 - id: t-206
 - parent: t-151
