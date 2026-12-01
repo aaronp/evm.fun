@@ -2,6 +2,7 @@
 import type { Address } from 'viem'
 import type { KeyGroupView } from '@evmb/workspace'
 import { WalletError, type KeyInfo } from '@mychain/signer'
+import { labelOf } from '../contracts/view'
 import { cancelled, text } from '../state'
 
 export type KeyRow = { address: Address; label?: string; algorithm: string; name: string; groups: string }
@@ -9,7 +10,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /**
  * Each of a wallet's `keys` with, from the chain's KeyGroup entries listing it, the first entry's algorithm and name and
- * every listing group's name; `—` when no group lists it; blanks when `groups` is undefined (no chain, or not read).
+ * every listing group's label; `—` when no group lists it; blanks when `groups` is undefined (no chain, or not read).
  * The wallet's own `label` (This browser: the key's protection) rides along.
  */
 export function keyRows(keys: KeyInfo[], groups: KeyGroupView[] | undefined): KeyRow[] {
@@ -19,7 +20,7 @@ export function keyRows(keys: KeyInfo[], groups: KeyGroupView[] | undefined): Ke
     const listing = groups.filter((g) => g.keys.some((k) => same(k.key, address)))
     const first = listing[0]?.keys.find((k) => same(k.key, address))
     if (!first) return { ...key, algorithm: '—', name: '—', groups: '—' }
-    return { ...key, algorithm: first.algorithm || '—', name: first.name || '—', groups: listing.map((g) => g.name).join(', ') }
+    return { ...key, algorithm: first.algorithm || '—', name: first.name || '—', groups: listing.map((g) => labelOf([g], g.name)).join(', ') }
   })
 }
 

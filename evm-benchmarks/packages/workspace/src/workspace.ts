@@ -708,7 +708,8 @@ export class Workspace {
   /**
    * Move `name` past its neighbour in display order (`dir` -1 up: inserted just before it; 1 down: swapped with it) on chain `id`, as
    * the chain admin, in one block; with `among`, the neighbour is the next name in it (others skipped, e.g. the app's visible list). Every contract gets its index
-   * as its position, and only those whose position changes are written: after the first move, just the two swapped. At an end
+   * as its position, and only those whose position changes are written (two for an adjacent move; an up-move past skipped names
+   * rewrites every contract between the two places). At an end
    * (of `among`): nothing, no write.
    */
   async move(id: string, name: string, dir: -1 | 1, among?: string[]): Promise<void> {
@@ -724,6 +725,7 @@ export class Workspace {
   }
 
   /** setMeta calls on chain `id`'s Aliases, from me (the chain admin), as uninstall's remove. */
+  // ponytail: one setMeta tx per change in one submit; the router caps a submit at MAX_SUBMIT_TXS = 256, so a first move on a chain with more contracts fails; batch when that matters
   private async writeMetas(id: string, purpose: string, ms: { name: string; meta: Meta }[]): Promise<void> {
     await this.unlock(purpose, id)
     const aliases = (await this.aliasesOf(id))!
@@ -836,7 +838,7 @@ export class Workspace {
             call<Address[]>(f, me, aliases, Aliases.abi as Abi, 'groupsOf', [key]).catch((e) => { if (absent(e)) return []; throw e }),
           ])
           const e = has ? await call<Entry>(f, me, entries!, KeyEntries.abi, 'entry', [key]) : undefined
-          const groups = cs.filter((g) => isKeyGroup(g) && held.some((h) => same(h, g.address))).map((g) => ({ name: g.name, ...(g.meta.label && { label: g.meta.label }), address: g.address }))
+          const groups = cs.filter((g) => isKeyGroup(g) && held.some((h) => same(h, g.address))).map((g) => ({ name: g.name, ...(g.meta.label?.trim() && { label: g.meta.label.trim() }), address: g.address }))
           return { chain: id, name, ...(e && { entry: { name: e.name, walletId: e.walletId } }), groups }
         })
       } catch (e) {

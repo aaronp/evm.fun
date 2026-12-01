@@ -293,6 +293,9 @@ describe('delete a key', () => {
     expect(confirmText(A, ['admins', 'ops'], 'dev')).toBe(`${base} It's in admins, ops on dev.`)
     expect(groupNames([grp], A.toUpperCase().replace('0X', '0x'))).toEqual(['admins'])
     expect(groupNames([grp], B)).toEqual([])
+    // plan 42: by label, in the drawer and the Keys table
+    expect(groupNames([{ ...grp, meta: { label: 'Admins team' } }], A)).toEqual(['Admins team'])
+    expect(keyRows([{ address: A } as never], [{ ...grp, meta: { label: 'Admins team' } }])[0]!.groups).toBe('Admins team')
   })
   test('the row button: full-address label, Delete key title; disabled with the reason for the last key', () => {
     const on = renderToStaticMarkup(createElement(DeleteButton, { address: A, last: false, onClick() {} }))

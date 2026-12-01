@@ -232,7 +232,7 @@ export function ChainKeysCard(p: {
           cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(ownKeyConfirm(p.chain, p.me!, remove).onConfirm, () => setConfirm(undefined))} onClose={() => setConfirm(undefined)} />
       )}
       {confirm === 'group' && g && p.onRemoveGroup && (
-        <Modal title={`Remove key group ${g.name}?`} intro={`It’s unlisted from ${p.chain}; its contract stays on the chain.`}
+        <Modal title={`Remove key group ${labelOf([g], g.name)}?`} intro={`It’s unlisted from ${p.chain}; its contract stays on the chain.`}
           cancelLabel="Keep it" confirmLabel="Remove group" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(p.onRemoveGroup!, () => setConfirm(undefined))} onClose={() => setConfirm(undefined)} />
       )}
     </section>

@@ -66,6 +66,9 @@ test('createKeyGroup and setupIdentity groups report to the chain’s Aliases', 
   // plan 42: a group's label comes along
   await ws.setMeta(id, 'crew', { label: 'Crew team' })
   expect((await ws.keyUse(X))[0]!.groups).toEqual([{ name: 'crew', label: 'Crew team', address: await at('crew') }])
+  // a whitespace-only label falls back to the alias, as labelOf does
+  await ws.setMeta(id, 'crew', { label: '  ' })
+  expect((await ws.keyUse(X))[0]!.groups).toEqual([{ name: 'crew', address: await at('crew') }])
 }, 60_000)
 
 test('setupChain’s admins report to the chain’s Aliases', async () => {

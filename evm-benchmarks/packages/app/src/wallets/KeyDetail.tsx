@@ -5,6 +5,7 @@ import type { KeyGroupView, KeyUse } from '@evmb/workspace'
 import type { Mechanism } from '@evmb/keys'
 import { ProtectionMenu, useDismiss } from '../keys/GenerateButton'
 import { mechanismOfLabel } from '../keys/protection'
+import { labelOf } from '../contracts/view'
 import { NavLink } from '../shell/NavLink'
 import { Drawer } from '../shell/Drawer'
 import { Modal } from '../shell/Modal'
@@ -15,9 +16,9 @@ import type { KeyRow } from './view'
 
 export const LAST_KEY = 'This browser needs at least one key.'
 
-/** The names of `chain`'s key groups listing `address`. */
+/** The labels of `chain`'s key groups listing `address`. */
 export const groupNames = (groups: KeyGroupView[] | undefined, address: string) =>
-  (groups ?? []).filter((g) => g.keys.some((k) => k.key.toLowerCase() === address.toLowerCase())).map((g) => g.name)
+  (groups ?? []).filter((g) => g.keys.some((k) => k.key.toLowerCase() === address.toLowerCase())).map((g) => labelOf([g], g.name))
 
 /** The confirm's copy; the groups sentence only when the key is in key groups on `chain`. */
 export const confirmText = (address: string, names: string[], chain?: string) =>

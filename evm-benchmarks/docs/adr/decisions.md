@@ -2466,7 +2466,7 @@ Approaches:
 ## Decision
 Meta in Aliases (approach A). Claude's calls:
 - Metas are keyed by name (`keccak(name)`), not by index, so remove's swap-and-pop can't misalign them; `metas()` returns them in `all()` order.
-- The first `move` renumbers every contract: each gets its index in the current order as its position, and only the ones that change are written (after that, just the two swapped). Swapping two positions alone is wrong while others have none.
+- The first `move` renumbers every contract: each gets its index in the current order as its position, and only those whose position changes are written (two for an adjacent move; an up-move past skipped names rewrites every contract between the two places). Swapping two positions alone is wrong while others have none.
 - The Aliases deploy gas went from 1.5M to 3M (the contract grew).
 - A chain with no Aliases yet counts as supporting meta (`metaSupported` true): its first install deploys the current Aliases.
 - The arrows also need `metaSupported`, like the gear item; the dialog stores no icon when the kind's own is picked; a blank label clears it (a whitespace-only one shows the alias); a label is at most 40 characters in the dialog.
