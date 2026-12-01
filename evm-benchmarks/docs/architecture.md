@@ -44,8 +44,11 @@ Date: 2026-11-28 · Status: draft · Related: [`identity.md`](identity.md), ADRs
 
 ## Entities (the source of truth)
 
-How access resolves to keys and wallets. A contract's rule points at a **key set**; a key set resolves to keys; each
-key records which wallet holds it. The app reaches a wallet only by its id.
+Drawn from what is built (plan 46), not from the plans. Every contract below can be installed on any chain; the
+contracts, not where the chain runs, decide who may act. A chain's governance starts at **ChainAccess**: its `admin` is
+the `admins` KeyGroup (set in the bootstrap), and ChainAccess's admin may change itself, Aliases, readers, writers,
+deployers and invites. A contract's rule points at a **key set**; a key set resolves to keys; each key records which
+wallet holds it. The app reaches a wallet only by its id.
 
 ```mermaid
 erDiagram
@@ -53,32 +56,61 @@ erDiagram
   WALLET ||--o{ KEY : "holds (walletId)"
   WALLET |o--o| KEY_GENERATOR : "may offer (plan 36)"
   WALLET |o--o| KEY_STORE : "may offer (plan 36)"
+  CHAIN ||--|| CHAIN_ACCESS : "has one"
+  CHAIN ||--|| ALIASES : "has one (inventory)"
+  ALIASES ||--o{ CONTRACT : "lists by name and recipe"
+  CHAIN_ACCESS }o--|| KEY_GROUP : "admin = admins"
+  CHAIN_ACCESS |o--o| SESSION : "sessions (identity)"
+  ALIASES }o--|| CHAIN_ACCESS : "onlyAdmin asks isAdmin"
   KEY_GROUP ||--|{ KEY : "holds (addresses only)"
-  KEY_ENTRIES ||--o{ KEY : "records metadata (plan 38)"
-  POLICY ||--o{ RULE : "holds (plan 38)"
-  IDENTITY ||--o{ KEY_SET : "answers allows (plan 39)"
-  PROFILE |o--|| IDENTITY : "points at (plan 40)"
-  KEY_SET ||--o{ KEY : "resolves to"
   KEY_GROUP |o--|| KEY_SET : "is a"
   ALLOW_LIST |o--|| KEY_SET : "is a"
-  CONTRACT ||--o{ RULE : "guarded by (plan 35)"
+  KEY_SET ||--o{ KEY : "resolves to"
+  POLICY ||--o{ RULE : "holds"
   RULE }o--|| KEY_SET : "allows"
-  CHAIN ||--o{ CONTRACT : "lists (Aliases)"
-  CONTRACT }o--o| POLICY : "guarded by"
+  KEY_ENTRIES }o--|| POLICY : "guarded by"
+  KEY_ENTRIES ||--o{ KEY : "records metadata"
+  PROFILE }o--|| KEY_GROUP : "me, onlyMe"
+  SESSION }o--|| PROFILE : "profile.me, onlyMe"
+  ONBOARDING }o--|| KEY_SET : "issuers (IAllows)"
+  HTTP_API }o--|| CONTRACT : "serves target's views"
+  TOKEN }o--|| KEY : "owner"
+  IDENTITY ||--o{ KEY_SET : "answers allows (not built, plan 39)"
 
   WALLET { string id "opaque, app-local" string label }
   KEY_GENERATOR { string algorithms "generate({ algorithm })" }
   KEY_STORE { string import "the wallet takes the secret on its own screen" }
   KEY { address key string algorithm string name string walletId "Key Entries; empty = default" uint addedAt }
-  KEY_GROUP { address address "Aliases kind key-group; members only, no metadata" }
-  KEY_ENTRIES { address address "Aliases keys; one per chain; guarded by POLICY" }
-  POLICY { address address "Aliases policy; (contract, action) to key set" }
-  IDENTITY { string note "plan 39: a KeyGroup or other Identities" }
-  PROFILE { string note "plan 40: metadata and named groups; points at an Identity" }
+  CHAIN_ACCESS { address admin "the deployer at construction; the bootstrap sets it to admins; onlyAdmin" }
+  ALIASES { address access "constructor(access_); register/remove onlyAdmin via ChainAccess.isAdmin" }
+  KEY_GROUP { address address "kind key-group; self-governing: onlyMember add/remove; admins and me are instances" }
+  KEY_ENTRIES { address address "alias keys; one per chain; Guarded by POLICY" }
+  POLICY { address address "alias policy; (contract, action) to key set; bootstrap key sets the first rule" }
+  PROFILE { address address "alias profile; onlyMe: me's members edit metadata and named groups" }
+  SESSION { address address "alias sessions; onlyMe: me's members approve and revoke site keys" }
+  ONBOARDING { address address "issuers (IAllows) issue and revoke codes; anyone redeems a code" }
+  HTTP_API { address address "its admin sets editors and callers" }
+  TOKEN { address address "MintableToken; owner mints" }
+  ALLOW_LIST { address address "IAllows; members add and remove (onlyMember)" }
+  IDENTITY { string note "not built (plan 39): a KeyGroup or other Identities" }
   KEY_SET { address address "IAllows: is this signer one of these keys?" }
   RULE { address contract bytes4 action "selector, or READ/WRITE" }
-  CONTRACT { string name "Aliases" string kind }
+  CONTRACT { string name "Aliases entry" string kind "found by its recipe" }
 ```
+
+**Where a chain runs.** The contracts decide; where a chain runs only changes the transport. A local chain is a dump in
+the browser (calls are sent into it); a deployed or shared chain is reached through the worker. Both give the same
+answer to "may this key act?", because both read the chain's own ChainAccess, Aliases, Policy and key groups, and
+every kind can be offered on every chain and is refused only by the contracts. The worker has one special case: it
+creates a chain when a code is redeemed against **root's** Onboarding (the code hashes, remaining uses and ttl pass
+on chain). Known limit until plan 47: deploying a local chain creates a new ChainAccess and Aliases on the worker with
+the deploying key as admin, so `admins` governs a chain only while it is local (ADR-0041).
+
+What a chain holds after `createChain` (workspace bootstrap): ChainAccess and Aliases, then `admins` (KeyGroup with my
+key), `policy` (Policy), `keys` (KeyEntries), the rule chain WRITE to `admins`, my key's entry, and
+`ChainAccess.setAdmin(admins)`. "Set up identity" (`setupIdentity`) adds `me` (KeyGroup), `profile` and `sessions`, then
+`ChainAccess.setSessions`. Everything else (Token, Onboarding, HttpApi, more KeyGroups, market kinds) is installed from
+`apps/kinds.ts`.
 
 - **Wallet**: registered in the app with `createWallets().register(id, impl, label)`; how it signs (this browser,
   a popup wallet, later a library or a phone) is invisible to the app. A wallet may also offer a
@@ -87,10 +119,10 @@ erDiagram
   groups) lives on chain (Key Entries), never in the wallet.
 - **Key**: an address; its metadata (name, algorithm, wallet id, added) is one entry in **Key Entries**. A key with no entry is unregistered.
 - **Key Entries** (plan 38): one per chain, guarded by the Policy; register, update, remove.
-- **KeyGroup**: member addresses only, no metadata. Today each governs itself (members add and remove) until plan 39.
+- **KeyGroup**: member addresses only, no metadata. Each governs itself (`onlyMember` adds and removes); `admins` governs the chain through ChainAccess.
 - **Policy** (plan 38): rules `(contract, action) -> key set`; `admins` is its default. Only Key Entries and the Policy itself are guarded until plan 39.
 - **`admins` vs `me`**: `admins` is the chain's governing KeyGroup. `me` stops being an Aliases name and becomes the Profile's identity (plan 40); plan 38 leaves the `me`-alias code alone.
-- **Identity** (plan 39) and **Profile** (plan 40) are not built yet.
+- **Identity** (plan 39) is `not built (plan 39)`; **Profile** and **Sessions** are built: `onlyMe`, where `me` is a KeyGroup, installable on any chain.
 - **Key set**: anything answering `IAllows.allows(caller)`: KeyGroup, AllowList; later Session keys, any-of groups.
 - **Rule** (plan 35, Policy built in plan 38): a contract's action points at a key set.
 - **Contracts as apps** (plan 41, ADR-0038): the app's one list of contract **kinds** (`app/src/apps/kinds.ts`, ids = recipe ids) says what a chain can install and how an installed contract looks and opens. **Aliases is the inventory**: an installed app is an Aliases entry, its kind found by the entry's recipe (never by its name); an unknown recipe is Custom and opens on Read & write. Uninstall removes only the entry (the contract stays); the chain's own names (`me`, `admins`, `policy`, `keys`, `profile`, `sessions`) can't be removed.

@@ -2192,3 +2192,49 @@ contracts-decide. Claude's calls: Generate (and Import) no longer switch "You" (
 - A cloud chain's `adminOf` is signed reads through the worker (`info`, then `POST call` eth_calls to Aliases and ChainAccess), not a state download.
 - Design `docs/superpowers/specs/2026-11-30-contracts-decide-design.md`, plan `docs/superpowers/plans/2026-11-30-plan44-contracts-decide.md`.
 - approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0041
+title: "The same on every chain"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, contracts, architecture
+decision: same-on-every-chain
+---
+
+## Goal
+The smart contracts hold the logic, and the app behaves the same on a local, deployed or shared chain; "deployment" depends only on whether the deploying key can redeem an access code against root's Onboarding.
+
+## Hypothesis
+If every contract kind is offered on every chain and only the contracts refuse, and the app reads a chain through one path whose transport (dump or worker) can't change the answer, then a screen that branched on `ChainRecord.status` or on `chain.id === 'root'` has nothing left to branch on, and a chain never loses a feature because of where it runs.
+
+## People
+- Aaron: "We really need to get to a simple place, where the smart contracts hold the logic, and our 'deployment' logic only depends on whether the deploying contract is able to successfully redeem an access code against an onboarding contract: that the on-chain check logic passes (the code hashes and remaining allocations and ttl all pass)."
+
+## Criteria
+- A local chain: Set up identity installs Profile and Sessions; the Identity card shows keys; site approvals list it
+- Root's chain page shows Identity and Access like any chain, governed by its ChainAccess
+- A grant on a local chain lands in the dump's ChainAccess; its Access list is read from there
+- Signing with another wallet's key on a local chain signs with that key, not "You"
+- Onboarding installs on any chain; on a non-root one its view says `The server accepts codes only from root's Onboarding.`
+
+## Solution: audit the where-it-runs branches and remove them
+- Entity diagram (`docs/architecture.md`) redrawn from the contracts and the workspace bootstrap; Identity marked `not built (plan 39)`.
+- Fixed in plan 46 (audit smells #2 to #11): `lookup` no longer returns null on a local chain and reads `access` from the chain; Profile and Sessions are no longer `can: cloud`; the app loads identity for every chain; the Identity card and its `Identity needs a cloud chain.` copy are gone; Identity and Access are no longer hidden on root or on local chains; `access`, `grant`, `revoke`, `accessTxs` and `groupAdmin` work on a local chain through the dump (`calls`); the approval page lists root and local chains; `act` on a local chain honours `signWith` and the eligible-key check; the wallet page loads key groups for every chain; Onboarding installs on any chain (`Onboarding can only be installed on Root.` is gone).
+- Approved exceptions (no branch on status or root id beyond these): root's Onboarding as the code issuer; opening someone else's chain (needs the worker); the `unfinished` install refusal; presence fields (`seenAt`, `behind`), shown `—` on a local chain; and `Works after you deploy.` on the API page's copyable URL and on site approvals (a worker URL, a worker-side origin check), where a local chain keeps Try it.
+
+Pros:
+- One answer per question, from the contracts; the local chain is a full chain
+- Less code that has to be kept in step with the worker
+
+Cons:
+- Until plan 47, deploying a local chain still creates a new ChainAccess and Aliases with the deploying key as admin, so local `admins` and grants don't carry over
+
+## Decision
+same-on-every-chain. The deploy half, the worker keeping the chain's own ChainAccess and Aliases so that deploy depends only on redeeming a code against root's Onboarding, lands in plan 47 (not in this plan). Claude's calls: the wording `Works after you deploy.` and `The server accepts codes only from root's Onboarding.`; presence columns show `—` on a local chain; keeping Try it on a local chain's API; the list of approved exceptions above.
+
+## Consequences
+- Known limit (unchanged until plan 47): deploy replaces the chain's ChainAccess and Aliases (risk R71).
+- Supersedes the "cloud only" notes for Identity in the app and workspace READMEs.
+- Plan `docs/superpowers/plans/2026-12-01-plan46-same-on-every-chain.md`.
+- approver: Aaron, for the principle and the audit items listed (the diagram redraw, every kind on every chain, smells #2 to #11). The calls listed as Claude's above are Claude's, not approved by Aaron.
