@@ -1387,6 +1387,26 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: the same on every chain
+- id: t-206
+- parent: t-151
+- tags: contracts, web, size-S
+- history:
+  - Doing @ 2026-12-01T04:00:00Z by Claude
+
+```md
+Check in a real browser that a local chain and root behave like any chain. Plan 46; ADR-0041. Known limit until plan 47: deploying a local chain drops its identity/sessions and access grants (set up identity again after deploy).
+```
+
+```dod
+- [ ] A local chain offers Profile, Sessions and Onboarding under Available; Set up identity works there and the Identity card shows keys
+- [ ] Root's chain page shows Identity and Who has access
+- [ ] Grant and revoke a reader on a local chain; Copy link shows "Works after you deploy. Access you grant here doesn't carry over yet."
+- [ ] Sign with another wallet's key on a local chain: that key signs
+- [ ] The Approve page lists local chains with "Works after you deploy and set up identity there."
+- [ ] A local API's URL says "Works after you deploy."; Try it works
+```
+
 ### Browser check: delete a key from This browser
 - id: t-205
 - parent: t-151
