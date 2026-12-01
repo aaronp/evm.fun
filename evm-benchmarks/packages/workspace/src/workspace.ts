@@ -705,13 +705,16 @@ export class Workspace {
   }
 
   /**
-   * Swap `name` with its neighbour in display order (`dir` -1 up, 1 down) on chain `id`, as the chain admin, in one block. Every
-   * contract gets its index as its position, and only those whose position changes are written: after the first move, just the
-   * two swapped. At an end: nothing, no write.
+   * Swap `name` with its neighbour in display order (`dir` -1 up, 1 down) on chain `id`, as the chain admin, in one block; with
+   * `among`, the neighbour is the next name in it (others skipped, e.g. the app's visible list). Every contract gets its index
+   * as its position, and only those whose position changes are written: after the first move, just the two swapped. At an end
+   * (of `among`): nothing, no write.
    */
-  async move(id: string, name: string, dir: -1 | 1): Promise<void> {
-    const cs = byPosition(await this.contracts(id)), i = cs.findIndex((c) => c.name === name), j = i + dir
+  async move(id: string, name: string, dir: -1 | 1, among?: string[]): Promise<void> {
+    const cs = byPosition(await this.contracts(id)), i = cs.findIndex((c) => c.name === name)
     if (i < 0) throw new Error('no such alias')
+    let j = i + dir
+    while (among && j >= 0 && j < cs.length && !among.includes(cs[j]!.name)) j += dir
     if (j < 0 || j >= cs.length) return
     ;[cs[i], cs[j]] = [cs[j]!, cs[i]!]
     await this.writeMetas(id, `Move ${name}`, cs.flatMap((c, k) => (c.meta.position === k ? [] : [{ name: c.name, meta: { ...c.meta, position: k } }])))

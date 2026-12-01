@@ -272,7 +272,7 @@ export function App() {
     const id = contractsId
     ws.metaSupported(id).then((ok) => { if (live) setMetaOk({ id, ws, ok }) }, () => { if (live) setMetaOk({ id, ws, ok: false }) })
     return () => { live = false }
-  }, [ws, contractsId, reread.signin])
+  }, [ws, contractsId, reread.signin, reread.contracts])
   const meta = metaOk && metaOk.id === chain?.id && metaOk.ws === ws ? metaOk.ok : undefined
   const canInstall = mineNow?.ok
   // why I can't install, in one precedence: the chain's reason, else Sign in to add (signed out), else no Deploy permission

@@ -6,7 +6,7 @@ import { zeroAddress } from 'viem'
 import type { ChainRecord, ContractView, Workspace } from '@evmb/workspace'
 import { ActivityPanel } from '../src/apps/ActivityPanel'
 import { EventsPanel } from '../src/contracts/ContractDetail'
-import { AppView, GovernedBy, studioDraft, urlPanel, writeRule } from '../src/apps/AppView'
+import { AppView, GovernedBy, moveAmong, studioDraft, urlPanel, writeRule } from '../src/apps/AppView'
 import { GearMenu } from '../src/apps/GearMenu'
 import { PermissionsPanel } from '../src/apps/PermissionsPanel'
 import { MetaDialog } from '../src/apps/MetaDialog'
@@ -188,19 +188,24 @@ describe('display metadata (plan 42)', () => {
     // none chosen: the kind's
     expect(html(<MetaDialog c={kv} onSave={async () => {}} onClose={noop} />)).toMatch(/aria-checked="true"[^>]*aria-label="Custom"/)
   })
-  test('Move up / Move down beside the title: the admin only, on a chain that keeps metadata; disabled at the ends', () => {
-    const list = [kv, admins, tok]
+  test('Move up / Move down move within what the user sees: a collection\'s rows, else the grid\'s apps; disabled at the ends', () => {
+    const b = (name: string, id: string, n: number) => view(name, `builtin:${id};sha256=${SHA}`, n)
+    const keys = b('keys', 'key-entries', 1), g1 = b('g1', 'key-group', 2), policy = b('policy', 'policy', 3), g2 = b('g2', 'key-group', 4)
+    const list = [keys, g1, policy, g2, kv]
+    // a single between the two groups is skipped; the grid moves by each app's first contract
+    expect(moveAmong(list, 'g2')).toEqual(['g1', 'g2'])
+    expect(moveAmong(list, 'policy')).toEqual(['keys', 'g1', 'policy', 'kv'])
     const arrows = (c: ContractView, o: Partial<Parameters<typeof AppView>[0]> = {}) => app({ c, installed: list, canAdd: true, meta: true, ...o })
     const disabled = (h: string, a: string) => new RegExp(`aria-label="${a}"[^>]*disabled`).test(h)
-    expect(disabled(arrows(kv), 'Move up')).toBe(true); expect(disabled(arrows(kv), 'Move down')).toBe(false)
-    expect(disabled(arrows(admins), 'Move up')).toBe(false); expect(disabled(arrows(admins), 'Move down')).toBe(false)
-    expect(disabled(arrows(tok), 'Move up')).toBe(false); expect(disabled(arrows(tok), 'Move down')).toBe(true)
+    expect(disabled(arrows(g2), 'Move up')).toBe(false); expect(disabled(arrows(g2), 'Move down')).toBe(true)
+    expect(disabled(arrows(g1), 'Move up')).toBe(true); expect(disabled(arrows(g1), 'Move down')).toBe(false)
+    expect(disabled(arrows(keys), 'Move up')).toBe(true); expect(disabled(arrows(policy), 'Move up')).toBe(false)
     // the ends follow position, not Aliases order
-    const first = at(tok, { position: 0 })
-    expect(disabled(arrows(first, { installed: [kv, admins, first] }), 'Move up')).toBe(true)
-    expect(arrows(kv, { canAdd: false })).not.toContain('Move up')
-    expect(arrows(kv, { canAdd: undefined })).not.toContain('Move up')
-    expect(arrows(kv, { meta: false })).not.toContain('Move up')
+    const first = at(g2, { position: 0 })
+    expect(disabled(arrows(first, { installed: [keys, g1, policy, first, kv] }), 'Move up')).toBe(true)
+    expect(arrows(keys, { canAdd: false })).not.toContain('Move up')
+    expect(arrows(keys, { canAdd: undefined })).not.toContain('Move up')
+    expect(arrows(keys, { meta: false })).not.toContain('Move up')
   })
   test('Governed by names the group by its label; the link opens its alias', () => {
     const h = html(<GovernedBy gov={{ keySet: admins.address, alias: 'admins' }} installed={[at(admins, { label: 'Admins team' })]} onOpen={noop} />)

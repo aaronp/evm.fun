@@ -3,7 +3,7 @@ import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { keccak256, toHex, type Abi, type Address, type Hex } from 'viem'
 import { compileInWorker } from '@evmb/solc'
 import { KeyEntries, Policy } from '@evmb/contracts'
-import { absent, byPosition, defaultMapping, mappingText, parseRecipe, type ChainRecord, type ContractView, type Draft, type EventView, type Workspace } from '@evmb/workspace'
+import { absent, defaultMapping, mappingText, parseRecipe, type ChainRecord, type ContractView, type Draft, type EventView, type Workspace } from '@evmb/workspace'
 import { ApisCard } from '../apis/ApisCard'
 import { apiName, apisFor, ownRoutes } from '../apis/view'
 import { AbiPanel, EventsPanel, ReadWritePanel } from '../contracts/ContractDetail'
@@ -17,7 +17,7 @@ import { resolveAbi, type Resolved } from '../studio/resolve'
 import { C, FONT, R, link, short } from '../theme'
 import { ActivityPanel } from './ActivityPanel'
 import { GearMenu, type GearItem, type Panel } from './GearMenu'
-import { iconOf, labelOf } from './group'
+import { groupApps, iconOf, labelOf } from './group'
 import { kindOf, kinds, type Kind, type Market } from './kinds'
 import { MetaDialog } from './MetaDialog'
 import { PermissionsPanel } from './PermissionsPanel'
@@ -51,6 +51,16 @@ export function GovernedBy(p: { gov?: { keySet: Address; alias?: string } | null
     : <span title={g.keySet} style={{ fontFamily: FONT.mono }}>{short(g.keySet)}</span>}</p>
 }
 
+/**
+ * What `name` moves among, as the user sees it (display order): its collection's rows when it's an instance, else the grid's
+ * apps, each by its first contract.
+ */
+export function moveAmong(installed: ContractView[], name: string, market?: Market): string[] {
+  const apps = groupApps(installed, market)
+  const mine = apps.find((e) => 'collection' in e && e.collection.some((x) => x.name === name))
+  return mine && 'collection' in mine ? mine.collection.map((x) => x.name) : apps.map((e) => ('single' in e ? e.single.name : e.collection[0]!.name))
+}
+
 /** `c`'s source as a new draft (`from` its recipe): a built-in's flattened Solidity, a marketplace entry's or this browser's draft; else undefined. */
 export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof fetch, sources = builtinSources): Promise<NewDraft | undefined> {
   const r = parseRecipe(c.recipe)
@@ -63,7 +73,7 @@ export async function studioDraft(c: ContractView, drafts: Draft[], f?: typeof f
 
 /**
  * App `c` on `chain`: `Contracts / <label>` (an instance: `Contracts / <collection> / <label>`, the collection a link), its icon and label,
- * Move up and Move down (in `installed`'s display order; when `canAdd` and the chain's Aliases keeps metadata, `meta`), the gear; below, its own view (`body`, else its kind's
+ * Move up and Move down (among what the user sees, `moveAmong`; when `canAdd` and the chain's Aliases keeps metadata, `meta`), the gear; below, its own view (`body`, else its kind's
  * View, else Read & write) or the panel chosen from the gear. `installed`: the chain's contracts (names, APIs, the policy);
  * `onChanged` re-reads them; `onInstalled` after Add API; `onUninstalled` after Uninstall (back to its collection, or the grid); `onStudio` opens a fork in the editor.
  * `panel`: the gear's panel shown (none: its own view, else Read & write), chosen with `onPanel` (App keeps it in the URL); `sel`/`onSel`: its view's selected row (also in the URL).
@@ -135,9 +145,9 @@ export function AppView(p: {
   }
   const type = iconOf(c, p.kind)
   const name = labelOf([c], c.name)
-  // Move up / Move down: my place in the display order; each disabled at its end and while a move is sent
-  const order = byPosition(p.installed), at = order.findIndex((x) => x.name === c.name)
-  const move = (dir: -1 | 1) => { setError(''); setMoving(true); ws.move(chain.id, c.name, dir).then(p.onChanged, (e) => { if (!cancelled(e)) setError(text(e)) }).finally(() => setMoving(false)) }
+  // Move up / Move down: my place among what the user sees (`moveAmong`); each disabled at its end and while a move is sent
+  const among = moveAmong(p.installed, c.name, p.market), at = among.indexOf(c.name)
+  const move = (dir: -1 | 1) => { setError(''); setMoving(true); ws.move(chain.id, c.name, dir, among).then(p.onChanged, (e) => { if (!cancelled(e)) setError(text(e)) }).finally(() => setMoving(false)) }
   const arrow = (dir: -1 | 1, label: string, d: string, off: boolean) => (
     <button type="button" aria-label={label} title={label} disabled={off || moving} onClick={() => move(dir)} className="hov"
       style={{ width: 28, height: 28, border: `1px solid ${C.field}`, borderRadius: R.md, display: 'grid', placeItems: 'center', background: '#FFFFFF', color: off ? C.faint : C.text, cursor: off ? 'default' : 'pointer' }}>
@@ -162,7 +172,7 @@ export function AppView(p: {
           </div>
           {p.canAdd && p.meta && at >= 0 && <div style={{ display: 'flex', gap: 4, flex: 'none' }}>
             {arrow(-1, 'Move up', 'M12 19V5M5 12l7-7 7 7', at === 0)}
-            {arrow(1, 'Move down', 'M12 5v14M19 12l-7 7-7-7', at === order.length - 1)}
+            {arrow(1, 'Move down', 'M12 5v14M19 12l-7 7-7-7', at === among.length - 1)}
           </div>}
         </div>
         <GearMenu open={menu} name={c.name} admin={p.canAdd} meta={p.meta} denied={p.denied} studio={!!got.studio} onToggle={() => setMenu((o) => !o)} onChoose={choose} />

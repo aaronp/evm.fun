@@ -83,6 +83,20 @@ test('move swaps with the neighbour; at an end it writes nothing; down then up r
   expect(new Set(ps).size).toBe(ps.length)
 }, 60_000)
 
+test('move among: the neighbour is the next listed name, others skipped; at the end of among it writes nothing', async () => {
+  const { ws, id, dump } = await chain()
+  const order = async () => (await ws.contracts(id)).sort((a, b) => (a.meta.position ?? Infinity) - (b.meta.position ?? Infinity) || 0).map((c) => c.name)
+  const start = await order(), [a, b] = [start.indexOf('x'), start.indexOf('z')]
+  expect(b - a).toBeGreaterThan(1)
+  const before = await dump()
+  await ws.move(id, 'x', -1, ['x', 'z'])
+  expect(await dump()).toEqual(before)
+  await ws.move(id, 'z', -1, ['x', 'z'])
+  const swapped = [...start]
+  ;[swapped[a], swapped[b]] = ['z', 'x']
+  expect(await order()).toEqual(swapped)
+}, 60_000)
+
 test('an Aliases without metas(): contracts list with meta {}, metaSupported false', async () => {
   const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, blockEnv: { baseFeePerGas: 0n }, engine: await createRevmEngine({ wasm }) })
   const deploy = (c: { abi: unknown; bytecode: unknown }, nonce: number, args?: unknown[]) => A.signTransaction({ type: 'eip1559', maxFeePerGas: 0n, maxPriorityFeePerGas: 0n,

@@ -145,6 +145,8 @@ describe('HTTP APIs', () => {
     expect(card({ canAdd: undefined })).not.toContain('>Add API<')
     expect(card({ apis: [api('kv-public')] })).toContain('>kv-public<')
     expect(card({ apis: [api('kv-public')] })).not.toContain('No APIs yet')
+    // plan 42: by its label
+    expect(card({ apis: [{ ...api('kv-public'), meta: { label: 'Public KV' } }] })).toContain('>Public KV<')
   })
 
   test('the HTTP API kind: its target a required pick of the chain\'s contracts, never an API; routes multi-line', () => {

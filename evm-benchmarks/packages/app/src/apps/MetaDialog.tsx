@@ -20,7 +20,7 @@ export function MetaDialog(p: { c: ContractView; kind?: Kind; onSave(m: Pick<Met
   return (
     <Modal title="Rename, icon & position" intro={`How ${p.c.name} shows on this chain. To move it, use the arrows beside its name.`} error={error}
       confirmLabel="Save" canConfirm={!busy} canClose={!busy} onConfirm={save} onClose={p.onClose}>
-      <label style={S.label}>Label<input type="text" value={label} placeholder={p.c.name} onChange={(e) => setLabel(e.target.value)} style={S.input} /></label>
+      <label style={S.label}>Label<input type="text" value={label} maxLength={40} placeholder={p.c.name} onChange={(e) => setLabel(e.target.value)} style={S.input} /></label>
       <div style={S.label}>Icon
         <div role="radiogroup" aria-label="Icon" style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
           {(Object.keys(TYPES) as ContractType[]).map((t) => (

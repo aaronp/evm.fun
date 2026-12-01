@@ -16,7 +16,7 @@ const direct = (k?: Kind) => !!k && (!!k.single || k.id === 'onboarding')
 const appOf = (c: ContractView, k?: Kind) => (direct(k) ? c.name : !k ? 'other' : k.source === 'market' ? `market:${k.id}` : k.id)
 
 /** Alias `alias`'s label in `cs` (its meta's), else the alias. Links and lookups keep the alias. */
-export const labelOf = (cs: ContractView[], alias: string) => cs.find((c) => c.name === alias)?.meta.label || alias
+export const labelOf = (cs: ContractView[], alias: string) => cs.find((c) => c.name === alias)?.meta.label?.trim() || alias
 /** `c`'s icon: its meta's when a type icon id, else its kind's type (Custom without one). */
 export const iconOf = (c: ContractView, k?: Kind): ContractType => (c.meta.icon && Object.hasOwn(TYPES, c.meta.icon) ? c.meta.icon as ContractType : k?.type ?? 'Custom')
 

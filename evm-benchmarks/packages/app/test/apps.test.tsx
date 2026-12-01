@@ -142,8 +142,8 @@ describe('each built-in kind installs through its workspace call', () => {
 
 describe('the Install dialog', () => {
   const state = { me: undefined, workspace: {}, setNotice: noop, prime: noop } as unknown as AppState
-  const dialog = (id: string) => html(<Ctx.Provider value={state}>
-    <InstallDialog kind={kinds().find((k) => k.id === id)!} chain={root} installed={[...installed, builtin('kv-api', 'http-api', 4)]} market={market} onDone={noop} onClose={noop} />
+  const dialog = (id: string, list = installed) => html(<Ctx.Provider value={state}>
+    <InstallDialog kind={kinds().find((k) => k.id === id)!} chain={root} installed={[...list, builtin('kv-api', 'http-api', 4)]} market={market} onDone={noop} onClose={noop} />
   </Ctx.Provider>)
 
   test('Token needs a name and a symbol; a taken name is refused before any prompt', () => {
@@ -157,6 +157,8 @@ describe('the Install dialog', () => {
     expect(h).toContain('Install HTTP API')
     expect(h).toContain('Choose a contract…')
     expect(h).toContain('>keys</option>')
+    // plan 42: by its label
+    expect(dialog('http-api', [{ ...installed[0]!, meta: { label: 'Signing keys' } }])).toContain('>Signing keys</option>')
     expect(h).not.toContain('>kv-api</option>')
     expect(h).toContain('value="http-api"')
     expect(h).toMatch(/<button type="submit" disabled/)

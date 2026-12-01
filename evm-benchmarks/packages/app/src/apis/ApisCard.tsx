@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { parseMapping, type ContractView } from '@evmb/workspace'
+import { labelOf } from '../apps/group'
 import { card } from '../contracts/view'
 import { cancelled, text } from '../state'
 import { C, FONT, S } from '../theme'
@@ -32,7 +33,7 @@ export function ApisCard(p: {
       {h3('APIs')}
       {p.apis && (p.apis.length
         ? <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            {p.apis.map((a) => <li key={a.name}><button type="button" onClick={() => p.onOpen(a.name)} className="hov" style={{ ...S.secondary(true), minHeight: 36, padding: '0 12px', fontSize: 13, fontFamily: FONT.mono }}>{a.name}</button></li>)}
+            {p.apis.map((a) => <li key={a.name}><button type="button" onClick={() => p.onOpen(a.name)} className="hov" style={{ ...S.secondary(true), minHeight: 36, padding: '0 12px', fontSize: 13, fontFamily: FONT.mono }}>{labelOf(p.apis!, a.name)}</button></li>)}
           </ul>
         : <p style={{ margin: 0, fontSize: 14, color: C.muted }}>No APIs yet</p>)}
       {p.canAdd === false && <div><button type="button" disabled title={p.denied ?? 'You don’t have Deploy permission.'} style={S.secondary(false)}>Add API</button></div>}

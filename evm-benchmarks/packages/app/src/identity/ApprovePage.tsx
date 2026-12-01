@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Abi, Address } from 'viem'
 import { compileInWorker } from '@evmb/solc'
 import { SignInNeeded, abiHash, type ContractView, type SessionRequest, type Workspace } from '@evmb/workspace'
+import { labelOf } from '../apps/group'
 import { UnlockDialog } from '../keys/UnlockDialog'
 import { cancelled, readError, text, useApp } from '../state'
 import { build, useMarket } from '../studio/DeployPage'
@@ -102,7 +103,7 @@ export function ApproveForm(p: {
                       <legend style={legend}>Contract</legend>
                       {opts.map((c) => <label key={c.address} style={check}>
                         <input type="radio" name="contract" checked={pick === c.address} disabled={busy} onChange={() => setPicked(c.address)} />
-                        {c.name} <span style={{ fontFamily: FONT.mono, fontSize: 12, color: C.muted }}>{short(c.address)}</span>
+                        {labelOf(opts, c.name)} <span style={{ fontFamily: FONT.mono, fontSize: 12, color: C.muted }}>{short(c.address)}</span>
                       </label>)}
                       {p.deployName && <label style={check}>
                         <input type="radio" name="contract" checked={pick === 'deploy'} disabled={busy} onChange={() => setPicked('deploy')} />

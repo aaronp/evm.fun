@@ -175,6 +175,10 @@ describe('the approval page', () => {
     expect(h).not.toContain('already a member')
   })
 
+  test('an existing contract is offered by its label (plan 42)', () => {
+    expect(form({ loaded: loaded({ options: [{ ...contract('kv', KV), meta: { label: 'Notes' } }] }) })).toMatch(/name="contract"[^>]*\/>Notes </)
+  })
+
   test('no match: deploy is the choice; no market entry either: nothing to approve', () => {
     expect(form({ loaded: loaded({ options: [] }) })).toMatch(/name="contract" checked=""[^>]*\/>Deploy a new Open key–value store/)
     const none = form({ loaded: loaded({ options: [] }), deployName: undefined })

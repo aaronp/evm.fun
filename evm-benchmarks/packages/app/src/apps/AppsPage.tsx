@@ -92,7 +92,7 @@ export function AppsPage(p: {
                 const [name, sub] = 'single' in e ? [labelOf(p.installed!, e.app), [p.summaries?.[e.app], e.kind.name].filter(Boolean).join(' · ')] : [e.title, e.count]
                 return (
                   <button key={e.app} type="button" className="card" onClick={() => p.onOpen(e.app)} style={{ ...card, background: '#FFFFFF', border: `1px solid ${C.field}`, cursor: 'pointer' }}>
-                    {icon('single' in e ? iconOf(e.single, e.kind) : e.kind?.type ?? 'Custom')}<b style={{ fontSize: 14 }}>{name}</b><small style={small}>{sub}</small>
+                    {icon('single' in e ? iconOf(e.single, e.kind) : e.kind?.type ?? 'Custom')}<b style={{ fontSize: 14, overflowWrap: 'anywhere' }}>{name}</b><small style={small}>{sub}</small>
                   </button>
                 )
               })}

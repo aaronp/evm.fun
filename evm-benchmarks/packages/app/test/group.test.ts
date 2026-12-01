@@ -67,6 +67,7 @@ describe('display metadata (plan 42)', () => {
     const named = [at(builtin('admins', 'key-group'), { label: 'Admins team' }), at(builtin('ops', 'key-group'), { label: '' })]
     expect(labelOf(named, 'admins')).toBe('Admins team')
     expect(labelOf(named, 'ops')).toBe('ops')
+    expect(labelOf([at(builtin('ops', 'key-group'), { label: '  ' })], 'ops')).toBe('ops')
     expect(labelOf(named, 'gone')).toBe('gone')
   })
   test('iconOf: a type icon id, else the kind\'s type, else Custom', () => {
