@@ -9,6 +9,7 @@ import { EditKeyModal } from '../keyentries/RegisterKeyModal'
 import { formatNav } from '../nav'
 import { stillSel } from '../shell/guards'
 import { Modal } from '../shell/Modal'
+import { WalletLink } from '../shell/NavLink'
 import { cancelled, readError, useApp } from '../state'
 import { C, FONT, addedOn, link, short } from '../theme'
 import { SignWith, chosen, type WalletOption } from '../wallets/SignWith'
@@ -60,7 +61,7 @@ export function KeyGroupView({ ws, chain, c, open, refresh, rereadAccess, sel, o
   const shown = (k: KeyView) => (k.registered === false ? '—' : k.walletId || ws.walletOf(k))
   const label = (k: KeyView) => { const id = shown(k); return s.wallets.list().find((w) => w.id === id)?.label ?? id }
   return <KeyGroupBody group={got.group} error={got.error ?? (got.group && got.signersError)}>{got.group && <><KeyGroupMembers key={got.group.address} chain={chain.name} chainId={chain.id} group={got.group} entries={got.entries}
-    me={s.me} walletLabel={label} signers={got.signers} signedOut={!s.signedIn} wallets={s.wallets.list()} onKeys={keysOf}
+    me={s.me} walletLabel={label} walletId={(k) => { const id = shown(k); return s.wallets.list().some((w) => w.id === id) ? id : undefined }} signers={got.signers} signedOut={!s.signedIn} wallets={s.wallets.list()} onKeys={keysOf}
     canEditName={!!got.entrySigners?.length} sel={sel} onSel={(x, replace, ifSel) => { if (!ifSel || stillSel(selRef.current, ifSel)) onSel?.(x, replace) }} onOpenGroup={open}
     onEditEntry={(key) => open(KEYS, key)}
     onAdd={(raw, name, kw, by) => act.add(raw, name, kw, by, c.address as Address)}
@@ -109,11 +110,11 @@ export function Controls(p: { rows?: ControlView[]; error?: string; onOpen(alias
   )
 }
 
-/** `Edit entry`: a link to Key entries on chain `chainId` with `key` selected; a plain click opens it in place (`onGo`). */
-function EditEntry(p: { chainId: string; k: Address; onGo(sel: string): void }) {
+/** `Edit entry` (or `children`): a link to Key entries on chain `chainId` with `key` selected; a plain click opens it in place (`onGo`). */
+function EditEntry(p: { chainId: string; k: Address; onGo(sel: string): void; children?: ReactNode }) {
   const sel = p.k.toLowerCase()
   return <a href={formatNav({ s: 'contracts', on: p.chainId, app: KEYS, sel }, '')} style={{ ...link, fontSize: 13, textDecoration: 'none' }}
-    onClick={(e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); p.onGo(sel) }}>Edit entry</a>
+    onClick={(e) => { if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return; e.preventDefault(); p.onGo(sel) }}>{p.children ?? 'Edit entry'}</a>
 }
 
 /** Add key in a dialog: AddKeyForm's fields (a wallet's keys read on open), keys already in `onChain` left out. `onAdd` rejects with the error. */
@@ -140,6 +141,8 @@ function AddKeyModal(p: { group: string; wallets: WalletOption[]; onKeys(wallet:
  */
 export function KeyGroupMembers(p: {
   chain: string; chainId: string; group: Group; entries?: KeyEntryView[]; me?: Address; walletLabel(k: KeyView): string
+  /** the key's wallet when it's on this device: its Wallet cell links to its page */
+  walletId?(k: KeyView): string | undefined
   signers?: WalletOption[]; signedOut?: boolean; wallets: WalletOption[]; onKeys(wallet: string): Promise<KeyInfo[]>; canEditName?: boolean
   onAdd(raw: string, name: string, keyWallet: string, signWith?: string): Promise<void>; onRemove(key: Address, signWith?: string): Promise<void>
   onEdit(key: Address, name: string, wallet: string, signWith?: string): Promise<void>
@@ -161,8 +164,8 @@ export function KeyGroupMembers(p: {
       </div>
       <Table rows={keys} empty="No keys." add={add} onSelect={(k) => p.onSel(k.key.toLowerCase())} selected={(k) => k === open} columns={[
         { title: 'Name', cell: (k) => <><span style={{ fontSize: 14, ...(k.registered === false ? { color: C.muted } : { fontWeight: 600 }) }}>{k.name}</span>{same(k.key, p.me) && <span style={chip}>This device</span>}</> },
-        { title: 'Key', cell: (k) => <span title={k.key} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(k.key)}</span> },
-        { title: 'Wallet', cell: (k) => p.walletLabel(k) },
+        { title: 'Key', cell: (k) => <span title={k.key}><EditEntry chainId={p.chainId} k={k.key} onGo={p.onEditEntry}><span style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(k.key)}</span></EditEntry></span> },
+        { title: 'Wallet', cell: (k) => { const w = p.walletId?.(k); return w ? <WalletLink id={w}>{p.walletLabel(k)}</WalletLink> : p.walletLabel(k) } },
         { title: 'Added', cell: (k) => addedOn(k.addedAt) },
       ]} rowAction={(k) => <EditEntry chainId={p.chainId} k={k.key} onGo={p.onEditEntry} />} />
       {open && <MemberDetail key={open.key} chain={p.chain} group={g} k={open} entry={p.entries?.find((e) => same(e.key, open.key))} me={p.me}

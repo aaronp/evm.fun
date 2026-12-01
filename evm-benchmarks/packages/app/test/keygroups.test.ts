@@ -128,6 +128,11 @@ describe('Key group app', () => {
     const d = await members({ sel: K2.key.toLowerCase() })
     expect(d.match(/>Edit entry<\/a>/g)?.length).toBe(3)
   })
+  test('each member row links its key to its Key entry, and its wallet (on this device) to the wallet page', async () => {
+    const h = await members({ walletId: (k: KeyView) => (k.walletId === 'this-browser' ? 'this-browser' : undefined) })
+    expect(h.match(new RegExp(`href="\\?s=contracts&amp;on=c1&amp;app=keys&amp;sel=${K1.key.toLowerCase()}"`, 'g'))?.length).toBe(2)
+    expect(h).toMatch(/<a [^>]*href="\?s=wallets&amp;app=this-browser"[^>]*>this-browser<\/a>/)
+  })
   test('Controls: a contract by its alias (a link to its app) and action; the chain-wide rule as all contracts; empty copy', async () => {
     const { Controls } = await import('../src/keygroups/KeyGroupView')
     const W = '0x' as `0x${string}`
