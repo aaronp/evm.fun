@@ -124,3 +124,26 @@ test('rules() lists set rules; clearRule removes', () => setup(async ({read, pol
   expect(await rules()).toEqual([{target: zero, action: WRITE, allows: gA}, {target: T, action: SEL, allows: gC}])
   expect(await read(policy, Policy.abi, 'ruleOf', [T, '0x12345678'])).toBe(gA)
 }), 60_000)
+
+test('rulesFor lists a key set\'s rules through set, replace, move and clear', () => setup(async ({read, policy, p, gA, gB, gC}) => {
+  const rulesFor = (g: Address) => read(policy, Policy.abi, 'rulesFor', [g])
+  const r = (target: Address, action: string, allows: Address) => ({target, action, allows})
+  await p.set(A, zero, WRITE, gA) // chain-wide rule appears under its key set
+  await p.set(A, T, WRITE, gB)
+  await p.set(A, T2, WRITE, gB)
+  await p.set(A, T, SEL, gB)
+  expect(await rulesFor(gA)).toEqual([r(zero, WRITE, gA)])
+  expect(await rulesFor(gB)).toEqual([r(T, WRITE, gB), r(T2, WRITE, gB), r(T, SEL, gB)])
+  await p.set(A, T2, WRITE, gB) // replace with the same key set: no duplicate
+  expect((await rulesFor(gB)).length).toBe(3)
+  await p.set(A, T, WRITE, gC) // move B -> C
+  expect(await rulesFor(gB)).toEqual([r(T, SEL, gB), r(T2, WRITE, gB)])
+  expect(await rulesFor(gC)).toEqual([r(T, WRITE, gC)])
+  await p.clear(A, T2, WRITE)
+  await p.set(A, T, SEL, zero as Address) // setRule(..., 0) removes
+  expect(await rulesFor(gB)).toEqual([])
+  await p.clear(A, T, WRITE)
+  expect(await rulesFor(gC)).toEqual([])
+  expect(await rulesFor(gA)).toEqual([r(zero, WRITE, gA)])
+  expect(await read(policy, Policy.abi, 'rules')).toEqual([r(zero, WRITE, gA)])
+}), 60_000)

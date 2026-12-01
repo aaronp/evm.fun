@@ -14,11 +14,16 @@ contract Policy is IPolicy, Guarded {
     Rule[] private _rules;
     mapping(address => mapping(bytes4 => uint256)) private idx; // 1-based index into _rules, 0 = absent
 
+    mapping(IAllows => Rule[]) private _byKey; // rules per key set
+    mapping(address => mapping(bytes4 => uint256)) private keyPos; // 1-based index into _byKey[its key set]
+
     event RuleSet(address indexed target, bytes4 indexed action, IAllows allows);
 
     constructor(address bootstrap_, bytes32 salt) Guarded(IPolicy(address(this)), salt) { bootstrap = bootstrap_; }
 
     function rules() external view returns (Rule[] memory) { return _rules; }
+
+    function rulesFor(IAllows keySet) external view returns (Rule[] memory) { return _byKey[keySet]; }
 
     function ruleOf(address target, bytes4 action) public view returns (IAllows) {
         if (action == READ) return _at(address(0), READ);
@@ -60,9 +65,16 @@ contract Policy is IPolicy, Guarded {
     /// zero `a` removes the rule
     function _put(address target, bytes4 action, IAllows a) private {
         uint256 i = idx[target][action];
+        if (i != 0) {
+            IAllows old = _rules[i - 1].allows;
+            if (old == a) { emit RuleSet(target, action, a); return; }
+            _unlink(old, target, action);
+        }
         if (address(a) != address(0)) {
             if (i == 0) { _rules.push(Rule(target, action, a)); idx[target][action] = _rules.length; }
             else _rules[i - 1].allows = a;
+            _byKey[a].push(Rule(target, action, a));
+            keyPos[target][action] = _byKey[a].length;
         } else if (i != 0) {
             Rule memory last = _rules[_rules.length - 1];
             _rules[i - 1] = last; // swap-and-pop: order is not stable
@@ -71,5 +83,16 @@ contract Policy is IPolicy, Guarded {
             delete idx[target][action];
         }
         emit RuleSet(target, action, a);
+    }
+
+    /// swap-and-pop (target, action) out of `k`'s list
+    function _unlink(IAllows k, address target, bytes4 action) private {
+        Rule[] storage l = _byKey[k];
+        uint256 j = keyPos[target][action];
+        Rule memory last = l[l.length - 1];
+        l[j - 1] = last;
+        keyPos[last.target][last.action] = j;
+        l.pop();
+        delete keyPos[target][action];
     }
 }
