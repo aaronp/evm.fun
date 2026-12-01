@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import {createNode} from 'webevm'
-import {createPublicClient, createWalletClient, custom, getAddress, keccak256, parseEventLogs, toFunctionSelector, toHex, type Abi, type Address} from 'viem'
+import {createPublicClient, createWalletClient, custom, getAddress, keccak256, parseEventLogs, toFunctionSelector, toHex, type Abi, type Address, zeroAddress} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
 import {KeyGroup, Policy, type Contract} from './index.ts'
 
@@ -44,7 +44,7 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>) {
   const reverts = (from: Account, to: Address, abi: Abi, functionName: string, args: unknown[], reason: string) =>
     expect(pub.simulateContract({account: from, address: to, abi, functionName, args} as any)).rejects.toThrow(reason)
   const read = (to: Address, abi: Abi, functionName: string, args: unknown[] = []) => pub.readContract({address: to, abi, functionName, args} as any) as Promise<any>
-  const group = (k: Account) => deploy(KeyGroup, [k.address, salt()])
+  const group = (k: Account) => deploy(KeyGroup, [k.address, salt(), zeroAddress])
   const [gA, gB, gC] = [await group(A), await group(B), await group(C)]
   const policy = await deploy(Policy, [A.address, salt()])
   const p = {

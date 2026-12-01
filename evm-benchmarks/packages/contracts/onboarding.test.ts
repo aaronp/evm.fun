@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import {createNode} from 'webevm'
-import {createPublicClient, createWalletClient, custom, decodeErrorResult, encodeDeployData, encodeFunctionData, getAddress, keccak256, pad, toHex, type Address} from 'viem'
+import {createPublicClient, createWalletClient, custom, decodeErrorResult, encodeDeployData, encodeFunctionData, getAddress, keccak256, pad, toHex, type Address, zeroAddress} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
 import {getEip712Domain} from 'viem/actions'
 import {AllowList, KeyGroup, Onboarding} from './index.ts'
@@ -210,7 +210,7 @@ test('codes() and grants() list status (usesLeft, revoked, grant chainIds)', () 
 }), 60_000)
 
 test('Onboarding with a KeyGroup as issuers: a member issues, a non-member reverts "issuers only"', () => setup(async ({deploy, send, reasonOf, now}) => {
-  const kg = await deploy(KeyGroup as any, [admin.address, salt()])
+  const kg = await deploy(KeyGroup as any, [admin.address, salt(), zeroAddress])
   const onb = await deploy(Onboarding, [kg, salt()])
   expect((await send(admin, onb, Onboarding.abi, 'issue', [hash, 'sue', now() + 3600n, 1])).status).toBe('success')
   expect(await reasonOf(joiner, onb, Onboarding.abi, 'issue', [keccak256(toHex('OTHER')), 'x', now() + 3600n, 1])).toBe('issuers only')

@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import {createNode} from 'webevm'
-import {createPublicClient, createWalletClient, custom, encodeFunctionData, getAddress, keccak256, parseEventLogs, toHex, type Abi, type Address, type Hex} from 'viem'
+import {createPublicClient, createWalletClient, custom, encodeFunctionData, getAddress, keccak256, parseEventLogs, toHex, type Abi, type Address, type Hex, zeroAddress} from 'viem'
 import {getEip712Domain} from 'viem/actions'
 import {privateKeyToAccount} from 'viem/accounts'
 import {KeyEntries, KeyGroup, Policy, type Contract} from './index.ts'
@@ -50,7 +50,7 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>) {
     return [message, await signer.signTypedData({domain, types, primaryType: 'Action', message})] as const
   }
   // the bootstrap order: admins, policy, keys, the chain WRITE rule
-  const admins = await deploy(KeyGroup, [A.address, salt()])
+  const admins = await deploy(KeyGroup, [A.address, salt(), zeroAddress])
   const policy = await deploy(Policy, [A.address, salt()])
   const keys = await deploy(KeyEntries, [policy, salt()])
   await send(A, policy, Policy.abi, 'setRule', [zero, WRITE, admins])

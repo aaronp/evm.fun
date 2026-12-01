@@ -1,6 +1,6 @@
 import {expect, test} from 'bun:test'
 import {createNode} from 'webevm'
-import {createPublicClient, createWalletClient, custom, getAddress, keccak256, parseEventLogs, toHex, type Abi, type Address} from 'viem'
+import {createPublicClient, createWalletClient, custom, getAddress, keccak256, parseEventLogs, toHex, type Abi, type Address, zeroAddress} from 'viem'
 import {privateKeyToAccount} from 'viem/accounts'
 import {KeyGroup, Profile, Session, type Contract} from './index.ts'
 
@@ -47,7 +47,7 @@ async function ctx(node: Awaited<ReturnType<typeof createNode>>) {
   const reverts = (from: Account, to: Address, abi: Abi, functionName: string, args: unknown[], reason: string) =>
     expect(pub.simulateContract({account: from, address: to, abi, functionName, args} as any)).rejects.toThrow(reason)
   const read = (to: Address, abi: Abi, functionName: string, args: unknown[] = []) => pub.readContract({address: to, abi, functionName, args} as any) as Promise<any>
-  const kg = await deploy(KeyGroup, [A.address, toHex(crypto.getRandomValues(new Uint8Array(32)))])
+  const kg = await deploy(KeyGroup, [A.address, toHex(crypto.getRandomValues(new Uint8Array(32))), zeroAddress])
   const profile = await deploy(Profile, [kg])
   const session = await deploy(Session, [profile, toHex(crypto.getRandomValues(new Uint8Array(32)))])
   return {deploy, send, reverts, read, kg, profile, session}

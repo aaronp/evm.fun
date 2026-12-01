@@ -57,5 +57,27 @@ contract Aliases {
         uint256 i = _idx[keccak256(bytes(name))];
         if (i != 0) a = _all[i - 1];
     }
+
+    /// key => the contracts that reported holding it, with a 1-based position map for swap-and-pop
+    mapping(address => address[]) private _groups;
+    mapping(address => mapping(address => uint256)) private _gpos;
+
+    /// ponytail: any contract may report, so this lists reporters, not verified key groups; readers filter to listed key groups
+    function joined(address key) external {
+        if (_gpos[key][msg.sender] != 0) return;
+        _groups[key].push(msg.sender);
+        _gpos[key][msg.sender] = _groups[key].length;
+    }
+    function left(address key) external {
+        uint256 i = _gpos[key][msg.sender];
+        if (i == 0) return;
+        address[] storage l = _groups[key];
+        address last = l[l.length - 1];
+        l[i - 1] = last; // swap-and-pop: order is not stable
+        _gpos[key][last] = i;
+        l.pop();
+        delete _gpos[key][msg.sender];
+    }
+    function groupsOf(address key) external view returns (address[] memory) { return _groups[key]; }
     function all() external view returns (Alias[] memory) { return _all; }
 }
