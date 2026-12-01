@@ -75,6 +75,7 @@ test('parseRequest: a malformed transaction payload is undefined', () => {
   const bad: Record<string, unknown>[] = [
     { chainId: '1' }, { chainId: 1.5 }, { nonce: -1 }, { nonce: undefined }, { to: 1 }, { to: '*' }, { data: 'ab' }, { data: undefined },
     { gas: 30000 }, { gas: '0x10' }, { gas: '' }, { gas: '-1' },
+    { chainId: -1 }, { nonce: 1.5 }, { to: '0x00c0' }, { to: `0x${'g0'.repeat(20)}` }, { to: `0x${'00'.repeat(21)}` }, { data: '0x123' }, { data: '0xzz' },
   ]
   for (const b of bad) expect(parseRequest({ ...sign, payload: { kind: 'transaction', tx: { ...txPayload.tx, ...b } } })).toBeUndefined()
   expect(parseRequest({ ...sign, payload: { kind: 'transaction' } })).toBeUndefined()

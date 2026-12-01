@@ -43,8 +43,9 @@ export function requestMessage(r: RequestJson): string {
 function payload(p: Record<string, unknown>): boolean {
   const t = p.typedData, x = p.tx
   if (p.kind === 'typed') return obj(t) && obj(t.domain) && obj(t.types) && str(t.primaryType) && obj(t.message)
-  if (p.kind === 'transaction') return obj(x) && Number.isInteger(x.chainId) && Number.isInteger(x.nonce) && (x.nonce as number) >= 0
-    && opt(x.to, hex) && hex(x.data) && re(/^\d+$/)(x.gas)
+  const nat = (n: unknown) => Number.isSafeInteger(n) && (n as number) >= 0
+  if (p.kind === 'transaction') return obj(x) && nat(x.chainId) && nat(x.nonce)
+    && opt(x.to, re(/^0x[0-9a-fA-F]{40}$/)) && re(/^0x([0-9a-fA-F]{2})*$/)(x.data) && re(/^\d+$/)(x.gas)
   return p.kind === 'request' && isRequest(p.request)
 }
 

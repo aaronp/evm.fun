@@ -27,11 +27,14 @@ export function signPayload(account: LocalAccount, p: Payload): Promise<Hex> {
 
 const refuse = (why: string): never => { throw new WalletError('out-of-scope', why) }
 
-/** A transaction as the app sends it; anything the payload would drop (value, fees, another type) is refused, not ignored. */
+const empty = (v: unknown) => v === undefined || v === null || (Array.isArray(v) && v.length === 0)
+/** A transaction as the app sends it; anything the payload would drop (value, fees, another type, lists, blobs) is refused, not ignored. */
 function txPayload(t: TransactionSerializable): Payload {
-  if ((t.type !== undefined && t.type !== 'eip1559') || (t.value ?? 0n) !== 0n || (t.maxFeePerGas ?? 0n) !== 0n || (t.maxPriorityFeePerGas ?? 0n) !== 0n
-    || (t as { accessList?: unknown[] }).accessList?.length)
-    refuse('only eip1559 transactions with value 0, fees 0 and no access list')
+  const x = t as Record<string, unknown>
+  if ((t.type !== undefined && t.type !== 'eip1559')
+    || ['value', 'gasPrice', 'maxFeePerGas', 'maxPriorityFeePerGas', 'maxFeePerBlobGas'].some(k => (x[k] ?? 0n) !== 0n)
+    || !['accessList', 'authorizationList', 'blobVersionedHashes', 'blobs', 'sidecars'].every(k => empty(x[k])))
+    refuse('only eip1559 transactions with value 0, fees 0, and no access or authorization list or blobs')
   if (t.chainId === undefined || t.nonce === undefined || t.gas === undefined) refuse('a transaction needs chainId, nonce and gas')
   return { kind: 'transaction', tx: { chainId: t.chainId!, nonce: t.nonce!, ...(t.to ? { to: t.to } : {}), data: t.data ?? '0x', gas: String(t.gas) } }
 }
@@ -53,15 +56,26 @@ function requestPayload(message: unknown): Payload {
 const typedJson = (td: unknown): TypedDataJson => JSON.parse(JSON.stringify(td, (_, v) =>
   typeof v !== 'bigint' ? v : v <= BigInt(Number.MAX_SAFE_INTEGER) && v >= 0n ? Number(v) : refuse('a typed-data number past 2^53')))
 
+const revoke = (g?: Grant) => { if (g) Promise.resolve().then(() => g.revoke()).catch(() => {}) }
+
+/**
+ * Only a later choose that succeeds (or a clear) supersedes an earlier one; a later one that fails doesn't. A grant that stops
+ * being current (replaced, cleared, or a superseded choose's own) is revoked, its errors ignored.
+ */
 export function createSessions(wallets: Wallets): Sessions {
   let current: SigningSession | undefined
-  let seq = 0
+  let started = 0, applied = 0
   const listeners = new Set<(s?: SigningSession) => void>()
-  const set = (s?: SigningSession) => { current = s; for (const fn of listeners) fn(s) }
+  const set = (n: number, s?: SigningSession) => {
+    const old = current
+    applied = n; current = s
+    revoke(old?.grant)
+    for (const fn of listeners) fn(s)
+  }
   return {
     current: () => current,
     async choose(id, r) {
-      const n = ++seq
+      const n = ++started
       const found = wallets.get(id)
       if (!found.ok) throw new WalletError('not-found', `no wallet ${id}`)
       const grant = await found.wallet.grant(r)
@@ -73,10 +87,11 @@ export function createSessions(wallets: Wallets): Sessions {
         signTypedData: async td => sign({ kind: 'typed', typedData: typedJson(td) }),
       })
       const s: SigningSession = { key: grant.key.address, wallet: id, grant, account }
-      if (n === seq) set(s) // a slower earlier choose never replaces a later one, or a clear
+      if (n > applied) set(n, s)
+      else revoke(grant) // superseded while in flight: returned to its caller, but never current
       return s
     },
-    clear: () => { seq++; set(undefined) },
+    clear: () => set(++started),
     onChange: fn => { listeners.add(fn); return () => void listeners.delete(fn) },
   }
 }

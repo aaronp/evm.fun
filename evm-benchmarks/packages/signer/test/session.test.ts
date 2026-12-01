@@ -59,10 +59,13 @@ test('the account refuses a transaction with value or fees it would drop', async
   const { sessions, narrow } = setup()
   const s = await sessions.choose('m', { ...narrow, chain: '*', contract: '*' })
   const t = { chainId: 31337, nonce: 0, to: contract, data: '0x12345678', gas: 50_000n } as const
-  await expect(s.account.signTransaction({ ...t, value: 1n })).rejects.toThrow()
-  await expect(s.account.signTransaction({ ...t, maxFeePerGas: 1n })).rejects.toThrow()
-  await expect(s.account.signTransaction({ ...t, type: 'legacy', gasPrice: 0n })).rejects.toThrow()
-  await expect(s.account.signTransaction({ ...t, accessList: [{ address: contract, storageKeys: [] }] })).rejects.toThrow()
+  const bad = [
+    { value: 1n }, { maxFeePerGas: 1n }, { maxPriorityFeePerGas: 1n }, { type: 'legacy', gasPrice: 0n }, { gasPrice: 1n },
+    { accessList: [{ address: contract, storageKeys: [] }] },
+    { authorizationList: [{ address: contract, chainId: 31337, nonce: 0, r: '0x01', s: '0x01', yParity: 0 }] },
+    { maxFeePerBlobGas: 1n }, { blobVersionedHashes: [`0x01${'00'.repeat(31)}`] }, { blobs: ['0x00'] }, { sidecars: [{}] },
+  ]
+  for (const b of bad) await rejects(s.account.signTransaction({ ...t, ...b } as never), 'out-of-scope')
   expect(await s.account.signTransaction(t)).toMatch(/^0x02/)
 })
 test('a chain-wide grant signs a deploy only with deploy: true', async () => {
@@ -120,4 +123,58 @@ test('createSessions: a slower earlier choose does not replace a later one', asy
   release()
   await first
   expect(sessions.current()).toBe(second)
+})
+
+const tick = () => new Promise(r => setTimeout(r, 0))
+const t0 = { chainId: 31337, nonce: 0, to: contract, data: '0x12345678', gas: 50_000n } as const
+
+test('createSessions: a later choose that fails does not cancel an earlier one in flight', async () => {
+  const { sessions, narrow, wallets, h } = setup()
+  let release!: () => void
+  const gate = new Promise<void>(r => { release = r })
+  wallets.register('slow', { ...h.wallet, grant: async r => { await gate; return h.wallet.grant(r) } })
+  const first = sessions.choose('slow', narrow)
+  await rejects(sessions.choose('nope', narrow), 'not-found')
+  h.answer('deny')
+  await rejects(sessions.choose('m', narrow), 'denied')
+  h.answer('approve')
+  release()
+  const s = await first
+  expect(sessions.current()).toBe(s)
+  await tick()
+  expect(await s.account.signTransaction(t0)).toMatch(/^0x02/)
+})
+test('createSessions: a replaced, cleared or superseded grant is revoked', async () => {
+  const { sessions, narrow, wallets, h } = setup()
+  const a = await sessions.choose('m', narrow)
+  const b = await sessions.choose('m', narrow)
+  await tick()
+  await rejects(a.account.signTransaction(t0), 'revoked')
+  expect(await b.account.signTransaction(t0)).toMatch(/^0x02/)
+  sessions.clear()
+  await tick()
+  await rejects(b.account.signTransaction(t0), 'revoked')
+
+  let release!: () => void
+  const gate = new Promise<void>(r => { release = r })
+  wallets.register('slow', { ...h.wallet, grant: async r => { await gate; return h.wallet.grant(r) } })
+  const stale = sessions.choose('slow', narrow)
+  const c = await sessions.choose('m', narrow)
+  release()
+  const s = await stale
+  await tick()
+  expect(sessions.current()).toBe(c)
+  await rejects(s.account.signTransaction(t0), 'revoked')
+  expect(await c.account.signTransaction(t0)).toMatch(/^0x02/)
+})
+test('createSessions: a revoke that fails is ignored', async () => {
+  const { sessions, narrow, wallets, h } = setup()
+  let tried = 0
+  wallets.register('bad', { ...h.wallet, grant: async r => ({ ...await h.wallet.grant(r), revoke: () => { tried++; throw new Error('gone') } }) })
+  await sessions.choose('bad', narrow)
+  await sessions.choose('m', narrow)
+  sessions.clear()
+  await tick()
+  expect(tried).toBe(1)
+  expect(sessions.current()).toBeUndefined()
 })
