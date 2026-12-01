@@ -1,6 +1,6 @@
 # New chain: choose who governs it — design (short)
 
-Date: 2026-12-01 · Status: draft for approval · Plan 48
+Date: 2026-12-01 · Status: approved (Aaron) · Plan 48
 
 ## Intent
 
