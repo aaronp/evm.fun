@@ -85,7 +85,7 @@ erDiagram
   ALIASES { address access "constructor(access_); register/remove onlyAdmin via ChainAccess.isAdmin" }
   KEY_GROUP { address address "kind key-group; self-governing: onlyMember add/remove; admins and me are instances" }
   KEY_ENTRIES { address address "alias keys; one per chain; Guarded by POLICY" }
-  POLICY { address address "alias policy; (contract, action) to key set; bootstrap key sets the first rule" }
+  POLICY { address address "alias policy; (contract, action) to key set; bootstrap key sets the first rule; rulesFor(key set) reverse index" }
   PROFILE { address address "alias profile; onlyMe: me's members edit metadata and named groups" }
   SESSION { address address "alias sessions; onlyMe: me's members approve and revoke site keys" }
   ONBOARDING { address address "issuers (IAllows) issue and revoke codes; anyone redeems a code" }
@@ -125,7 +125,8 @@ is no admin unless chosen), and `ChainAccess.setAdmin(admins)`. "Set up identity
 - **`admins` vs `me`**: `admins` is the chain's governing KeyGroup. `me` stops being an Aliases name and becomes the Profile's identity (plan 40); plan 38 leaves the `me`-alias code alone.
 - **Identity** (plan 39) is `not built (plan 39)`; **Profile** and **Sessions** are built: `onlyMe`, where `me` is a KeyGroup, installable on any chain.
 - **Key set**: anything answering `IAllows.allows(caller)`: KeyGroup, AllowList; later Session keys, any-of groups.
-- **Rule** (plan 35, Policy built in plan 38): a contract's action points at a key set.
+- **Rule** (plan 35, Policy built in plan 38): a contract's action points at a key set. Policy also indexes rules by key set (`rulesFor`, plan 49, ADR-0044), so "what does this group control?" is one read and "who governs this contract?" is `ruleOf`.
+- **Links** (plan 49, ADR-0044): a key group's app lists what it controls (each contract linked to its app); a member's `Edit entry` opens Key entries on that key (`sel`), which offers Register for a key with no entry; a guarded contract's app says `Governed by <group>`, linked to the group. All are URL navigation (`app`, `sel`), no extra state.
 - **Contracts as apps** (plan 41, ADR-0038): the app's one list of contract **kinds** (`app/src/apps/kinds.ts`, ids = recipe ids) says what a chain can install and how an installed contract looks and opens. **Aliases is the inventory**: an installed app is an Aliases entry, its kind found by the entry's recipe (never by its name); an unknown recipe is Custom and opens on Read & write. Uninstall removes only the entry (the contract stays); the chain's own names (`me`, `admins`, `policy`, `keys`, `profile`, `sessions`) can't be removed.
 - Known overlaps (access-control audit card): ChainAccess's own `IKeyGroup` beside `IAllows`; AllowList and KeyGroup
   are both self-governing key lists; the app's off-chain contact "groups" are not key groups.

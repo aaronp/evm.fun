@@ -19,5 +19,6 @@ Solidity contracts and their compiled artifacts (`bun packages/contracts/build.t
 ## Policy and key entries (plan 38)
 
 - `Policy(bootstrap, salt)` (`IPolicy`): rules `(target, action) -> IAllows`; `setRule`, `clearRule`, `ruleOf`, `rules()`, `allows(caller, target, action)`. Lookup: `(target, selector)`, else `(target, WRITE)`, else `(address(0), WRITE)`; `READ` is `(address(0), READ)` only; none, or a reverting key set, is a no. `bootstrap` may `setRule` until a rule governs the policy; after that changes are guarded and may not lock the caller out (`would lock you out`). Emits `RuleSet`.
+- `rulesFor(IAllows keySet)`: the rules whose key set is `keySet` (plan 49, ADR-0044), a reverse index kept by `setRule` (insert, replace, move between key sets) and `clearRule` / `setRule(…, 0)` (remove); one read, no scan of `rules()`. Its order is not stable (swap-and-pop).
 - `Guarded(policy, salt)` (abstract, a `SignedActions`): `allowed` asks `policy.allows(_sender(), this, msg.sig)`, else `not allowed`.
 - `KeyEntries(policy, salt)` (`Guarded`): `Entry { key, publicKey, algorithm, name, walletId, addedAt }`; `register`, `update`, `remove` (all `allowed`), `entry`, `entries()`, `has`. `publicKey` is empty or the 65-byte uncompressed key of `key`. Reverts `bad public key`, `key exists`, `no such key`.

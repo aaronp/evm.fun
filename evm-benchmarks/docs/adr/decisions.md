@@ -2324,3 +2324,53 @@ If `createChain` takes the governing key, its wallet and its name, and that key 
 - Claude's calls: the copy `Governed by`, `Wallet`, `Key`, `Name for this key`; no paste field; the name defaulting to the wallet's label.
 - Design `docs/superpowers/specs/2026-12-01-new-chain-governed-by-design.md`.
 - approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0044
+title: "Key groups link to what they control"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, contracts, architecture
+decision: group-linkage
+---
+
+## Goal
+From a key group, see what it controls and reach each key's entry; from a guarded contract, see which group governs it; and choose (or make) the governing key when creating a chain.
+
+## Hypothesis
+If Policy keeps a reverse index of its rules by key set, then one read answers "what does this group control?", `ruleOf` already answers "who governs this contract?", and the app can link key groups, key entries and contracts through its existing URL navigation (`app`, `sel`) with no state of its own.
+
+## People
+- Aaron: "a clear linkage from the wallet-owned keys, to then be able to add that to a 'key group' which controls the 'key entry' smart contract … a 'Key Group' can show the groups it controls (i.e. Key Entries), and an 'edit' link on a key to create or update its entry in the key entries contract."
+
+## Criteria
+- A rule moved from group A to group B leaves A's `rulesFor` and appears in B's; a cleared rule leaves nothing behind
+- A new chain: `admins` controls `all contracts · write`; Key entries shows `Governed by admins`
+- `Edit entry` on a member with no entry opens Key entries with that key's drawer offering Register; with an entry, Edit
+- `＋ New key` in New chain makes a This browser key and selects it; cancelling the protection prompt changes nothing
+
+## Solution
+- Contracts: `Policy.rulesFor(IAllows keySet) → Rule[]`, kept by `setRule` and `clearRule` with swap-and-pop (order not stable). `rules()`, `ruleOf`, `allows`, lock-out and bootstrap unchanged.
+- Workspace: `controls(id, keySet)` (`ControlView { target, alias?, action, label }`, sorted) and `governedBy(id, contract)`.
+- App: a key group's **Controls** section; **Edit entry** on member rows and in the member drawer (a link: Key entries' alias `keys`, `sel` the key, lowercase); Key entries' drawer for a `sel` with no entry, with **Register** (prefilled; disabled with why, plan 44); **Governed by** under a guarded contract's title; New chain's **＋ New key** for This browser.
+- Policy changed, so a fresh local deploy (`make clear-local`, `make dev-services`); no migration.
+
+Approaches:
+- A. A reverse index in Policy (chosen): one read per group; the list is that group's rules only. Cost: a fresh local deploy, and more storage writes per `setRule`.
+- B. Scan `rules()` in the app and group by key set: no contract change, but O(rules) per view, and every group view reads every rule.
+
+## Decision
+A reverse index in Policy (approach A). Claude's calls:
+- A reverse index rather than scanning, because Aaron asked for O(1) contract queries.
+- A selector rule shows the function name from a built-in's ABI, else the 4-byte selector (marketplace and draft contracts show hex).
+- `Edit entry` is shown to everyone; Key entries' actions carry plan 44's disabled-with-reason.
+- Edit entry is a real link (open in a new tab works); a plain click navigates in place.
+- A `sel` in Key entries that isn't an entry stays open with Register (only a `sel` that isn't an address is dropped).
+- Register is prefilled under This browser only when this browser holds the key (another wallet may need a popup, which can't open outside a click); otherwise the key is pasted.
+- Governed by uses the app's `writeRule` (asks the contract's `policy()` first), not `governedBy` alone, so a self-governing contract (a key group) isn't shown as governed by the chain-wide rule.
+- ＋ New key is offered only for wallets that generate without a popup (This browser).
+
+## Consequences
+- Local chains made before plan 49 have a Policy without `rulesFor`; Controls shows the read error. Run `make clear-local`.
+- Design `docs/superpowers/specs/2026-12-01-group-linkage-design.md`, plan `docs/superpowers/plans/2026-12-01-plan49-group-linkage.md`.
+- approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
