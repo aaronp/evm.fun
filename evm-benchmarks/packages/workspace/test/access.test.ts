@@ -84,7 +84,9 @@ describe('chain access', () => {
     await expect(wr.revoke(id, W.a.address.toLowerCase())).rejects.toThrow('can’t remove yourself')
     await expect(wr.revoke(id, 'x')).rejects.toThrow('bad address')
     // a non-admin's revoke of someone else is refused before signing, with the contract's words
-    await expect(wr.revoke(id, C.a.address)).rejects.toThrow('admin only')
+    await expect(wr.revoke(id, C.a.address)).rejects.toThrow(/^Only .+ can change access here\.$/)
+    await expect(wr.grant(id, O.a.address, 'read')).rejects.toThrow(/^Only .+ can change access here\.$/)
+    await expect(wr.grantMany(id, [O.a.address], 'read')).rejects.toThrow(/^Only .+ can change access here\.$/)
     expect((await a.access(id)).members).toContainEqual({ address: W.a.address, role: 'writer' })
   })
 

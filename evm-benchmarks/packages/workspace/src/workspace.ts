@@ -423,7 +423,7 @@ export class Workspace {
     const v = await this.access(id)
     const had = hasRole(v, a, role)
     if (had) throw new Error(had)
-    if (v.me !== 'admin') throw new Error('admin only') // refused before signing; the contract would revert it too
+    if (v.me !== 'admin') return this.refuse(id) // refused before signing; the contract would revert it too
     await this.sendGrant(id, a, role)
   }
 
@@ -434,7 +434,7 @@ export class Workspace {
   async grantMany(id: string, addresses: Address[], role: 'read' | 'write'): Promise<GrantResult> {
     await this.unlock(`Give ${role} access`)
     const v = await this.access(id)
-    if (v.me !== 'admin') throw new Error('admin only')
+    if (v.me !== 'admin') return this.refuse(id)
     const r: GrantResult = { granted: [], skipped: [], failed: [] }
     const seen = new Set<string>()
     for (const raw of addresses) {
@@ -464,7 +464,7 @@ export class Workspace {
     const v = await this.access(id)
     if (same(a, v.admin)) throw new Error('can’t remove the admin')
     if (this.isMe(a)) throw new Error('can’t remove yourself')
-    if (v.me !== 'admin') throw new Error('admin only')
+    if (v.me !== 'admin') return this.refuse(id)
     await this.accessTxs(id, `Remove ${short(a)}`, ['removeWriter', 'removeReader'], a)
   }
 
@@ -1023,7 +1023,7 @@ export class Workspace {
    */
   async adminOf(id: string): Promise<AdminView> {
     const { me } = this.o
-    const c = await this.record(id)
+    const c = await this.record(id).catch(() => undefined) // a chain not in my list is read from the worker, as access
     const local = c?.status === 'local' || c?.status === 'unfinished'
     const client = this.client(`Read ${c?.name ?? id}`)
     const aliases = local ? c.aliases : (await cloud(client.info(id))).aliases
@@ -1040,8 +1040,13 @@ export class Workspace {
   }
 
   /** Why `v` refuses me: the copy for "can add here". */
-  adminRefusal(v: AdminView): string {
-    return v.group ? `Only members of ${v.group} can add here.` : `Only ${short(v.admin)} can add here.`
+  adminRefusal(v: AdminView, what = 'add'): string {
+    return v.group ? `Only members of ${v.group} can ${what} here.` : `Only ${short(v.admin)} can ${what} here.`
+  }
+
+  /** Throw why I can't change access on chain `id` (adminRefusal's copy: "can change access here"). */
+  private async refuse(id: string): Promise<never> {
+    throw new Error(this.adminRefusal(await this.adminOf(id), 'change access'))
   }
 
   /** Whether I may install on chain `id`: its ChainAccess says I'm an admin (never on an unfinished chain: it has no node to install on). */

@@ -17,8 +17,8 @@ export function GearMenu(p: { open: boolean; name: string; studio: boolean; admi
     if (!p.open) return
     const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) p.onToggle() }
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); p.onToggle() } }
-    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc)
-    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc) }
+    document.addEventListener('mousedown', away); document.addEventListener('keydown', esc, true) // capture: before the Drawer's, whose bubble listener skips a defaultPrevented Escape
+    return () => { document.removeEventListener('mousedown', away); document.removeEventListener('keydown', esc, true) }
   }, [p.open])
   const item = (i: GearItem, enabled = true, color?: string, why?: string) => (
     <button key={i} type="button" role="menuitem" className="hov" disabled={!enabled} title={enabled ? undefined : why} onClick={() => { p.onToggle(); p.onChoose(i) }}
