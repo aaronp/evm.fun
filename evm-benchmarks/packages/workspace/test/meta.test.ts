@@ -83,7 +83,15 @@ test('move swaps with the neighbour; at an end it writes nothing; down then up r
   expect(new Set(ps).size).toBe(ps.length)
 }, 60_000)
 
-test('move among: the neighbour is the next listed name, others skipped; at the end of among it writes nothing', async () => {
+test('keyGroups carry their meta (the chain page names groups by label)', async () => {
+  const { ws, id } = await chain()
+  await ws.setMeta(id, 'x', { label: 'Team X' })
+  const gs = await ws.keyGroups(id)
+  expect(gs.find((g) => g.name === 'x')!.meta).toEqual({ label: 'Team X' })
+  expect(gs.find((g) => g.name === 'y')!.meta).toEqual({})
+}, 60_000)
+
+test('move among: the neighbour is the next listed name, others skipped; up inserts before it, down swaps; at the end of among it writes nothing', async () => {
   const { ws, id, dump } = await chain()
   const order = async () => (await ws.contracts(id)).sort((a, b) => (a.meta.position ?? Infinity) - (b.meta.position ?? Infinity) || 0).map((c) => c.name)
   const start = await order(), [a, b] = [start.indexOf('x'), start.indexOf('z')]
@@ -91,10 +99,15 @@ test('move among: the neighbour is the next listed name, others skipped; at the 
   const before = await dump()
   await ws.move(id, 'x', -1, ['x', 'z'])
   expect(await dump()).toEqual(before)
+  // read x and y as a collection's rows and z as a single: z up goes just before x (the anchor), keeping x before y
+  expect(start.slice(a, b + 1)).toEqual(['x', 'y', 'z'])
   await ws.move(id, 'z', -1, ['x', 'z'])
-  const swapped = [...start]
-  ;[swapped[a], swapped[b]] = ['z', 'x']
-  expect(await order()).toEqual(swapped)
+  expect(await order()).toEqual([...start.slice(0, a), 'z', 'x', 'y', ...start.slice(b + 1)])
+  // down swaps with the neighbour: x (the anchor) back before z, still before y
+  await ws.move(id, 'z', 1, ['z', 'x'])
+  expect(await order()).toEqual([...start.slice(0, a), 'x', 'z', 'y', ...start.slice(b + 1)])
+  const ps = (await ws.contracts(id)).map((c) => c.meta.position)
+  expect(new Set(ps).size).toBe(ps.length)
 }, 60_000)
 
 test('an Aliases without metas(): contracts list with meta {}, metaSupported false', async () => {

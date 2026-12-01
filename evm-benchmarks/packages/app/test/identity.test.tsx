@@ -78,6 +78,11 @@ describe('identity card', () => {
     expect(html(<SessionsCard sessions={[]} sites={[]} now={NOW} onRevoke={done} />)).not.toContain('Sign with')
   })
 
+  test('an opened key group\'s heading is its label (plan 42)', () => {
+    const group = { name: 'ops', address: ME, keys: [], meta: { label: 'Ops team' } }
+    expect(html(<ChainKeysCard chain="Ledger" group={group} me={ME} {...W} onAdd={done} onRemove={done} />)).toContain('>Key group Ops team</h3>')
+  })
+
   test('Add key: which wallet (this browser first), then which of its keys, or paste an address', () => {
     const h = html(<ChainKeysCard chain="Ledger" identity={ident()} me={ME} {...W} onAdd={done} onRemove={done} />)
     expect(options(h)).toEqual(WALLETS.map((w) => [w.id, w.label]))

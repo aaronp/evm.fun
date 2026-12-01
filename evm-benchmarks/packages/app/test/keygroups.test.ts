@@ -138,6 +138,12 @@ describe('Key group app', () => {
     expect(await members({ sel: K1.key.toLowerCase(), installed: [ops] })).toMatch(/<button[^>]*>Ops team<\/button>/)
     expect(await members({ installed: [ops] })).toContain('>Key group Ops team<')
   })
+  test('the chain page\'s Key groups card names each group by its label (plan 42)', async () => {
+    const { KeyGroupsCard } = await import('../src/keygroups/KeyGroupsCard')
+    const h = html(createElement(KeyGroupsCard, { chain: 'root', groups: [{ ...group('ops', [K1]), meta: { label: 'Ops team' } }], wallets: LABELS, walletOf, onKeys: async () => [],
+      signersOf: async () => [], onCreate: async () => {}, onAdd: async () => {}, onRemove: async () => {}, onRemoveGroup: async () => {} }))
+    expect(h).toMatch(/<button[^>]*>Ops team<\/button>/)
+  })
   test('Controls: a contract by its alias (a link to its app) and action; the chain-wide rule as all contracts; empty copy', async () => {
     const { Controls } = await import('../src/keygroups/KeyGroupView')
     const W = '0x' as `0x${string}`

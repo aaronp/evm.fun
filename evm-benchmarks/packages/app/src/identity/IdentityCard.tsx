@@ -3,6 +3,7 @@ import type { Address } from 'viem'
 import { OLD_CHAIN, type IdentityView, type KeyGroupView, type KeyView } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
 import { plural } from '../chains/view'
+import { labelOf } from '../contracts/view'
 import { Modal } from '../shell/Modal'
 import { keyGroupError } from '../keygroups/view'
 import { Ctx, cancelled, isSignInCopy, text } from '../state'
@@ -193,7 +194,7 @@ export function ChainKeysCard(p: {
   const canAdd = !busy && pickKey.wallet !== undefined && pickKey.name !== '' && pickKey.raw !== ''
   const add = () => run(() => p.onAdd(pickKey.raw, pickKey.name, pickKey.wallet!, signWith), pickKey.reset)
   const remove = (key: Address) => p.onRemove(key, signWith)
-  const title = g ? `Key group ${g.name}` : `Your keys on ${p.chain}`
+  const title = g ? `Key group ${labelOf([g], g.name)}` : `Your keys on ${p.chain}`
   const last = 'A key group needs at least one key.'
   return (
     <section aria-label={title} style={{ ...card, padding: 20, gap: 12 }}>

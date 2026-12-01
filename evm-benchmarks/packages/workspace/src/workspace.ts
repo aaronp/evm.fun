@@ -41,7 +41,8 @@ export type EventView = { name: string; args: Record<string, unknown>; block: nu
  * app's default wallet). With no entry: `registered` false, named `unregistered`, the rest empty.
  */
 export type KeyView = { key: Address; algorithm: string; name: string; signingUrl: string; walletId: string; addedAt: number; registered: boolean }
-export type KeyGroupView = { name: string; address: Address; keys: KeyView[] }
+/** `meta`: its Aliases display metadata (from `keyGroups`) */
+export type KeyGroupView = { name: string; address: Address; keys: KeyView[]; meta?: Meta }
 /** One policy rule whose key set is the one asked about: `alias` is the target's Aliases name (`all contracts` for the chain-wide target), `label` the action. */
 export type ControlView = { target: Address; alias?: string; action: Hex; label: string }
 /** Where a key is used on one of my chains (`chain` its id, `name` its name): its Key entry, if any, and the listed key groups holding it. */
@@ -659,7 +660,7 @@ export class Workspace {
   async keyGroups(id: string): Promise<KeyGroupView[]> {
     const cs = await this.contracts(id), gs = cs.filter(isKeyGroup), entries = entriesOf(cs)
     const ordered = [...gs.filter((g) => g.name === 'me'), ...gs.filter((g) => g.name !== 'me')]
-    return this.onChain(await this.record(id), (f) => Promise.all(ordered.map(async ({ name, address }) => ({ name, address, keys: await keysOf(f, this.o.me, address, entries) }))))
+    return this.onChain(await this.record(id), (f) => Promise.all(ordered.map(async ({ name, address, meta }) => ({ name, address, meta, keys: await keysOf(f, this.o.me, address, entries) }))))
   }
 
   /**
@@ -673,7 +674,7 @@ export class Workspace {
     const pre = await this.registration(id, key, first.raw, first.name, first.wallet, this.o.me)
     const c = await this.install(id, await builtin(name, KeyGroup, 'key-group', [key, salt(), await this.indexOf(id)]), pre ? [pre] : [])
     const entries = entriesOf(await this.contracts(id))
-    return { name, address: c.address, keys: await this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, c.address, entries)) }
+    return { name, address: c.address, meta: c.meta, keys: await this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, c.address, entries)) }
   }
 
   /** Unlist key group `name` from chain `id`'s Aliases, as the chain admin (the contract stays); kept names (see KEPT) are refused. A key group only; else `uninstall`. */
@@ -705,8 +706,8 @@ export class Workspace {
   }
 
   /**
-   * Swap `name` with its neighbour in display order (`dir` -1 up, 1 down) on chain `id`, as the chain admin, in one block; with
-   * `among`, the neighbour is the next name in it (others skipped, e.g. the app's visible list). Every contract gets its index
+   * Move `name` past its neighbour in display order (`dir` -1 up: inserted just before it; 1 down: swapped with it) on chain `id`, as
+   * the chain admin, in one block; with `among`, the neighbour is the next name in it (others skipped, e.g. the app's visible list). Every contract gets its index
    * as its position, and only those whose position changes are written: after the first move, just the two swapped. At an end
    * (of `among`): nothing, no write.
    */
@@ -716,7 +717,9 @@ export class Workspace {
     let j = i + dir
     while (among && j >= 0 && j < cs.length && !among.includes(cs[j]!.name)) j += dir
     if (j < 0 || j >= cs.length) return
-    ;[cs[i], cs[j]] = [cs[j]!, cs[i]!]
+    // up: just before the neighbour, so a collection passed over keeps its rows' order; down: a swap, so a row never moves its collection's anchor
+    if (dir < 0) cs.splice(j, 0, ...cs.splice(i, 1))
+    else [cs[i], cs[j]] = [cs[j]!, cs[i]!]
     await this.writeMetas(id, `Move ${name}`, cs.flatMap((c, k) => (c.meta.position === k ? [] : [{ name: c.name, meta: { ...c.meta, position: k } }])))
   }
 

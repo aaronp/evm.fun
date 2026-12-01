@@ -16,6 +16,9 @@ export const TYPES = {
 } as const
 export type ContractType = keyof typeof TYPES
 
+/** Alias `alias`'s label in `cs` (its meta's), else the alias. Links and lookups keep the alias. */
+export const labelOf = (cs: { name: string; meta?: { label?: string } }[], alias: string) => cs.find((c) => c.name === alias)?.meta?.label?.trim() || alias
+
 export const typeOf = (t: string | undefined): ContractType => (t !== undefined && Object.hasOwn(TYPES, t) ? (t as ContractType) : 'Custom')
 
 /** A contract page's card (Read, Write, Events, APIs …). */
