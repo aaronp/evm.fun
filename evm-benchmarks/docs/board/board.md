@@ -2163,6 +2163,20 @@ Note: We need an 'Identity' layer which goes between Contract Policy and KeyGrou
 An Identity can be another Identity or KeyGroup.
 ```
 
+## Ideas
+
+### Firefly
+- id: t-200
+- history:
+  - Ideas @ 2026-11-30T15:06:35.530Z
+
+```md
+Check out using Firefly instead (or alongside) our Http API :
+
+
+Ethereum JSON-RPC endpoint that its EVMConnect connector can reach
+```
+
 ## Archive <!-- archive -->
 
 ### Signed orders and off-chain matching
