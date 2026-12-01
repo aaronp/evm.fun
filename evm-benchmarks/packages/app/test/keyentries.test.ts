@@ -73,6 +73,11 @@ describe('KeyEntriesCard', () => {
     expect(rows).toMatch(/<a [^>]*href="\?s=wallets&amp;app=this-browser"[^>]*>This browser<\/a>/)
     expect(rows).toMatch(/<button[^>]*>me<\/button>/)
   })
+  test('rows and the drawer name groups by their label (plan 42)', () => {
+    const installed = [{ name: 'me', address: A, recipe: '', params: '', access: A, meta: { label: 'My keys' } }]
+    expect(html({ setup: 'ready', entries: [entry({})], onOpenGroup: () => {}, installed })).toMatch(/<button[^>]*>My keys<\/button>/)
+    expect(html({ setup: 'ready', entries: [entry({})], sel: A, installed })).toMatch(/<button[^>]*>My keys<\/button>/)
+  })
   test('the drawer links a wallet on this device to its page; an unknown wallet stays text', () => {
     const d = html({ setup: 'ready', entries: [entry({})], sel: A, wallets: [{ id: 'this-browser', label: 'This browser' }] })
     expect(d).toContain('href="?s=wallets&amp;app=this-browser"')

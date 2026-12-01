@@ -56,7 +56,7 @@ export function ChangeProtection(p: { value?: Mechanism; busy: boolean; onPick(m
 /** Used on's error: signed out as a Sign in copy (the app bar's Sign in re-reads it), else the error's text. */
 export const usedOnError = (e: unknown) => readError(e, 'where this key is used')
 
-/** Where key `address` is used: per chain its Key entry (or `not registered`), linked to it, and its key groups, each linked. */
+/** Where key `address` is used: per chain its Key entry (or `not registered`), linked to it, and its key groups (by label), each linked by alias. */
 export function UsedOn(p: { address: Address; uses?: KeyUse[]; error?: string }) {
   const sel = p.address.toLowerCase()
   return <Field label="Used on">
@@ -67,7 +67,7 @@ export function UsedOn(p: { address: Address; uses?: KeyUse[]; error?: string })
           {p.uses.map((u) => <li key={u.chain} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'baseline' }}>
             <strong style={{ fontWeight: 600 }}>{u.name}</strong>
             <NavLink to={{ s: 'contracts', on: u.chain, app: 'keys', sel }}>{u.entry ? u.entry.name : <span style={{ color: C.muted }}>not registered</span>}</NavLink>
-            {u.groups.map((g, i) => <span key={g.address}>{i ? ', ' : '· '}<NavLink to={{ s: 'contracts', on: u.chain, app: 'key-group', item: g.name }}>{g.name}</NavLink></span>)}
+            {u.groups.map((g, i) => <span key={g.address}>{i ? ', ' : '· '}<NavLink to={{ s: 'contracts', on: u.chain, app: 'key-group', item: g.name }}>{g.label || g.name}</NavLink></span>)}
           </li>)}
         </ul>}
   </Field>

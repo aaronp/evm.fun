@@ -133,6 +133,11 @@ describe('Key group app', () => {
     expect(h.match(new RegExp(`href="\\?s=contracts&amp;on=c1&amp;app=keys&amp;sel=${K1.key.toLowerCase()}"`, 'g'))?.length).toBe(2)
     expect(h).toMatch(/<a [^>]*href="\?s=wallets&amp;app=this-browser"[^>]*>this-browser<\/a>/)
   })
+  test('the heading and the drawer name groups by their label (plan 42)', async () => {
+    const ops = { name: 'ops', address: g.address, recipe: '', params: '', access: g.address, meta: { label: 'Ops team' } }
+    expect(await members({ sel: K1.key.toLowerCase(), installed: [ops] })).toMatch(/<button[^>]*>Ops team<\/button>/)
+    expect(await members({ installed: [ops] })).toContain('>Key group Ops team<')
+  })
   test('Controls: a contract by its alias (a link to its app) and action; the chain-wide rule as all contracts; empty copy', async () => {
     const { Controls } = await import('../src/keygroups/KeyGroupView')
     const W = '0x' as `0x${string}`

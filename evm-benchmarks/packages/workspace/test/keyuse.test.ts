@@ -63,6 +63,9 @@ test('createKeyGroup and setupIdentity groups report to the chain’s Aliases', 
   const at = async (n: string) => (await ws.contracts(id)).find((c) => c.name === n)!.address
   expect((await ws.keyUse(X))[0]!.groups).toEqual([{ name: 'crew', address: await at('crew') }])
   expect((await ws.keyUse(A.address))[0]!.groups.map((g) => g.name)).toEqual(['admins', 'me'])
+  // plan 42: a group's label comes along
+  await ws.setMeta(id, 'crew', { label: 'Crew team' })
+  expect((await ws.keyUse(X))[0]!.groups).toEqual([{ name: 'crew', label: 'Crew team', address: await at('crew') }])
 }, 60_000)
 
 test('setupChain’s admins report to the chain’s Aliases', async () => {

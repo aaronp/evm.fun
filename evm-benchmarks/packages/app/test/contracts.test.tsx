@@ -9,7 +9,7 @@ const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->
 const noop = () => {}
 const ONB = '0x5000000000000000000000000000000000000005'
 const me = '0x1234567890abcdef1234567890abcdef12345678' as const
-const ledger: ContractView = { name: 'ledger', address: '0x9999000000000000000000000000000000005678', recipe: 'kv@1', params: '{"owner":"me"}', access: me }
+const ledger: ContractView = { name: 'ledger', address: '0x9999000000000000000000000000000000005678', recipe: 'kv@1', params: '{"owner":"me"}', access: me, meta: {} }
 const profile = { open: false, me, keys: [me], onToggle: noop, onChoose: noop, onLock: noop }
 const shell = (o: { section?: 'chains' | 'contracts'; contractCount?: number }) => html(
   <Shell navOpen onToggleNav={noop} section={o.section ?? 'chains'} onSection={noop} chainCount={2} contractCount={o.contractCount} profile={profile} workerUrl="http://127.0.0.1:8799" />,

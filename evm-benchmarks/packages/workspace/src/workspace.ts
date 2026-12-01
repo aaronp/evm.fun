@@ -45,7 +45,8 @@ export type KeyGroupView = { name: string; address: Address; keys: KeyView[] }
 /** One policy rule whose key set is the one asked about: `alias` is the target's Aliases name (`all contracts` for the chain-wide target), `label` the action. */
 export type ControlView = { target: Address; alias?: string; action: Hex; label: string }
 /** Where a key is used on one of my chains (`chain` its id, `name` its name): its Key entry, if any, and the listed key groups holding it. */
-export type KeyUse = { chain: string; name: string; entry?: { name: string; walletId: string }; groups: { name: string; address: Address }[] }
+/** `groups`: by alias (`name`) with its display `label` when it has one */
+export type KeyUse = { chain: string; name: string; entry?: { name: string; walletId: string }; groups: { name: string; label?: string; address: Address }[] }
 /** A `keys` entry; `groups`: the names of the listed key groups holding its key. */
 export type KeyEntryView = { key: Address; publicKey: Hex | ''; algorithm: string; name: string; walletId: string; addedAt: number; groups: string[] }
 /** Why identity can't be set up on a chain whose ChainAccess predates sessions. */
@@ -829,7 +830,7 @@ export class Workspace {
             call<Address[]>(f, me, aliases, Aliases.abi as Abi, 'groupsOf', [key]).catch((e) => { if (absent(e)) return []; throw e }),
           ])
           const e = has ? await call<Entry>(f, me, entries!, KeyEntries.abi, 'entry', [key]) : undefined
-          const groups = cs.filter((g) => isKeyGroup(g) && held.some((h) => same(h, g.address))).map((g) => ({ name: g.name, address: g.address }))
+          const groups = cs.filter((g) => isKeyGroup(g) && held.some((h) => same(h, g.address))).map((g) => ({ name: g.name, ...(g.meta.label && { label: g.meta.label }), address: g.address }))
           return { chain: id, name, ...(e && { entry: { name: e.name, walletId: e.walletId } }), groups }
         })
       } catch (e) {

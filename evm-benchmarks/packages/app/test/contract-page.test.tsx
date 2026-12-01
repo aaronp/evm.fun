@@ -25,7 +25,7 @@ const abi = parseAbi([
   'function writers() view returns (address[])',
   'function tip() payable',
 ])
-const kv: ContractView = { name: 'kv', address: '0x9999000000000000000000000000000000005678', recipe: `market:${URL_}#kv@v0.1;contract=KeyValueStore;sha256=${SHA}`, params: '', access: me }
+const kv: ContractView = { name: 'kv', address: '0x9999000000000000000000000000000000005678', recipe: `market:${URL_}#kv@v0.1;contract=KeyValueStore;sha256=${SHA}`, params: '', access: me, meta: {} }
 const market = { url: URL_, entries: [{ id: 'kv', name: 'Key–value store', type: 'Storage', version: 'v0.1', roles: [], desc: '', source: 'KeyValueStore.sol' }] }
 type Got = { resolved?: Parameters<typeof ReadWritePanel>[0]['resolved']; events?: Parameters<typeof EventsPanel>[0]['events'] }
 // the app view's Read & write, Events and ABI panels together

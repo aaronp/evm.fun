@@ -19,7 +19,7 @@ const abi = parseAbi(['function get(string key) view returns (string)', 'functio
 const fns = abi.filter((x): x is AbiFunction => x.stateMutability === 'view')
 const routes = JSON.stringify({ version: 1, functions: fns, routes: [{ path: 'values/:key', fn: 'get' }, { path: 'keys', fn: 'keys' }] })
 const view: ApiView = { target: KV, routes, admin: ADMIN, editors: [BOB], callers: [CAROL] }
-const contract = (name: string, recipe: string): ContractView => ({ name, address: `0x${name.length.toString().padStart(40, '0')}`, recipe, params: '', access: ADMIN })
+const contract = (name: string, recipe: string): ContractView => ({ name, address: `0x${name.length.toString().padStart(40, '0')}`, recipe, params: '', access: ADMIN, meta: {} })
 const kv = { ...contract('kv', `market:https://m.test/index.json#kv@v0.1;contract=KeyValueStore;sha256=${SHA}`), address: KV } as ContractView
 const api = (name: string) => contract(name, `builtin:http-api;sha256=${SHA}`)
 const detail = (me: string, o: Partial<Parameters<typeof ApiDetail>[0]> = {}) => html(

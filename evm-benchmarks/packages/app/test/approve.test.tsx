@@ -20,7 +20,7 @@ const req = (o: Partial<SessionRequest> = {}): SessionRequest =>
 const opener = {}
 const empty = (): Inbox => ({ seen: new Set() })
 const ev = (data: unknown, source: unknown = opener, origin = SITE) => ({ source, origin, data })
-const contract = (name: string, address: `0x${string}`): ContractView => ({ name, address, recipe: '', params: '', access: OTHER })
+const contract = (name: string, address: `0x${string}`): ContractView => ({ name, address, recipe: '', params: '', access: OTHER, meta: {} })
 const got = (): Inbox => receive(empty(), ev(req()), opener)
 
 describe('the request', () => {

@@ -11,13 +11,17 @@ import { available, kinds } from '../src/apps/kinds'
 import { MarketDialog } from '../src/studio/DeployPage'
 import type { MarketEntry } from '../src/studio/market'
 import { Ctx, type AppState } from '../src/state'
+import { AppView } from '../src/apps/AppView'
+import { TYPES } from '../src/contracts/view'
+import { KeyEntriesCard } from '../src/keyentries/KeyEntriesCard'
+import { Controls } from '../src/keygroups/KeyGroupView'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
 const noop = () => {}
 const SHA = 'ab'.repeat(32)
 const URL_ = 'https://m.test/market/index.json'
 const root: ChainRecord = { id: 'root', name: 'Root', desc: '', createdAt: 0, status: 'shared' }
-const view = (name: string, recipe: string, n = 1): ContractView => ({ name, address: `0x${String(n).padStart(40, '0')}`, recipe, params: '', access: '0x0000000000000000000000000000000000000002' })
+const view = (name: string, recipe: string, n = 1): ContractView => ({ name, address: `0x${String(n).padStart(40, '0')}`, recipe, params: '', access: '0x0000000000000000000000000000000000000002', meta: {} })
 const builtin = (name: string, id: string, n?: number) => view(name, `builtin:${id};sha256=${SHA}`, n)
 const kv: MarketEntry = { id: 'kv', name: 'Key-value store', type: 'Storage', version: 'v0.1', roles: ['Writer'], desc: 'A store.', source: 'KeyValueStore.sol' }
 const market = { url: URL_, entries: [kv] }
@@ -223,5 +227,67 @@ describe('Marketplace…', () => {
     const h = html(<MarketDialog url={URL_} error="index not found" onUrl={noop} onClose={noop} />)
     expect(h).toContain(`value="${URL_}"`)
     expect(h).toContain('index not found')
+  })
+})
+
+/** The onClick of the button reading `text` in `el`'s tree, calling hook-free components to expand them. */
+const clickOn = (el: unknown, text: string): (() => void) | undefined => {
+  if (Array.isArray(el)) { for (const x of el) { const f = clickOn(x, text); if (f) return f } return }
+  if (!el || typeof el !== 'object' || !('props' in el)) return
+  const e = el as { type: unknown; props: { children?: unknown; onClick?: () => void; columns?: { cell(r: unknown): unknown }[]; rows?: unknown[] } }
+  if (typeof e.type === 'function') return clickOn((e.type as (p: unknown) => unknown)(e.props), text)
+  if (e.type === 'button' && e.props.children === text) return e.props.onClick
+  return clickOn(e.props.children, text)
+}
+
+describe('display metadata (plan 42)', () => {
+  const at = (c: ContractView, meta: ContractView['meta']): ContractView => ({ ...c, meta })
+  const card = (h: string, name: string) => h.split('class="card"').find((x) => x.includes(`>${name}<`)) ?? ''
+
+  test('a single\'s card shows its label and chosen icon; a collection card keeps its kind\'s look', () => {
+    const h = page({ installed: [at(builtin('keys', 'key-entries', 1), { label: 'Signing keys', icon: 'Token' }), at(builtin('admins', 'key-group', 2), { label: 'Admins team', icon: 'Escrow' })] })
+    expect(h).toContain('>Signing keys<'); expect(h).not.toContain('>keys<')
+    expect(card(h, 'Signing keys')).toContain(TYPES.Token.icon)
+    expect(card(h, 'Key groups')).toContain(TYPES.Identity.icon)
+    expect(card(h, 'Key groups')).not.toContain('Admins team')
+  })
+
+  test('the grid follows position: lower first, the rest after in Aliases order', () => {
+    const h = page({ installed: [builtin('keys', 'key-entries', 1), builtin('admins', 'key-group', 2), at(view('bench', '', 3), { position: 0 })] })
+    const at_ = (t: string) => h.indexOf(t)
+    expect(at_('>Other contracts<')).toBeLessThan(at_('>keys<'))
+    expect(at_('>keys<')).toBeLessThan(at_('>Key groups<'))
+  })
+
+  test('a collection\'s rows follow position and show labels', () => {
+    const entry = groupApps([at(builtin('admins', 'key-group', 2), { label: 'Admins team' }), at(builtin('ops', 'key-group', 4), { position: 0 })])[0] as Collection
+    const h = html(<CollectionView entry={entry} onBack={noop} onOpen={noop} onNew={noop} />)
+    expect(h.indexOf('>ops<')).toBeLessThan(h.indexOf('>Admins team<'))
+    expect(h).not.toContain('>admins<')
+  })
+
+  // Review Focus 4: renaming admins changes what's shown; links still use admins
+  test('renaming admins: collection rows, breadcrumb, Controls and In key groups show the label; links open admins', () => {
+    const admins = at(builtin('admins', 'key-group', 2), { label: 'Admins team' })
+    const installed_ = [builtin('keys', 'key-entries', 1), admins]
+    const entry = groupApps(installed_)[1] as Collection
+    const opened: string[] = []
+    const rows = <CollectionView entry={entry} onBack={noop} onOpen={(a) => opened.push(a)} onNew={noop} />
+    expect(html(rows)).toContain('>Admins team<')
+    clickOn(rows, 'Admins team')!()
+    const ws = new Proxy({}, { get: () => () => new Promise(noop) }) as unknown as Workspace
+    const state = { signins: 0, held: [], wallets: { list: () => [] } } as unknown as AppState
+    const app = html(<Ctx.Provider value={state}><AppView ws={ws} chain={root} c={admins} installed={installed_} market={market} collection={{ title: 'Key groups', onOpen: noop }}
+      onBack={noop} onOpen={noop} onChanged={noop} onInstalled={noop} onUninstalled={noop} onStudio={noop} /></Ctx.Provider>)
+    expect(app).toMatch(/<button[^>]*>Key groups<\/button>\s*\/\s*<span>Admins team</)
+    expect(app).toMatch(/<h2[^>]*>Admins team</)
+    const controls = <Controls rows={[{ target: admins.address, alias: 'admins', action: '0x', label: 'write' }]} installed={installed_} onOpen={(a) => opened.push(a)} />
+    expect(html(controls)).toMatch(/<button[^>]*>Admins team<\/button> · write/)
+    clickOn(controls, 'Admins team')!()
+    const entries = html(<KeyEntriesCard chain="Root" setup="ready" wallets={[]} installed={installed_} onOpenGroup={noop} onKeys={async () => []} onSetup={async () => {}}
+      onRegister={async () => {}} onEdit={async () => {}} onRemove={async () => {}}
+      entries={[{ key: admins.address, publicKey: '', algorithm: 'secp256k1', name: 'Laptop', walletId: '', addedAt: 0, groups: ['admins'] }]} />)
+    expect(entries).toMatch(/<button[^>]*>Admins team<\/button>/)
+    expect(opened).toEqual(['admins', 'admins'])
   })
 })

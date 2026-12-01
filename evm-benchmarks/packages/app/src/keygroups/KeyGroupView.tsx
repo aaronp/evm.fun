@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
-import { PREDATES, SignInNeeded, absent, type ControlView, type KeyEntryView, type KeyGroupView as Group, type KeyView } from '@evmb/workspace'
+import { PREDATES, SignInNeeded, absent, type ContractView, type ControlView, type KeyEntryView, type KeyGroupView as Group, type KeyView } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
+import { labelOf } from '../apps/group'
 import type { AppViewProps } from '../apps/kinds'
 import { AddKeyForm, addKeyError, alert, card, muted, ownKeyConfirm, small, useKeyPicker, useRun } from '../identity/IdentityCard'
 import { keyActions, losesAccess } from '../identity/view'
@@ -28,7 +29,7 @@ const chip = { marginLeft: 8, padding: '2px 7px', borderRadius: 6, background: '
  * KeyGroupMembers (no Remove group: Uninstall covers it) and the group's Controls; each change re-reads and refreshes the grid.
  * `sel` (from the URL) names the open key; one no longer in the group is dropped once the group is read. Edit entry opens Key entries on that key.
  */
-export function KeyGroupView({ ws, chain, c, open, refresh, rereadAccess, sel, onSel }: AppViewProps) {
+export function KeyGroupView({ ws, chain, c, installed, open, refresh, rereadAccess, sel, onSel }: AppViewProps) {
   const s = useApp()
   const selRef = useRef(sel); selRef.current = sel
   const [n, setN] = useState(0)
@@ -61,7 +62,7 @@ export function KeyGroupView({ ws, chain, c, open, refresh, rereadAccess, sel, o
   const shown = (k: KeyView) => (k.registered === false ? '—' : k.walletId || ws.walletOf(k))
   const label = (k: KeyView) => { const id = shown(k); return s.wallets.list().find((w) => w.id === id)?.label ?? id }
   return <KeyGroupBody group={got.group} error={got.error ?? (got.group && got.signersError)}>{got.group && <><KeyGroupMembers key={got.group.address} chain={chain.name} chainId={chain.id} group={got.group} entries={got.entries}
-    me={s.me} walletLabel={label} walletId={(k) => { const id = shown(k); return s.wallets.list().some((w) => w.id === id) ? id : undefined }} signers={got.signers} signedOut={!s.signedIn} wallets={s.wallets.list()} onKeys={keysOf}
+    installed={installed} me={s.me} walletLabel={label} walletId={(k) => { const id = shown(k); return s.wallets.list().some((w) => w.id === id) ? id : undefined }} signers={got.signers} signedOut={!s.signedIn} wallets={s.wallets.list()} onKeys={keysOf}
     canEditName={!!got.entrySigners?.length} sel={sel} onSel={(x, replace, ifSel) => { if (!ifSel || stillSel(selRef.current, ifSel)) onSel?.(x, replace) }} onOpenGroup={open}
     onEditEntry={(key) => open(KEYS, key)}
     onAdd={(raw, name, kw, by) => act.add(raw, name, kw, by, c.address as Address)}
@@ -75,7 +76,7 @@ export function KeyGroupView({ ws, chain, c, open, refresh, rereadAccess, sel, o
       await act.remove(key, by, c.address as Address)
       // this device's own key leaving `me`: the chain's access changes (as the chain page's Remove does)
       if (losesAccess(key, s.me, c.address, c.name === 'me' ? c.address : undefined)) await rereadAccess?.()
-    }} /><Controls rows={got.controls} error={got.controlsError} onOpen={open} /></>}</KeyGroupBody>
+    }} /><Controls rows={got.controls} error={got.controlsError} installed={installed} onOpen={open} /></>}</KeyGroupBody>
 }
 
 /** The view's states: PREDATES muted, a read error above the members (kept while a re-read fails), Reading… until the group is read. */
@@ -91,17 +92,17 @@ export const CONTROLS_PREDATE = 'This chain’s policy predates key group links;
 export const controlsError = (e: unknown, chain: string) => (absent(e) ? CONTROLS_PREDATE : readError(e, chain))
 
 /**
- * What the group controls (`rows`: its Policy rules, undefined while read): each contract by its alias, a link to its app
+ * What the group controls (`rows`: its Policy rules, undefined while read): each contract by its label (from `installed`), a link to its app
  * (`all contracts` for the chain-wide rule; an unlisted contract by its short address), then the action.
  */
-export function Controls(p: { rows?: ControlView[]; error?: string; onOpen(alias: string): void }) {
+export function Controls(p: { rows?: ControlView[]; error?: string; installed?: ContractView[]; onOpen(alias: string): void }) {
   return (
     <section aria-label="Controls" style={{ ...card, padding: 20, gap: 12 }}>
       <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Controls</h3>
       {p.error === CONTROLS_PREDATE ? muted(p.error) : p.error ? alert(p.error) : !p.rows ? muted('Reading…') : !p.rows.length ? muted('This group doesn’t control any contracts.') : (
         <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 8, fontSize: 14 }}>
           {p.rows.map((r) => <li key={`${r.target}/${r.action}`}>
-            {r.alias === 'all contracts' ? r.alias : r.alias ? <button type="button" onClick={() => p.onOpen(r.alias!)} style={link}>{r.alias}</button>
+            {r.alias === 'all contracts' ? r.alias : r.alias ? <button type="button" onClick={() => p.onOpen(r.alias!)} style={link}>{labelOf(p.installed ?? [], r.alias)}</button>
               : <span title={r.target} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.target)}</span>} · {r.label}
           </li>)}
         </ul>
@@ -140,7 +141,7 @@ function AddKeyModal(p: { group: string; wallets: WalletOption[]; onKeys(wallet:
  * Each change rejects with the message to show.
  */
 export function KeyGroupMembers(p: {
-  chain: string; chainId: string; group: Group; entries?: KeyEntryView[]; me?: Address; walletLabel(k: KeyView): string
+  chain: string; chainId: string; group: Group; entries?: KeyEntryView[]; /** the chain's contracts (labels) */ installed?: ContractView[]; me?: Address; walletLabel(k: KeyView): string
   /** the key's wallet when it's on this device: its Wallet cell links to its page */
   walletId?(k: KeyView): string | undefined
   signers?: WalletOption[]; signedOut?: boolean; wallets: WalletOption[]; onKeys(wallet: string): Promise<KeyInfo[]>; canEditName?: boolean
@@ -152,14 +153,14 @@ export function KeyGroupMembers(p: {
   const [adding, setAdding] = useState(false)
   const signers = p.signers ?? []
   const signWith = chosen(signers, by)
-  const g = p.group, keys = g.keys
+  const g = p.group, keys = g.keys, title = labelOf(p.installed ?? [], g.name)
   const open = p.sel ? keys.find((k) => same(k.key, p.sel)) : undefined
   const add = signers.length ? { label: 'Add key', onClick: () => setAdding(true) }
-    : p.signedOut || p.signers ? { label: 'Add key', onClick: () => {}, disabled: p.signedOut ? 'Sign in to add' : `Only members of ${g.name} can change it.` } : undefined
+    : p.signedOut || p.signers ? { label: 'Add key', onClick: () => {}, disabled: p.signedOut ? 'Sign in to add' : `Only members of ${title} can change it.` } : undefined
   return (
-    <section aria-label={`Key group ${g.name}`} style={{ ...card, padding: 20, gap: 12 }}>
+    <section aria-label={`Key group ${title}`} style={{ ...card, padding: 20, gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Key group {g.name}</h3>
+        <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Key group {title}</h3>
         <SignWith options={signers} value={signWith} onChange={setBy} />
       </div>
       <Table rows={keys} empty="No keys." add={add} onSelect={(k) => p.onSel(k.key.toLowerCase())} selected={(k) => k === open} columns={[
@@ -168,11 +169,11 @@ export function KeyGroupMembers(p: {
         { title: 'Wallet', cell: (k) => { const w = p.walletId?.(k); return w ? <WalletLink id={w}>{p.walletLabel(k)}</WalletLink> : p.walletLabel(k) } },
         { title: 'Added', cell: (k) => addedOn(k.addedAt) },
       ]} rowAction={(k) => <EditEntry chainId={p.chainId} k={k.key} onGo={p.onEditEntry} />} />
-      {open && <MemberDetail key={open.key} chain={p.chain} group={g} k={open} entry={p.entries?.find((e) => same(e.key, open.key))} me={p.me}
+      {open && <MemberDetail key={open.key} chain={p.chain} group={g} installed={p.installed} k={open} entry={p.entries?.find((e) => same(e.key, open.key))} me={p.me}
         wallet={p.walletLabel(open)} wallets={p.wallets} canEditName={p.canEditName}
         onRemove={() => p.onRemove(open.key, signWith)} onEdit={(name, wallet) => p.onEdit(open.key, name, wallet, signWith)}
         onSel={p.onSel} onOpenGroup={p.onOpenGroup} editEntry={<EditEntry chainId={p.chainId} k={open.key} onGo={p.onEditEntry} />} />}
-      {adding && <AddKeyModal group={g.name} wallets={p.wallets} onKeys={p.onKeys} onChain={keys} onClose={() => setAdding(false)}
+      {adding && <AddKeyModal group={title} wallets={p.wallets} onKeys={p.onKeys} onChain={keys} onClose={() => setAdding(false)}
         onAdd={(raw, name, wallet) => p.onAdd(raw, name, wallet, signWith)} />}
     </section>
   )
@@ -184,7 +185,7 @@ export function KeyGroupMembers(p: {
  * at first. Removing it closes the drawer (replace: Back shouldn't reopen a key that's gone).
  */
 export function MemberDetail(p: {
-  chain: string; group: Group; k: KeyView; entry?: KeyEntryView; me?: Address; wallet: string; wallets: WalletOption[]; canEditName?: boolean
+  chain: string; group: Group; installed?: ContractView[]; k: KeyView; entry?: KeyEntryView; me?: Address; wallet: string; wallets: WalletOption[]; canEditName?: boolean
   onRemove(): Promise<void>; onEdit(name: string, wallet: string): Promise<void>; onSel(sel?: string, replace?: boolean, ifSel?: string): void; onOpenGroup(alias: string): void
   dialog?: 'confirm' | 'edit'; editEntry?: ReactNode
 }) {
@@ -196,7 +197,7 @@ export function MemberDetail(p: {
   const last = g.keys.length === 1
   const canRemove = !busy && !last
   return <>
-    <KeyDrawer entry={entry ?? k} wallet={p.wallet} groups={(entry?.groups ?? [g.name]).map((name) => ({ name, alias: name }))}
+    <KeyDrawer entry={entry ?? k} wallet={p.wallet} groups={(entry?.groups ?? [g.name]).map((alias) => ({ name: labelOf(p.installed ?? [], alias), alias }))}
       onOpenGroup={p.onOpenGroup} onClose={() => p.onSel(undefined)} actions={<>
         <button type="button" disabled={!canRemove} title={last ? 'A key group needs at least one key.' : undefined} className="hov" style={small(canRemove)}
           onClick={() => (same(k.key, p.me) && g.name === 'me' ? setDialog('confirm') : run(remove))}>Remove from group</button>

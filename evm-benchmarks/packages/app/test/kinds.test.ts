@@ -6,7 +6,7 @@ import type { MarketEntry } from '../src/studio/market'
 const SHA = 'ab'.repeat(32)
 const root: ChainRecord = { id: 'root', name: 'Root', desc: '', createdAt: 0, status: 'shared' }
 const home: ChainRecord = { id: 'home', name: 'Home', desc: '', createdAt: 1, status: 'local' }
-const view = (name: string, recipe: string): ContractView => ({ name, address: '0x0000000000000000000000000000000000000001', recipe, params: '', access: '0x0000000000000000000000000000000000000002' })
+const view = (name: string, recipe: string): ContractView => ({ name, address: '0x0000000000000000000000000000000000000001', recipe, params: '', access: '0x0000000000000000000000000000000000000002', meta: {} })
 const builtin = (name: string, id: string) => view(name, `builtin:${id};sha256=${SHA}`)
 const URL_ = 'https://m.test/market/index.json'
 const entry: MarketEntry = { id: 'kv', name: 'Key-value store', type: 'Storage', version: 'v0.1', roles: ['Writer'], desc: 'A store.', source: 'KeyValueStore.sol' }

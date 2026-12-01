@@ -391,6 +391,10 @@ describe('a key drawer: Used on and Change protection', () => {
     expect(h).toContain('not registered')
     expect(h).toContain('href="?s=contracts&amp;on=c2&amp;app=key-group&amp;item=admins"')
   })
+  test('Used on: a group by its label (plan 42), linked by its alias', () => {
+    const h = renderToStaticMarkup(createElement(UsedOn, { address: A, uses: [{ chain: 'c1', name: 'Dev', groups: [{ name: 'admins', label: 'Admins team', address: G }] }] }))
+    expect(h).toMatch(/href="\?s=contracts&amp;on=c1&amp;app=key-group&amp;item=admins"[^>]*>Admins team</)
+  })
   test('Used on: empty copy; reading; an error', () => {
     expect(renderToStaticMarkup(createElement(UsedOn, { address: A, uses: [] }))).toContain('Not used on any chain yet.')
     expect(renderToStaticMarkup(createElement(UsedOn, { address: A }))).toContain('Reading')

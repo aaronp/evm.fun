@@ -5,13 +5,13 @@ import { C, S } from '../theme'
 
 export const PANELS = ['Permissions', 'Read & write', 'Events', 'ABI', 'Block explorer', 'APIs'] as const
 export type Panel = (typeof PANELS)[number]
-export type GearItem = Panel | 'Open in Studio' | 'Uninstall'
+export type GearItem = Panel | 'Rename, icon & position' | 'Open in Studio' | 'Uninstall'
 
 /**
- * The panels, Open in Studio (disabled unless `studio`), then Uninstall (not for kept names; once `admin` is read, disabled
+ * Rename, icon & position when the chain's Aliases keeps metadata (`meta`; disabled with why unless `admin`), the panels, Open in Studio (disabled unless `studio`), then Uninstall (not for kept names; once `admin` is read, disabled
  * with why, `denied`, when false); closes on choose, Escape or a click outside.
  */
-export function GearMenu(p: { open: boolean; name: string; studio: boolean; admin?: boolean; denied?: string; onToggle(): void; onChoose(i: GearItem): void }) {
+export function GearMenu(p: { open: boolean; name: string; studio: boolean; admin?: boolean; meta?: boolean; denied?: string; onToggle(): void; onChoose(i: GearItem): void }) {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!p.open) return
@@ -30,6 +30,10 @@ export function GearMenu(p: { open: boolean; name: string; studio: boolean; admi
         style={{ width: 34, height: 34, border: `1px solid ${C.field}`, borderRadius: 10, display: 'grid', placeItems: 'center', fontSize: 16, background: '#FFFFFF', cursor: 'pointer' }}>⚙</button>
       {p.open && (
         <div role="menu" aria-label="App" style={{ ...S.menu, top: 40, width: 210, zIndex: 2 }}>
+          {p.meta && <>
+            {item('Rename, icon & position', p.admin === true, undefined, p.denied ?? 'You don’t have Deploy permission.')}
+            <div role="separator" style={{ height: 1, background: C.divider, margin: '4px 0' }} />
+          </>}
           {PANELS.map((x) => item(x))}
           {item('Open in Studio', p.studio)}
           {p.admin !== undefined && !KEPT.includes(p.name) && <>

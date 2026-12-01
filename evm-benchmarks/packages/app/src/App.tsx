@@ -264,6 +264,16 @@ export function App() {
     return () => { live = false }
   }, [ws, adminId, reread.signin, reread.contracts])
   const mineNow = can && can.id === chain?.id && can.ws === ws ? can : undefined
+  // whether the selected chain's Aliases keeps display metadata (plan 42): Rename, icon & position and the arrows; false on an older one or a failed read
+  const [metaOk, setMetaOk] = useState<{ id: string; ws: Workspace; ok: boolean }>()
+  useEffect(() => {
+    if (!ws || !contractsId) return
+    let live = true
+    const id = contractsId
+    ws.metaSupported(id).then((ok) => { if (live) setMetaOk({ id, ws, ok }) }, () => { if (live) setMetaOk({ id, ws, ok: false }) })
+    return () => { live = false }
+  }, [ws, contractsId, reread.signin])
+  const meta = metaOk && metaOk.id === chain?.id && metaOk.ws === ws ? metaOk.ok : undefined
   const canInstall = mineNow?.ok
   // why I can't install, in one precedence: the chain's reason, else Sign in to add (signed out), else no Deploy permission
   const denied = canInstall === false ? mineNow?.why ?? (s.signedIn ? `You don’t have Deploy permission on ${chain!.name}.` : 'Sign in to add') : undefined
@@ -547,7 +557,7 @@ export function App() {
           ? <AppsPage chain={chain} installed={listed?.list} error={listed?.error} market={market} canInstall={canInstall} denied={denied} summaries={summaries}
               onOpen={(app) => setPane({ id: chain!.id, kind: 'detail', app })} onInstall={(kind) => setInstalling({ id: chain!.id, kind })}
               onCreate={() => setPane({ id: chain!.id, kind: 'create' })} onMarket={() => setMarketOpen(true)} />
-          : <AppView key={`${chain!.id}/${openContract.name}`} ws={ws!} chain={chain!} c={openContract} kind={kindOf(openContract, market)} installed={listed?.list ?? []}
+          : <AppView key={`${chain!.id}/${openContract.name}`} ws={ws!} chain={chain!} c={openContract} kind={kindOf(openContract, market)} installed={listed?.list ?? []} meta={meta}
               collection={openApp && 'collection' in openApp ? { title: openApp.title, onOpen: () => setPane({ id: chain!.id, kind: 'detail', app: openApp.app }) } : undefined}
               market={market} canAdd={canInstall} denied={denied} panel={detail?.panel} onPanel={(panel) => setPane({ ...detail!, panel, sel: undefined })}
               // the view's drawer: opening pushes, a selection that's gone is dropped with replace (the view knows when its rows are read)
