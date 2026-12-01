@@ -2234,7 +2234,7 @@ Cons:
 same-on-every-chain. The deploy half, the worker keeping the chain's own ChainAccess and Aliases so that deploy depends only on redeeming a code against root's Onboarding, lands in plan 47 (not in this plan). Claude's calls: the wording `Works after you deploy.` and `The server accepts codes only from root's Onboarding.`; presence columns show `—` on a local chain; keeping Try it on a local chain's API; the list of approved exceptions above.
 
 ## Consequences
-- Known limit (unchanged until plan 47): deploy replaces the chain's ChainAccess and Aliases (risk R71).
+- Known limit (unchanged until plan 47): deploy replaces the chain's ChainAccess and Aliases (risk R71). Deploying a local chain turns its identity and sessions off (the sessions pointer and roles aren't carried over), so set up identity again after deploy; the approval page says `Works after you deploy and set up identity there.`
 - Supersedes the "cloud only" notes for Identity in the app and workspace READMEs.
 - Plan `docs/superpowers/plans/2026-12-01-plan46-same-on-every-chain.md`.
 - approver: Aaron, for the principle and the audit items listed (the diagram redraw, every kind on every chain, smells #2 to #11). The calls listed as Claude's above are Claude's, not approved by Aaron.

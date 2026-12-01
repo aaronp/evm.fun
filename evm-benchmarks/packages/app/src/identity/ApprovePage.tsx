@@ -90,7 +90,7 @@ export function ApproveForm(p: {
                   {p.chains.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </label>}
-          {p.chains?.find((c) => c.id === p.chain)?.local && muted('Works after you deploy.')}
+          {p.chains?.find((c) => c.id === p.chain)?.local && muted('Works after you deploy and set up identity there.')}
           {p.chain && (!p.loaded ? muted('Reading contracts…')
             : p.loaded.error ? alert(p.loaded.error)
             : <>

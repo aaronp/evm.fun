@@ -120,7 +120,7 @@ export function ChainDetail(p: {
       </section>}
 
       {showsIdentity(c.status) && p.access?.me === 'admin' && p.onAccess
-        && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} />}
+        && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} local={c.status === 'local'} />}
       {showsIdentity(c.status) && p.onSetupIdentity && p.access
         && <IdentityCard identity={p.identity?.v} error={p.identity?.error} admin={p.access.me === 'admin'} onSetup={p.onSetupIdentity} />}
       {typeof p.identity?.v === 'object' && p.identity.v?.on && p.onRevokeSession

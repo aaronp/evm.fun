@@ -1256,7 +1256,7 @@ export class Workspace {
     const c = await this.record(id).catch(() => undefined)
     if (c?.status === 'local') {
       const access = await this.accessAt(c, id)
-      if (!access) throw new Error('no ChainAccess on this chain yet; install a contract first')
+      if (!access) throw new Error('This chain has no access list yet. Install a contract first.')
       return this.calls(id, purpose, fns.map((fn) => ({ to: access, abi: ChainAccess.abi, fn, args: [a] })))
     }
     return this.serial(async () => {

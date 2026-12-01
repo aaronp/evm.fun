@@ -1315,7 +1315,7 @@ A contract installed from a draft records `draft:<id>` and the source's sha256, 
 - driver: Claude
 - approver: Aaron
 
-A local chain makes its own ChainAccess and Aliases on its first install. Cloud deploy sends that state plus a fresh pair, and the fresh pair becomes the chain's real one; the local pair stays in state, unused. A contract that stored the local ChainAccess address itself (rather than `access = 0`, "the chain's") keeps checking the unused list. Built-ins and the example don't.
+A local chain makes its own ChainAccess and Aliases on its first install. Cloud deploy sends that state plus a fresh pair, and the fresh pair becomes the chain's real one; the local pair stays in state, unused. A contract that stored the local ChainAccess address itself (rather than `access = 0`, "the chain's") keeps checking the unused list. Built-ins and the example don't. The sessions pointer and the key roles (`addDeployer`, writers) aren't carried over either, so deploying a local chain turns its identity and sessions off until identity is set up again (plan 47 fixes it).
 
 ### Controls
 | Control | Type | Effectiveness |

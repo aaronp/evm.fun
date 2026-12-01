@@ -164,6 +164,14 @@ describe('the Install dialog', () => {
     expect(h).not.toContain('Name on this chain')
   })
 
+  test('Onboarding issuers default to me, else admins, else blank', () => {
+    const issuers = (inst: ContractView[]) => kinds().find((k) => k.id === 'onboarding')!.params!({ chain: root, installed: inst })[0]!.value
+    const me = builtin('me', 'key-group', 4)
+    expect(issuers([builtin('admins', 'key-group', 2), me])).toBe(me.address)
+    expect(issuers([builtin('admins', 'key-group', 2)])).toBe(builtin('admins', 'key-group', 2).address)
+    expect(issuers([])).toBe('')
+  })
+
   test('Token: name and its params', () => {
     const h = dialog('token')
     expect(h).toContain('Name on this chain')

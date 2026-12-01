@@ -28,7 +28,7 @@ const row = { display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16p
  */
 export function AccessSection(p: {
   id: string; access: AccessView; me?: string; onChange(address: string, role?: 'read' | 'write'): Promise<void>
-  contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>
+  contacts?: Contact[]; groups?: Group[]; held?: Address[]; onGrant?(ref: Ref, role: 'read' | 'write'): Promise<void>; local?: boolean
 }) {
   const [address, setAddress] = useState('')
   // the picked contact or group, as `<kind>:<id>`
@@ -95,6 +95,7 @@ export function AccessSection(p: {
         <span style={{ flex: '1 1 260px', minWidth: 0, fontFamily: FONT.mono, fontSize: 13, color: C.text, userSelect: 'all', overflowWrap: 'anywhere' }}>{link}</span>
         <button type="button" onClick={() => void navigator.clipboard?.writeText(link).catch(() => {})} className="hov" style={{ ...S.secondary(true), minHeight: 36, padding: '0 12px', fontSize: 13 }}>Copy link</button>
       </div>
+      {p.local && <span style={{ fontSize: 13, color: C.muted }}>Works after you deploy. Access you grant here doesn’t carry over yet.</span>}
     </section>
   )
 }

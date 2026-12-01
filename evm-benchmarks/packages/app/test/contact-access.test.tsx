@@ -76,6 +76,11 @@ describe('access by contact', () => {
     const h = html(<AccessSection id="c1" access={v(D, [[B, 'writer']])} me={D} contacts={contacts} groups={groups} held={[]} onChange={async () => {}} onGrant={async () => {}} />)
     delete g.location
     expect(h).toContain('Contact or group')
+    expect(h).not.toContain('Works after you deploy')
+    delete g.location
+    g.location = { origin: 'http://localhost:5174', pathname: '/' }
+    expect(html(<AccessSection id="c1" local access={v(D, [])} me={D} held={[]} onChange={async () => {}} />)).toContain('Works after you deploy. Access you grant here doesn’t carry over yet.')
+    delete g.location
     expect(h).toContain('>Choose a contact or group…</option>')
     expect(h).toContain('>Priya Shah</option>')
     expect(h).toContain('>Ops</option>')

@@ -86,7 +86,7 @@ const BUILTINS: Kind[] = [
     params: () => [{ name: 'name_', label: 'Name', value: '', required: true }, { name: 'symbol_', label: 'Symbol', value: '', required: true }],
     install: deploy(MintableToken, 'token', ['name_', 'symbol_']) },
   { id: 'onboarding', file: 'Onboarding.sol', name: 'Onboarding', type: 'Access', source: 'builtin', contract: Onboarding, roles: ['Issuer'], desc: ONBOARDING_DESC,
-    params: (x) => [{ name: 'issuers_', label: 'Issuers', value: named(x.installed, 'me') }, { name: 'salt', label: 'Salt', value: salt() }],
+    params: (x) => [{ name: 'issuers_', label: 'Issuers', value: named(x.installed, 'me') || named(x.installed, 'admins') }, { name: 'salt', label: 'Salt', value: salt() }],
     install: deploy(Onboarding, 'onboarding', ['issuers_', 'salt']) },
   { id: 'http-api', file: 'HttpApi.sol', name: 'HTTP API', type: 'API', source: 'builtin', contract: HttpApi, roles: ['Admin'], plural: 'APIs', noun: ['API', 'APIs'],
     desc: 'Serves a contract’s data over HTTP routes, to the people you choose.', note: 'Choose who can edit its routes and who can call it from its page.',
