@@ -5,7 +5,7 @@ import { createNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { ChainAccess, MintableToken } from '@evmb/contracts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { NodeClient, NodeError, claimTx, inviteTx, mined, setupTxs, GRANT_READER, GRANT_WRITER, GRANT_DEPLOY } from '../src/client'
+import { NodeClient, NodeError, claimTx, inviteTx, mined, prepareChain, GRANT_READER, GRANT_WRITER, GRANT_DEPLOY } from '../src/client'
 import { Follower, FollowerGone, FollowerRemoved } from '../src/follower'
 import { MemoryFollowerStore } from '../src/followerStore'
 import { bunSql } from './bunSql'
@@ -78,7 +78,7 @@ beforeAll(async () => {
   const dump = await n.dumpState()
   await n.dispose()
   const c = as(admin)
-  cid = (await c.createChain({ dump, setup: await setupTxs(admin, 0, 31337) })).chainId
+  cid = (await c.createChain(await prepareChain(admin, dump))).chainId
   const { access } = await c.info(cid)
   const nonce = await c.nonce(cid)
   token = getContractAddress({ from: admin.address, nonce: BigInt(nonce) })

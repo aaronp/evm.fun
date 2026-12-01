@@ -1,5 +1,5 @@
-// One chain's logic, independent of Durable Objects: create from a dump + set-up block, submit, redeem codes, info.
-import { decodeErrorResult, decodeFunctionData, decodeFunctionResult, encodeFunctionData, getAbiItem, getAddress, isHex, keccak256, parseEventLogs, parseTransaction, recoverTransactionAddress, toFunctionSelector, toHex, type Abi, type Address, type Hex } from 'viem'
+// One chain's logic, independent of Durable Objects: create from a dump (served with its own Aliases/ChainAccess), submit, redeem codes, info.
+import { decodeErrorResult, decodeFunctionData, decodeFunctionResult, encodeFunctionData, getAbiItem, getAddress, isAddress, isHex, keccak256, parseEventLogs, parseTransaction, recoverTransactionAddress, toFunctionSelector, toHex, type Abi, type Address, type Hex } from 'viem'
 import type { SerializedState } from 'webevm'
 import { Aliases, ChainAccess, KeyGroup, Onboarding } from '@evmb/contracts'
 import type { Sql } from './sql'
@@ -14,6 +14,7 @@ export class ServiceError extends Error {
 }
 
 const BAD_CODE = 'bad, used or expired code'
+export const NOT_ALIASES = 'aliases is not an Aliases contract in this chain'
 /** An idle device's cursor is rewritten at most this often (seconds). */
 const CURSOR_REFRESH_S = 60
 /** Most blocks one `blocks()` call returns. */
@@ -41,19 +42,6 @@ function wipe(sql: Sql) {
   sql.tx(() => { for (const t of ['meta', 'accounts', 'code', 'storage', 'blocks', 'txs', 'redeems', 'cursors']) sql.exec(`DELETE FROM ${t}`) })
 }
 
-/** The stateless set-up checks (exactly two contract creations sent by `signer`); the root runs them before spending a code. */
-export async function checkSetup(signer: string, setup: unknown): Promise<void> {
-  if (!Array.isArray(setup) || setup.length !== 2) throw new ServiceError(400, 'setup must be exactly two txs')
-  try {
-    for (const raw of setup as Hex[]) {
-      if (parseTransaction(raw).to) throw new ServiceError(400, 'setup txs must be contract creations')
-      if ((await sender(raw)) !== signer.toLowerCase()) throw new ServiceError(403, 'setup txs must be sent by the request signer')
-    }
-  } catch (e) {
-    throw e instanceof ServiceError ? e : new ServiceError(400, `bad setup tx: ${msg(e)}`)
-  }
-}
-
 const ACT = toFunctionSelector(getAbiItem({ abi: KeyGroup.abi, name: 'act' }))
 /** The target of a plain zero-value call (has `to`, no authorizationList) to `act(...)`; admitted only if that target is a SignedActions (see #submit). */
 const actTarget = (raw: Hex): Address | undefined => { try { const t = parseTransaction(raw); return t.to && !('authorizationList' in t) && !t.value && t.data?.startsWith(ACT) ? t.to : undefined } catch { return undefined } }
@@ -76,8 +64,8 @@ export class ChainService {
     return new ChainService(sql, store, await ChainNode.boot(store, { wasm }), opts.chainId, access, aliases)
   }
 
-  /** Load `dump`, mine the two set-up txs (ChainAccess, Aliases) as one block; refuse unless they are what they claim. */
-  static async create(sql: Sql, wasm: NodeConfig['wasm'], opts: { chainId: string; signer: string; dump: SerializedState; setup: [Hex, Hex]; timestamp: number }): Promise<ChainService> {
+  /** Load `dump` and serve it with its own contracts: `aliases` and the ChainAccess its `access()` names; refuse unless both have code. */
+  static async create(sql: Sql, wasm: NodeConfig['wasm'], opts: { chainId: string; dump: SerializedState; aliases: Address }): Promise<ChainService> {
     initTables(sql)
     if (meta(sql, 'access') || creating.has(sql)) throw new ServiceError(409, 'chain already exists')
     creating.add(sql)
@@ -88,24 +76,18 @@ export class ChainService {
     }
   }
 
-  static async #create(sql: Sql, wasm: NodeConfig['wasm'], opts: { chainId: string; signer: string; dump: SerializedState; setup: [Hex, Hex]; timestamp: number }): Promise<ChainService> {
-    const signer = opts.signer.toLowerCase()
-    const setup = opts.setup as Hex[]
-    await checkSetup(signer, setup)
-
+  static async #create(sql: Sql, wasm: NodeConfig['wasm'], opts: { chainId: string; dump: SerializedState; aliases: Address }): Promise<ChainService> {
+    if (!isAddress(opts.aliases)) throw new ServiceError(400, NOT_ALIASES)
     wipe(sql) // a half-created chain from an earlier crash
     const store = new ChainStore(sql)
     let node: ChainNode | undefined
     try {
       node = await ChainNode.create(store, opts.dump, { wasm })
-      const { block: blk, results } = await node.apply(opts.timestamp, setup).catch((e) => { throw new ServiceError(e instanceof NodeFault ? 503 : 400, `setup block rejected: ${msg(e)}`) })
-      const no = results.flatMap((r) => (r.ok ? [] : [r.error]))[0]
-      if (no !== undefined || !blk) throw new ServiceError(400, `setup block rejected: ${no}`)
-      const receipts = blk.receipts as { status: number; contractAddress: Address }[]
-      if (receipts.some((r) => r.status !== 1)) throw new ServiceError(400, 'a setup tx reverted')
-      const [access, aliases] = receipts.map((r) => getAddress(r.contractAddress)) as [Address, Address]
-      const admin = await node.read((n) => ethCall(n, access, ChainAccess.abi, 'admin')).catch(() => null)
-      if (String(admin).toLowerCase() !== signer) throw new ServiceError(403, 'ChainAccess.admin() is not the request signer')
+      const n = node
+      const hasCode = (a: Address) => n.read((x) => x.request({ method: 'eth_getCode', params: [a, 'latest'] })).then((c) => c !== '0x')
+      const aliases = getAddress(opts.aliases)
+      const access: Address | null = (await hasCode(aliases)) ? await n.read((x) => ethCall(x, aliases, Aliases.abi, 'access')).catch(() => null) : null
+      if (!access || !(await hasCode(access))) throw new ServiceError(400, NOT_ALIASES)
       sql.tx(() => {
         sql.exec("INSERT INTO meta VALUES ('access', ?)", access)
         sql.exec("INSERT INTO meta VALUES ('aliases', ?)", aliases)

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { keccak256, toBytes } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { NodeClient, NodeError, accessTx, claimTx, inviteTx, setupTxs, GRANT_READER } from '../src/client'
+import { NodeClient, NodeError, accessTx, claimTx, inviteTx, prepareChain, GRANT_READER } from '../src/client'
 import { Follower, FollowerRemoved } from '../src/follower'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
@@ -38,7 +38,7 @@ beforeAll(async () => {
   const n = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
   const dump = await n.dumpState()
   await n.dispose()
-  cid = (await as(admin).createChain({ dump, setup: await setupTxs(admin, 0, 31337) })).chainId
+  cid = (await as(admin).createChain(await prepareChain(admin, dump))).chainId
   access = (await as(admin).info(cid)).access
   // the cloud node rebuilds every 100 blocks, so following crosses rebuild boundaries (rebuildEvery is not a ChainHost option)
   ;(hosts.get(cid)!.service as any).node.cfg.rebuildEvery = 100
@@ -58,10 +58,10 @@ describe('Follower', () => {
     await mineBlocks(130)
     const head = await f.sync() // two pages, past the second rebuild
     expect(head).toEqual(await cloudHead())
-    expect(head.number).toBe(251) // setup block + 250
+    expect(head.number).toBe(251) // setup block (prepared) + 250
     expect(await f.read((n) => n.getStateRoot())).toBe(head.stateRoot)
     expect(f.status).toBe('following')
-    expect((hosts.get(cid)!.service as any).node.blocksSinceRebuild).toBe(51) // rebuilt before blocks 101 and 201
+    expect((hosts.get(cid)!.service as any).node.blocksSinceRebuild).toBe(50) // 250 mined here (the setup block came in the dump): rebuilt after the 100th and 200th
   }, 120_000)
 
   let reader: Follower

@@ -5,10 +5,11 @@ import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { Aliases, ChainAccess, KeyGroup, Onboarding } from '@evmb/contracts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { NodeClient, NodeError, mined, setupTxs } from '../src/client'
+import { NodeClient, NodeError, mined, prepareChain } from '../src/client'
 import { ensureRootIdentity } from '../src/onboarding'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
+import { freshDump } from '../scripts/bootstrap'
 import v3 from './ChainAccess.v3.json'
 
 const acct = (n: string) => privateKeyToAccount(keccak256(toBytes(n)))
@@ -50,7 +51,7 @@ describe('ensureRootIdentity', () => {
   let me: Address, onboarding: Address
 
   test('an empty worker: root is born with me, profile, sessions and onboarding; admin is me', async () => {
-    await w.as(root).createChain({ dump, setup: await setupTxs(root, 0, 31337) })
+    await w.as(root).createChain(await prepareChain(root, dump))
     const out = await ensureRootIdentity(w.as(root), root)
     const health = (await w.as(root).health()).root!
     const s = w.svc()
@@ -117,8 +118,8 @@ describe('an old root (ChainAccess v3, no root identity)', () => {
     const setup = [
       await old.signTransaction({ ...txBase, nonce: 0, data: data(v3.abi, v3.bytecode), gas: 3_000_000n }),
       await old.signTransaction({ ...txBase, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 1_500_000n }),
-    ] as [Hex, Hex]
-    await w.as(old).createChain({ dump, setup })
+    ]
+    await w.as(old).createChain({ dump: await freshDump(setup), aliases: getContractAddress({ from: old.address, nonce: 1n }) })
     expect(Array.isArray(await w.as(old).codes())).toBe(true)
     expect((await w.as(B).nodes('root').catch((e) => e)).status).toBe(403)
     const v = await w.as(old).nodes('root')

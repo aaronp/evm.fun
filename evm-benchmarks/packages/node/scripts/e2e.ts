@@ -1,10 +1,12 @@
-// End-to-end against the running local worker (make e2e-node): codes issued on root, chains deployed with them, refusals.
+// End-to-end against the running local worker (make e2e-node): codes issued on root's Onboarding, chains deployed with them, refusals.
 //   bun packages/node/scripts/e2e.ts [url]
 import { join } from 'node:path'
 import { decodeFunctionResult, encodeDeployData, encodeFunctionData, getContractAddress, type Address, type Hex, type LocalAccount } from 'viem'
+import type { SerializedState } from 'webevm'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { MintableToken } from '@evmb/contracts'
-import { GRANT_CREATE_CHAIN, GRANT_READER, GRANT_WRITER, MAX_CREATE_BYTES, MAX_SUBMIT_BYTES, NodeClient, NodeError, accessTx, claimTx, codeHash, generateCode, inviteTx, mined, setupTxs, type CreateChainResult } from '../src/client'
+import { MintableToken, Onboarding } from '@evmb/contracts'
+import { GRANT_CREATE_CHAIN, GRANT_READER, GRANT_WRITER, MAX_CREATE_BYTES, MAX_SUBMIT_BYTES, NodeClient, NodeError, accessTx, claimTx, codeHash, generateCode, inviteTx, mined, prepareChain, type CreateChainResult } from '../src/client'
+import { issueTx, redeemTx } from '../src/onboarding'
 import { signRequest } from '../src/auth'
 import { liveSync, parseHead } from '../src/live'
 import { Follower, FollowerRemoved } from '../src/follower'
@@ -42,10 +44,19 @@ try {
   // root's admin is the `me` KeyGroup, so ask the worker: GET codes (admin-only) is 200 for ROOT_ADMIN_KEY
   check(await as(admin).codes().then(() => true, () => false), 'ROOT_ADMIN_KEY is root admin (GET codes ok)')
 
-  // ---- admin issues codes ----
+  // ---- admin issues codes on root's Onboarding ----
+  const onb = root.onboarding
+  if (!onb) throw new Error('root has no Onboarding yet (run bootstrap)')
+  /** A read of root's Onboarding. */
+  const ob = async <T>(fn: 'codes' | 'grants', args: unknown[] = []) =>
+    decodeFunctionResult({ abi: Onboarding.abi, functionName: fn, data: await as(admin).call('root', onb, encodeFunctionData({ abi: Onboarding.abi, functionName: fn, args } as never)) } as never) as T
+  const usesLeft = async (c: string) => (await ob<{ hash: Hex; usesLeft: number }[]>('codes')).find((x) => x.hash === codeHash(c))?.usesLeft
+  const grantIds = async (c: string) => (await ob<{ chainId: string }[]>('grants', [codeHash(c)])).map((g) => g.chainId)
+  /** Onboarding codes are 4-16 of A-Z 0-9. */
+  const newCode = () => `E2E${crypto.randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`
   const issue = async (code: string, ttl: number, uses: number) =>
-    mined(await as(admin).submit('root', [await inviteTx(admin, await as(admin).nonce('root'), root.access, code, ttl, uses)]))
-  const writes = generateCode(), one = generateCode(), two = generateCode(), short = generateCode(), race = generateCode(), live = generateCode(), retry = generateCode(), spent = generateCode(), lsync = generateCode()
+    mined(await as(admin).submit('root', [await issueTx(admin, await as(admin).nonce('root'), onb, code, 'e2e', Math.floor(Date.now() / 1000) + ttl, uses)]))
+  const writes = newCode(), one = newCode(), two = newCode(), short = newCode(), race = newCode(), live = newCode(), retry = newCode(), spent = newCode(), lsync = newCode()
   await issue(one, 600, 1)
   await issue(two, 600, 2)
   await issue(short, 2, 1)
@@ -63,9 +74,12 @@ try {
     data: encodeDeployData({ abi: MintableToken.abi, bytecode: MintableToken.bytecode, args: ['Token', 'TKN'] }),
   })
   const dump = await freshDump([erc20])
-  // B's nonce on that chain is 1 (the ERC-20 deploy), C's is 0
-  const deploy = async (who: LocalAccount, code: string) =>
-    as(who).createChain({ dump, setup: await setupTxs(who, who === B ? 1 : 0, 31337), claim: await claimTx(who, await as(who).nonce('root'), code, root.access) })
+  // `who` prepares the chain (its ChainAccess admin), redeems `code` for a fresh chain id, and deploys
+  const deploy = async (who: LocalAccount, code: string, o: { dump?: SerializedState; aliases?: Address; chainId?: string } = {}) => {
+    const chainId = o.chainId ?? crypto.randomUUID()
+    const p = o.dump ? { dump: o.dump, aliases: o.aliases! } : await prepareChain(who, dump)
+    return as(who).createChain({ dump: p.dump, aliases: o.aliases ?? p.aliases, chainId, redeem: await redeemTx(who, await as(who).nonce('root'), onb, code, chainId) })
+  }
 
   // ---- deploy with the 1-use code ----
   const r: CreateChainResult = await deploy(B, one)
@@ -81,9 +95,10 @@ try {
   check(await status(deploy(C, one)) === 403, 'same 1-use code again → 403')
   check(await status(deploy(C, 'not-a-real-code')) === 403, 'wrong code → 403')
   await Bun.sleep(3000)
+  await issue(newCode(), 600, 1) // a root block past the expiry: Onboarding checks against the latest block's time
   check(await status(deploy(C, short)) === 403, 'expired code (TTL 2 s, after 3 s) → 403')
-  check(await status(as(C).createChain({ dump: await freshDump(), setup: await setupTxs(C, 0, 31337) })) === 403, 'root create by a non-admin → 403')
-  check(await status(as(admin).createChain({ dump: await freshDump(), setup: await setupTxs(admin, 0, 31337) })) === 409, 'second root create by the admin → 409')
+  check(await status(as(C).createChain(await prepareChain(C, await freshDump()))) === 403, 'root create by a non-admin → 403')
+  check(await status(as(admin).createChain(await prepareChain(admin, await freshDump()))) === 409, 'second root create by the admin → 409')
   const url = new URL('/chains/root/nonce', URL_)
   const s = await signRequest(C, 'GET', url, '')
   const headers = { 'x-ts': s.ts, 'x-nonce': s.nonce, 'x-sig': s.sig }
@@ -118,26 +133,24 @@ try {
   const both = await Promise.all([deploy(B, race), deploy(C, race)].map((p) => p.then((x) => ({ s: 201, id: x.chainId }), (e) => ({ s: e.status, id: '' }))))
   check(both.map((x) => x.s).sort().join() === '201,403', `two concurrent deploys with one 1-use code → ${both.map((x) => x.s).join(', ')}`)
 
-  // ---- a malformed set-up does not spend the code ----
-  const extra = await C.signTransaction({ type: 'eip1559', chainId: 31337, nonce: 2, gas: 100_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n, data: '0x00' })
-  const bad = as(C).createChain({ dump, setup: [...(await setupTxs(C, 0, 31337)), extra] as never, claim: await claimTx(C, await as(C).nonce('root'), retry, root.access) })
-  check(await status(bad) === 400, 'deploy with a third set-up tx → 400')
+  // ---- an aliases that isn't an address does not spend the code ----
+  const bad = deploy(C, retry, { dump, aliases: 'nope' as Address })
+  check(await status(bad) === 400, 'deploy with aliases not an address → 400')
   const rr = await deploy(C, retry)
   check(!!rr.chainId, `the same code still works on retry → ${rr.chainId}`)
 
-  // ---- a create that fails after the redeem: the code is spent, and the codes list says why ----
-  const broken = as(C).createChain({ dump: { bogus: true } as never, setup: await setupTxs(C, 0, 31337), claim: await claimTx(C, await as(C).nonce('root'), spent, root.access) })
-  check(await status(broken) === 400, 'deploy with a bad dump → 400 (after the redeem)')
+  // ---- a create that fails after the redeem: the code is spent, the grant stays (resend without the redeem) ----
+  const brokenId = crypto.randomUUID()
+  check(await status(deploy(C, spent, { dump: { bogus: true } as never, aliases: C.address, chainId: brokenId })) === 502, 'deploy with a bad dump → 502 (after the redeem)')
 
-  // ---- codes ----
-  const codes = await as(admin).codes()
-  const rec = (c: string) => codes.find((x) => x.hash === codeHash(c))
-  check(rec(one)?.usesLeft === 0 && rec(one)?.redeemed.map((x) => x.chainId).join() === r.chainId, 'codes: the 1-use code redeemed by B for its chain')
-  check(rec(two)?.redeemed.map((x) => x.chainId).sort().join() === [r1.chainId, r2.chainId].sort().join(), 'codes: the 2-use code redeemed twice')
-  check(rec(short)?.redeemed.length === 0, 'codes: the expired code never redeemed')
-  check(rec(race)?.redeemed.length === 1 && rec(race)?.redeemed[0]!.chainId === both.find((x) => x.s === 201)?.id, 'codes: the raced code redeemed once, for the winner')
-  check(rec(retry)?.redeemed.map((x) => x.chainId).join() === rr.chainId, 'codes: the retried code redeemed once')
-  check(rec(spent)?.usesLeft === 0 && /^failed: bad dump/.test(rec(spent)?.redeemed[0]?.chainId ?? ''), `codes: the spent code records the failed create (${rec(spent)?.redeemed[0]?.chainId})`)
+  // ---- codes and grants on root's Onboarding ----
+  check((await usesLeft(one)) === 0 && (await grantIds(one)).join() === r.chainId, 'codes: the 1-use code redeemed by B for its chain')
+  check((await grantIds(two)).sort().join() === [r1.chainId, r2.chainId].sort().join(), 'codes: the 2-use code redeemed twice')
+  check((await grantIds(short)).length === 0, 'codes: the expired code never redeemed')
+  const raced = await grantIds(race)
+  check(raced.length === 1 && raced[0] === both.find((x) => x.s === 201)?.id, 'codes: the raced code redeemed once, for the winner')
+  check((await grantIds(retry)).join() === rr.chainId, 'codes: the retried code redeemed once')
+  check((await usesLeft(spent)) === 0 && (await grantIds(spent)).join() === brokenId, `codes: the spent code holds the grant for the failed create (${brokenId})`)
   check(await status(as(B).codes()) === 403, 'codes by a non-admin → 403')
 
   // ---- devices: B's chain with C (reader) and D (writer) following it ----

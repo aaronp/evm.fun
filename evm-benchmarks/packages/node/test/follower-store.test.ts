@@ -4,7 +4,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { createNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { NodeClient, accessTx, setupTxs } from '../src/client'
+import { NodeClient, accessTx, prepareChain } from '../src/client'
 import { Follower, FollowerMismatch } from '../src/follower'
 import { MemoryFollowerStore } from '../src/followerStore'
 import { bunSql } from './bunSql'
@@ -31,7 +31,7 @@ beforeAll(async () => {
   const n = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
   const dump = await n.dumpState()
   await n.dispose()
-  cid = (await client.createChain({ dump, setup: await setupTxs(admin, 0, 31337) })).chainId
+  cid = (await client.createChain(await prepareChain(admin, dump))).chainId
   access = (await client.info(cid)).access
 })
 afterAll(async () => {

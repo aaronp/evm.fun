@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { keccak256, toBytes } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { MAX_SUBMIT_BYTES, NodeClient, NodeError, accessTx, claimTx, codeHash, inviteTx, setupTxs, GRANT_READER, GRANT_WRITER, GRANT_CREATE_CHAIN } from '../src/client'
+import { MAX_SUBMIT_BYTES, NodeClient, NodeError, accessTx, claimTx, codeHash, inviteTx, prepareChain, GRANT_READER, GRANT_WRITER, GRANT_CREATE_CHAIN } from '../src/client'
 import { signRequest } from '../src/auth'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
@@ -34,7 +34,7 @@ beforeAll(async () => {
   const n = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
   dump = await n.dumpState()
   await n.dispose()
-  const r = await as(admin).createChain({ dump, setup: await setupTxs(admin, 0, 31337) })
+  const r = await as(admin).createChain(await prepareChain(admin, dump))
   cid = r.chainId
   access = (await as(admin).health()).root!.access
 })
@@ -101,9 +101,10 @@ describe('device routes', () => {
 
   test('a non-root chain: a non-member joins from GET nonce alone; a revoked code cannot join; readOpen polls by non-members write no cursor', async () => {
     const owner = acct('r-owner'), newbie = acct('r-newbie'), lurker = acct('r-lurker')
-    const deployCode = await issue(GRANT_CREATE_CHAIN)
     const o = as(owner)
-    const id = (await o.createChain({ dump, setup: await setupTxs(owner, 0, 31337), claim: await claimTx(owner, await o.nonce('root'), deployCode, access) })).chainId
+    // created on its host directly: the deploy rule (root's Onboarding) is router-onboarding's
+    const id = crypto.randomUUID(), mine = await prepareChain(owner, dump)
+    expect((await chainHost(id).create(id, mine.dump, mine.aliases)).status).toBe(201)
     const own = (await o.info(id)).access
     const invite = async (c: string, grants = GRANT_READER) => o.submit(id, [await inviteTx(owner, await o.nonce(id), own, c, 600, 1, grants)])
     await invite('chain2-reader')
@@ -180,7 +181,8 @@ describe('live subscribe', () => {
   const sub = (who: typeof admin, p = `/chains/${lcid}/subscribe`) => send(who, 'GET', p)
   beforeAll(async () => {
     lcid = 'live-chain'
-    const out = await lh.create(lcid, admin.address.toLowerCase(), dump, await setupTxs(admin, 0, 31337))
+    const mine = await prepareChain(admin, dump)
+    const out = await lh.create(lcid, mine.dump, mine.aliases)
     expect(out.status).toBe(201)
     lAccess = lh.service!.access
   })

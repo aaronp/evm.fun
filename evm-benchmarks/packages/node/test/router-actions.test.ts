@@ -5,7 +5,7 @@ import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { Aliases, KeyGroup } from '@evmb/contracts'
 import { ChainHost, handle, type ChainHandleLike } from '../src/router'
-import { NodeClient, NodeError, mined, setupTxs } from '../src/client'
+import { NodeClient, NodeError, mined, prepareChain } from '../src/client'
 import { ensureRootIdentity } from '../src/onboarding'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
@@ -67,7 +67,7 @@ describe('root identity (sessions on): a stranger submits signed actions', () =>
   const w = worker()
   let me: Address, aliases: Address
   beforeAll(async () => {
-    await w.as(root).createChain({ dump, setup: await setupTxs(root, 0, 31337) })
+    await w.as(root).createChain(await prepareChain(root, dump))
     await ensureRootIdentity(w.as(root), root)
     aliases = w.svc().aliases
     me = (await w.svc().call(Aliases.abi, 'get', ['me'], aliases)).target
@@ -110,7 +110,7 @@ describe('sessions off', () => {
   const w = worker()
   let kg: Address, fb: Address
   beforeAll(async () => {
-    await w.as(root).createChain({ dump, setup: await setupTxs(root, 0, 31337) })
+    await w.as(root).createChain(await prepareChain(root, dump))
     kg = await deploy(w, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [root.address, salt()] } as never))
     fb = await deploy(w, FALLBACK)
   })

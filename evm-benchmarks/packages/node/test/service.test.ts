@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { encodeDeployData, encodeFunctionData, keccak256, toBytes, toRlp, type Hex } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, toRlp, type Address, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { Aliases, ChainAccess } from '@evmb/contracts'
 import v1 from './ChainAccess.v1.json'
 import { ChainService, ServiceError } from '../src/service'
-import { claimTx, codeHash, inviteTx, mined, setupTxs } from '../src/client'
+import { claimTx, codeHash, inviteTx, mined, prepareChain } from '../src/client'
+import { freshDump } from '../scripts/bootstrap'
 import { bunSql } from './bunSql'
 import { wasm } from './workload'
 
@@ -22,15 +23,17 @@ beforeAll(async () => {
   const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, genesisTimestamp: BigInt(T0), engine: await createRevmEngine({ wasm }) })
   dump = await node.dumpState()
   await node.dispose()
+  prepared = await prepareChain(admin, dump)
 })
+let prepared: Awaited<ReturnType<typeof prepareChain>>
 
 // every service made here, disposed at the end: leaked wasm engines pile up across the whole bun test run
 const made: (ChainService | null)[] = []
 afterAll(() => Promise.all(made.map((s) => s?.dispose())))
 const keep = <T extends ChainService | null>(s: T) => (made.push(s), s)
 const open = (sql: ReturnType<typeof bunSql>, chainId = 'root') => ChainService.open(sql, wasm, { chainId }).then(keep)
-const create = (sql = bunSql(), setup?: Hex[], signer = me, chainId = 'root') =>
-  (async () => keep(await ChainService.create(sql, wasm, { chainId, signer, dump, setup: (setup ?? (await setupTxs(admin, 0, 31337))) as [Hex, Hex], timestamp: T0 + 100 })))()
+const create = (sql = bunSql(), chain: { dump: SerializedState; aliases: Address } = prepared, chainId = 'root') =>
+  (async () => keep(await ChainService.create(sql, wasm, { chainId, ...chain })))()
 
 const refused = async (p: Promise<unknown>) => {
   const e = await p.catch((x) => x)
@@ -38,32 +41,44 @@ const refused = async (p: Promise<unknown>) => {
   return e as ServiceError
 }
 
-test('create: head is dump head + 1 and admin is the signer', async () => {
+test('create: served as the dump is, with its own Aliases and the ChainAccess it names', async () => {
   const s = await create()
   const info = await s.info()
-  expect(info.head.number).toBe(dump.blocks.at(-1)!.number + 1)
+  expect(info.head.number).toBe(prepared.dump.blocks.at(-1)!.number)
   expect(info.admin.toLowerCase()).toBe(me)
   expect(info.chainId).toBe('root')
-  expect(info.access).toMatch(/^0x[0-9a-fA-F]{40}$/)
-  expect(info.aliases).toMatch(/^0x[0-9a-fA-F]{40}$/)
+  expect([info.access, info.aliases]).toEqual([prepared.access, prepared.aliases])
   expect(await s.canWrite(me)).toBe(true)
   expect(await s.canWrite(joiner.address)).toBe(false)
   expect(await s.nonceOf(me)).toBe(2)
 })
 
+test('create: a dump whose ChainAccess admin is another key is served as is (no signer check)', async () => {
+  const theirs = await prepareChain(joiner, dump)
+  const info = await (await create(bunSql(), theirs)).info()
+  expect(info.admin.toLowerCase()).toBe(joiner.address.toLowerCase())
+  expect(info.access).toBe(theirs.access)
+})
+
 describe('create refuses, and the sql holds no chain afterwards', () => {
-  const deploy = (nonce: number, data: Hex) => admin.signTransaction({ ...tx, nonce, data, gas: 3_000_000n })
-  const cases: [string, () => Promise<Hex[]>, number][] = [
-    ['setup signed by another key', () => setupTxs(joiner, 0, 31337), 403],
-    ['a third tx', async () => [...(await setupTxs(admin, 0, 31337)), await deploy(2, '0x00')], 400],
-    ['a reverting tx', async () => [await deploy(0, '0xfe'), (await setupTxs(admin, 0, 31337))[1]], 400],
-    ['a non-creation tx', async () => [(await setupTxs(admin, 0, 31337))[0], await admin.signTransaction({ ...tx, nonce: 1, to: joiner.address, gas: 21_000n })], 400],
-    ['an admin() that is not the signer', async () => [await deploy(0, encodeDeployData({ abi: [], bytecode: '0x00' } as never)), (await setupTxs(admin, 0, 31337))[1]], 403],
+  const NOT_ALIASES = 'aliases is not an Aliases contract in this chain'
+  // an Aliases whose access() is an EOA
+  const pointsAtEoa = async () => ({
+    dump: await freshDump([await admin.signTransaction({ ...tx, nonce: 0, data: encodeDeployData({ abi: Aliases.abi, bytecode: Aliases.bytecode, args: [joiner.address] }), gas: 1_500_000n })]),
+    aliases: getContractAddress({ from: admin.address, nonce: 0n }),
+  })
+  const cases: [string, () => Promise<{ dump: SerializedState; aliases: Address }>, string][] = [
+    ['aliases is an EOA', async () => ({ dump: prepared.dump, aliases: joiner.address }), NOT_ALIASES],
+    ['aliases is not an address', async () => ({ dump: prepared.dump, aliases: 'nope' as Address }), NOT_ALIASES],
+    ['aliases has no access() (a ChainAccess)', async () => ({ dump: prepared.dump, aliases: prepared.access }), NOT_ALIASES],
+    ['aliases.access() has no code', pointsAtEoa, NOT_ALIASES],
+    ['a bad dump', async () => ({ dump: { bogus: true } as never, aliases: prepared.aliases }), 'bad dump: '],
   ]
-  for (const [name, setup, status] of cases)
+  for (const [name, chain, error] of cases)
     test(name, async () => {
       const sql = bunSql()
-      expect((await refused(create(sql, await setup()))).status).toBe(status)
+      const e = await refused(create(sql, await chain()))
+      expect([e.status, e.message.startsWith(error)]).toEqual([400, true])
       expect(await open(sql)).toBeNull()
       // a retry on the same sql works
       expect((await (await create(sql)).info()).head.number).toBe(1)
@@ -340,12 +355,12 @@ describe('deploy role', () => {
 
   test('old ChainAccess (previous bytecode) falls back to canWrite', async () => {
     const data = (abi: any, bytecode: Hex, args?: unknown[]) => encodeDeployData({ abi, bytecode, args } as never)
-    const access = (await import('viem')).getContractAddress({ from: admin.address, nonce: 0n })
+    const access = getContractAddress({ from: admin.address, nonce: 0n })
     const setup = [
       await admin.signTransaction({ ...tx, nonce: 0, data: data(v1.abi, v1.bytecode as Hex), gas: 3_000_000n }),
       await admin.signTransaction({ ...tx, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 1_500_000n }),
-    ] as [Hex, Hex]
-    const s = await create(bunSql(), setup)
+    ]
+    const s = await create(bunSql(), { dump: await freshDump(setup), aliases: getContractAddress({ from: admin.address, nonce: 1n }) })
     await expect((s as any).call(ChainAccess.abi, 'canDeploy', [me])).rejects.toBeDefined()
     await adminCall(s, 'addWriter', [joiner.address])
     expect(await s.acl.canDeploy(joiner.address)).toBe(true)
