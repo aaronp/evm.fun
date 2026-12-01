@@ -62,6 +62,7 @@ erDiagram
   CHAIN_ACCESS }o--|| KEY_GROUP : "admin = admins"
   CHAIN_ACCESS |o--o| SESSION : "sessions (identity)"
   ALIASES }o--|| CHAIN_ACCESS : "onlyAdmin asks isAdmin"
+  KEY_GROUP }o--o| ALIASES : "reports members (joined/left)"
   KEY_GROUP ||--|{ KEY : "holds (addresses only)"
   KEY_GROUP |o--|| KEY_SET : "is a"
   ALLOW_LIST |o--|| KEY_SET : "is a"
@@ -77,13 +78,13 @@ erDiagram
   TOKEN }o--|| KEY : "owner"
   IDENTITY ||--o{ KEY_SET : "answers allows (not built, plan 39)"
 
-  WALLET { string id "opaque, app-local" string label }
+  WALLET { string id "opaque, app-local" string label "renamable on this device" }
   KEY_GENERATOR { string algorithms "generate({ algorithm })" }
   KEY_STORE { string import "the wallet takes the secret on its own screen" }
   KEY { address key string algorithm string name string walletId "Key Entries; empty = default" uint addedAt }
   CHAIN_ACCESS { address admin "the deployer at construction; the bootstrap sets it to admins; onlyAdmin" }
-  ALIASES { address access "constructor(access_); register/remove onlyAdmin via ChainAccess.isAdmin" }
-  KEY_GROUP { address address "kind key-group; self-governing: onlyMember add/remove; admins and me are instances" }
+  ALIASES { address access "constructor(access_); register/remove onlyAdmin via ChainAccess.isAdmin; groupsOf(key) membership index" }
+  KEY_GROUP { address address "kind key-group; self-governing: onlyMember add/remove; admins and me are instances; reports to its index" }
   KEY_ENTRIES { address address "alias keys; one per chain; Guarded by POLICY" }
   POLICY { address address "alias policy; (contract, action) to key set; bootstrap key sets the first rule; rulesFor(key set) reverse index" }
   PROFILE { address address "alias profile; onlyMe: me's members edit metadata and named groups" }
@@ -116,11 +117,12 @@ is no admin unless chosen), and `ChainAccess.setAdmin(admins)`. "Set up identity
 - **Wallet**: registered in the app with `createWallets().register(id, impl, label)`; how it signs (this browser,
   a popup wallet, later a library or a phone) is invisible to the app. A wallet may also offer a
   **KeyGenerator** (make a key in an algorithm it lists) and a **KeyStore** (import a key); the app shows Generate and
-  Import only when they exist. Principle: wallets hold keys and sign; a key's metadata (name, algorithm, wallet id,
+  Import only when they exist. A wallet's label can be renamed on this device (localStorage); chains record its id, so nothing on chain changes. Principle: wallets hold keys and sign; a key's metadata (name, algorithm, wallet id,
   groups) lives on chain (Key Entries), never in the wallet.
 - **Key**: an address; its metadata (name, algorithm, wallet id, added) is one entry in **Key Entries**. A key with no entry is unregistered.
 - **Key Entries** (plan 38): one per chain, guarded by the Policy; register, update, remove.
-- **KeyGroup**: member addresses only, no metadata. Each governs itself (`onlyMember` adds and removes); `admins` governs the chain through ChainAccess.
+- **KeyGroup**: member addresses only, no metadata. Each governs itself (`onlyMember` adds and removes); `admins` governs the chain through ChainAccess. It reports its first key, each add and each remove to its index, the chain's Aliases (plan 50, ADR-0045).
+- **Where a key is used** (plan 50, ADR-0045): Aliases keeps `groupsOf(key)`, written by the groups themselves (any contract can write; readers keep listed key groups only). With Key Entries' `has`/`entry`, the workspace's `keyUse(key)` answers per chain in two reads, whatever the number of groups or members; a This browser key's drawer shows it as **Used on**.
 - **Policy** (plan 38): rules `(contract, action) -> key set`; `admins` is its default. Only Key Entries and the Policy itself are guarded until plan 39.
 - **`admins` vs `me`**: `admins` is the chain's governing KeyGroup. `me` stops being an Aliases name and becomes the Profile's identity (plan 40); plan 38 leaves the `me`-alias code alone.
 - **Identity** (plan 39) is `not built (plan 39)`; **Profile** and **Sessions** are built: `onlyMe`, where `me` is a KeyGroup, installable on any chain.

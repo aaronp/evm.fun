@@ -2374,3 +2374,52 @@ A reverse index in Policy (approach A). Claude's calls:
 - Local chains made before plan 49 have a Policy without `rulesFor`; Controls says `This chain’s policy predates key group links; create a new chain.` (the same on every chain). Run `make clear-local`.
 - Design `docs/superpowers/specs/2026-12-01-group-linkage-design.md`, plan `docs/superpowers/plans/2026-12-01-plan49-group-linkage.md`.
 - approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0045
+title: "Where a key is used; change its protection; rename a wallet"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, contracts, keys, architecture
+decision: key-use
+---
+
+## Goal
+From a This browser key's drawer, see every chain where the key is used (its Key entry and the key groups that hold it), change how the key is protected, and rename a wallet on this device.
+
+## Hypothesis
+If the chain's Aliases also keeps a membership index that key groups report into, then one read per chain answers "which groups hold this key?", and with `KeyEntries.has`/`entry` the drawer can list every chain's use without reading any group's members. Protection is a local re-encryption, and a wallet's name is a local label, so neither touches a chain.
+
+## People
+- Aaron: "add an option to update the protection", "be able to edit the 'this browser' name", and "O(1) query the chains … to see where the key is used … if it's in multiple places, we can show all of them"; "Add the reverse index now too, go ahead".
+
+## Criteria
+- A key removed from a group leaves `groupsOf`; a key in two groups lists both; a group's first (constructor) key is listed
+- `keyUse` over two chains reports each chain's entry and listed groups; an unlisted contract that reported the key is not shown
+- `reprotect` none → passphrase → none keeps the address and the key still signs; a cancelled prompt leaves the stored key unchanged
+- Renaming This browser survives a reload, and New chain's default key name uses the new label
+
+## Solution
+- Contracts: `Aliases.joined(key)` / `left(key)` record `msg.sender` as a group holding `key` (`joined` twice is a no-op, `left` without a record is a no-op), `groupsOf(key) → address[]`; O(1) per change (swap-and-pop with a 1-based position map). `KeyGroup(key, salt, index)` reports its first key, each `add` and each `remove` to `index` (zero: no reports). Every KeyGroup the workspace deploys gets the chain's Aliases.
+- Workspace: `keyUse(key) → KeyUse[]` (`{ chain, name, entry?: { name, walletId }, groups: { name, address }[] }`), per chain one `has` (and `entry` when registered) and one `groupsOf`, kept to listed key groups; a chain that can't be read is left out.
+- Keys: `BrowserKeyVault.reprotect(a, m)`: unlock with the current mechanism (a cached signer can't give back its private key, so this asks even when open, unless it's `none`), encrypt under `m` (a passphrase must open the passphrase keys already held, as `add` checks), store with the same address and `createdAt`; plaintext zeroed; any failure or cancel leaves storage as it was; the cached signer stays.
+- App: the key drawer's Protection has `Change ▾` (`Passkey`, `Passphrase`, `No protection`), and the Keys table re-reads after; **Used on** lists each chain with the entry's name or `not registered` (a link to Key entries with `sel`) and its groups (links to each group's app), else `Not used on any chain yet.`. A wallet's page has a pencil (`Rename`, on hover or focus) by its name; names are kept in this browser's localStorage (`evmb-wallet-names`) and applied when the wallets are registered; blank restores the wallet's own name.
+- Aliases and KeyGroup changed, so a fresh local deploy (`make clear-local`, `make dev-services`); an older Aliases keeps no index and its chains show no groups.
+
+Approaches:
+- A. The index in Aliases (chosen): Aliases is deployed before `admins`, so the first group can report into it; no new contract, alias or app kind.
+- B. A separate KeyIndex contract: a cleaner single purpose, but a new alias and kind, and the bootstrap order changes.
+- C. Ask each group `isMember`: no contract change, but one read per group.
+
+## Decision
+The index in Aliases (approach A). Claude's calls:
+- The index lives in Aliases, not a separate contract.
+- Any contract can report into the index (a group reports from its own constructor, before it is listed); readers filter to listed key groups. Ceiling: a hostile contract can make a key's list longer.
+- Rename applies to every wallet, not only This browser (same code).
+- `reprotect` always asks for the current unlock (unless `none`), rather than keeping private keys in memory to skip it.
+- Group links in Used on open the group as an item of Key groups (`app=key-group&item=<name>`), the shape the URL navigation already uses for collections.
+
+## Consequences
+- Names already written in Key entries don't change on a rename; chains record the wallet's id.
+- Design `docs/superpowers/specs/2026-12-01-key-use-design.md`, plan `docs/superpowers/plans/2026-12-01-plan50-key-use.md`.
+- approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
