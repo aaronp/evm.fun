@@ -51,7 +51,7 @@ export function Table<T>(p: { columns: { title: ReactNode; key?: string; cell(r:
                     {...(p.onSelect ? {
                       className: 'row-select', tabIndex: 0, 'aria-selected': !!p.selected?.(r),
                       // a link or button in a cell does its own thing
-                      onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest('button,a')) p.onSelect!(r) },
+                      onClick: (e: React.MouseEvent) => { if (!(e.target as HTMLElement).closest('button,a,[draggable]')) p.onSelect!(r) },
                       onKeyDown: (e: React.KeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); p.onSelect!(r) } },
                     } : {})}
                     {...(p.onMove ? {

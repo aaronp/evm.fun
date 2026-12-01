@@ -23,7 +23,7 @@ export const saveMeta = (l: Look, kind?: Kind): Pick<Meta, 'label' | 'icon' | 'c
 /** `c`'s Label, Icon, Colour and Fill. `onSave` gets the new meta (undefined clears); it rejects with the error to show. */
 export function MetaDialog(p: { c: ContractView; kind?: Kind; onSave(m: Pick<Meta, 'label' | 'icon' | 'color' | 'style' | 'nav'>): Promise<void>; onClose(): void }) {
   const type = p.kind?.type ?? 'Custom'
-  const [look, setLook] = useState(() => { const l = lookOf(p.c); return { ...l, icon: l.icon ?? type } })
+  const [look, setLook] = useState<Look>(() => { const l = lookOf(p.c); return { ...l, icon: l.icon ?? type } })
   const { busy, error, run } = useRun()
   const save = () => run(() => p.onSave(saveMeta(look, p.kind)), p.onClose)
   return (

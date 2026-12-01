@@ -78,6 +78,16 @@ describe('Table drag to reorder (plan 52)', () => {
     ;(rows[1]!.props.onDrop as (e: unknown) => void)(ev(dt())) // a file or text dragged in
     expect(moves).toEqual([[0, 2]])
   })
+  test('a plain click on the handle doesn\'t open the row; elsewhere in the row it does', () => {
+    const picked: string[] = []
+    const els = all(<Table columns={[{ title: 'Name', cell: (r: string) => r }]} rows={['a']} empty="none" onMove={noop} onSelect={(r) => picked.push(r)} />)
+    const click = els.find((e) => e.type === 'tr' && e.props.onClick)!.props.onClick as (e: unknown) => void
+    const at = (sel: string | null) => ({ target: { closest: (q: string) => (sel && q.split(',').includes(sel) ? {} : null) } })
+    click(at('[draggable]'))
+    expect(picked).toEqual([])
+    click(at(null))
+    expect(picked).toEqual(['a'])
+  })
 })
 
 describe('Drawer', () => {

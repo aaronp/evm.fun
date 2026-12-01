@@ -22,20 +22,20 @@ export function AliasesView(p: AppViewProps) {
   const { busy, error, run } = useRun()
   return <>
     {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.error, overflowWrap: 'anywhere' }}>{error}</p>}
-    <AliasesTable {...p} rows={rows} open={open} run={busy ? () => {} : run} />
+    <AliasesTable {...p} rows={rows} openRow={open} run={busy ? () => {} : run} />
     {open && <AliasDrawer key={open.name} {...p} c={open} among={rows.map((c) => c.name)} />}
   </>
 }
 
 /** The table itself (hook-free): a drop writes the new order (`reorder`, one block) through `run`, then re-reads. */
-export function AliasesTable(p: AppViewProps & { rows: ContractView[]; open?: ContractView; run(fn: () => Promise<void>): void }) {
+export function AliasesTable(p: AppViewProps & { rows: ContractView[]; openRow?: ContractView; run(fn: () => Promise<void>): void }) {
   const { rows } = p
   const drop = (from: number, to: number) => {
     const names = moved(rows.map((c) => c.name), from, to)
     if (names) p.run(() => p.ws.reorder(p.chain.id, names).then(p.refresh))
   }
   return (
-    <Table rows={rows} empty="No contracts." onSelect={(c) => p.onSel?.(c.name)} selected={(c) => c === p.open} onMove={p.admin === true && p.meta ? drop : undefined} columns={[
+    <Table rows={rows} empty="No contracts." onSelect={(c) => p.onSel?.(c.name)} selected={(c) => c === p.openRow} onMove={p.admin === true && p.meta ? drop : undefined} columns={[
       { title: 'Icon', cell: (c) => <ContractIcon meta={c.meta} kind={kindOf(c, p.market)} size={28} /> },
       { title: 'Name', cell: (c) => <NavLink to={{ s: 'contracts', on: p.chain.id, ...place(rows, c.name, p.market) }}>{labelOf([c], c.name)}</NavLink> },
       { title: 'Alias', cell: (c) => c.name },
