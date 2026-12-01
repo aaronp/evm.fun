@@ -7,7 +7,7 @@ import { createRevmEngine } from 'webevm/revm'
 import type { KeyVault } from '@evmb/keys'
 import { WalletError, type Grant, type GrantRequest, type Payload, type Scope, type Wallet, type Wallets } from '@mychain/signer'
 import { Aliases, ChainAccess, HttpApi, KeyEntries, KeyGroup, MintableToken, Onboarding, Policy, Profile, Session } from '@evmb/contracts'
-import { CHAIN_ID_RE, Follower, absent, FollowerGone, FollowerRemoved, noSuchChain, NodeClient, NodeError, accessTx, callAs, codeHash, liveSync, mined, parseMapping, redeemTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
+import { CHAIN_ID_RE, Follower, absent, FollowerGone, FollowerRemoved, noSuchChain, NodeClient, NodeError, accessTx, callAs, codeHash, liveSync, mined, parseMapping, redeemTx, serveApi, setupLayout, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
 import { SELF_ID, checkDeleteContact, keyAddress, parseKeyList, type Contact, type Group } from './contacts'
@@ -179,8 +179,8 @@ const isKeyGroup = (c: ContractView) => parseRecipe(c.recipe)?.id === 'key-group
 const named = (cs: ContractView[], name: string, recipe: string) => cs.find((c) => c.name === name && parseRecipe(c.recipe)?.id === recipe)?.address
 /** The chain's Key Entries (Aliases `keys`, recipe `key-entries`), if any. */
 const entriesOf = (cs: ContractView[]) => named(cs, 'keys', 'key-entries')
-/** Aliases uninstall (and removeKeyGroup) won't unlist: `me`, the bootstrap's governing group, and the chain's single contracts (policy, keys, profile, sessions). */
-export const KEPT = ['me', 'admins', 'policy', 'keys', 'profile', 'sessions']
+/** Aliases uninstall (and removeKeyGroup) won't unlist: Aliases itself, `me`, the bootstrap's governing group, and the chain's single contracts (policy, keys, profile, sessions). */
+export const KEPT = ['aliases', 'me', 'admins', 'policy', 'keys', 'profile', 'sessions']
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 /** Built-in contract `k` to install as `name`, its recipe `builtin:<id>`. */
 const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string, args: unknown[]): Promise<Install> =>
@@ -188,7 +188,7 @@ const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string,
 /** Policy's READ action: `bytes4(keccak256("mychain.read"))`. */
 const READ = keccak256(toHex('mychain.read')).slice(0, 10) as Hex
 /** The ABIs of the built-in recipes that have function rules worth naming. */
-const BUILTIN_ABIS: Record<string, Abi> = { 'key-group': KeyGroup.abi, policy: Policy.abi, 'key-entries': KeyEntries.abi, profile: Profile.abi, sessions: Session.abi, token: MintableToken.abi, onboarding: Onboarding.abi, 'http-api': HttpApi.abi }
+const BUILTIN_ABIS: Record<string, Abi> = { aliases: Aliases.abi as Abi, 'key-group': KeyGroup.abi, policy: Policy.abi, 'key-entries': KeyEntries.abi, profile: Profile.abi, sessions: Session.abi, token: MintableToken.abi, onboarding: Onboarding.abi, 'http-api': HttpApi.abi }
 /** Policy's WRITE action: `bytes4(keccak256("mychain.write"))`. */
 const WRITE = keccak256(toHex('mychain.write')).slice(0, 10) as Hex
 /** The bootstrap's rule: chain WRITE → `admins`. */
@@ -248,7 +248,7 @@ export class Workspace {
   }
 
   /**
-   * A new local chain, bootstrapped in its first block, all sent by "You": ChainAccess and Aliases, then `admins` (`gov.key`
+   * A new local chain, bootstrapped in its first block, all sent by "You": ChainAccess and Aliases (listing itself), then `admins` (`gov.key`
    * only), `policy`, `keys`, the rule chain WRITE → admins, ChainAccess's admin set to `admins`, and `gov.key`'s entry (name
    * `gov.name`, wallet `gov.wallet`) as an Action that key signs: from the key store when This browser holds it (no popup),
    * else through a grant from `gov.wallet`. No `gov`: "You" through the default wallet, named that wallet's label.
@@ -261,7 +261,8 @@ export class Workspace {
     if (gov && !wallets.get(gov.wallet).ok) throw new Error(`No wallet "${gov.wallet}" is set up in this app.`)
     const id = crypto.randomUUID(), purpose = `Create ${name}`
     const at = (nonce: number) => getContractAddress({ from: me, nonce: BigInt(nonce) })
-    const [aliases, admins, policy, entries] = [at(1), at(2), at(4), at(6)]
+    const { access, aliases, next } = setupLayout(me, 0)
+    const [admins, policy, entries] = [at(next), at(next + 2), at(next + 4)]
     const entriesSalt = salt()
     const bundle = [
       await builtin('admins', KeyGroup, 'key-group', [g.key, salt(), aliases]),
@@ -291,10 +292,10 @@ export class Workspace {
         const call = (x: Call, nonce: number) => a.signTransaction({ ...TX, nonce, to: x.to, data: encode(x), gas: 10_000_000n })
         return [
           ...(await setupTxs(a, 0, CHAIN_ID)),
-          ...(await Promise.all(bundle.map((c, i) => installTxs(a, 2 + 2 * i, c, aliases, at(2 + 2 * i), params(c))))).flat(),
-          await call(ruleCall(policy, admins), 8),
-          await call({ to: at(0), abi: ChainAccess.abi, fn: 'setAdmin', args: [admins] }, 9),
-          await a.signTransaction({ ...TX, nonce: 10, to: entries, data: theirs ?? await byVault(a), gas: 10_000_000n }),
+          ...(await Promise.all(bundle.map((c, i) => installTxs(a, next + 2 * i, c, aliases, at(next + 2 * i), params(c))))).flat(),
+          await call(ruleCall(policy, admins), next + 6),
+          await call({ to: access, abi: ChainAccess.abi, fn: 'setAdmin', args: [admins] }, next + 7),
+          await a.signTransaction({ ...TX, nonce: next + 8, to: entries, data: theirs ?? await byVault(a), gas: 10_000_000n }),
         ]
       })
       for (const t of txs) await n.request({ method: 'eth_sendRawTransaction', params: [t] })
@@ -1258,14 +1259,15 @@ export class Workspace {
     if ((await this.contracts(id)).some((x) => x.name === name)) throw new Error('name taken')
   }
 
-  /** Applied to the stored dump in one block (the set-up pair first, on the first install), then saved. */
+  /** Applied to the stored dump in one block (the set-up txs first, on the first install), then saved. */
   private installLocal(r: ChainRecord, c: Install, params: string, pre: Call[]): Promise<ContractView> {
     const { keys, me, wasm } = this.o
     return withNode(wasm, r.dump, async (n) => {
       for (const x of pre) await simulate(reader(n), me, x.to, encode(x), x.abi)
       const nonce = await nonceOf(n, me)
-      const aliases = r.aliases ?? getContractAddress({ from: me, nonce: BigInt(nonce + 1) })
-      const first = nonce + (r.aliases ? 0 : 2), at = first + pre.length
+      const setup = setupLayout(me, nonce)
+      const aliases = r.aliases ?? setup.aliases
+      const first = r.aliases ? nonce : setup.next, at = first + pre.length
       const target = getContractAddress({ from: me, nonce: BigInt(at) })
       const txs = await (await keys.resolve(me, `Install ${c.name} on ${r.name}`)).withSigner(async (a) => [
         ...(r.aliases ? [] : await setupTxs(a, nonce, CHAIN_ID)),
@@ -1461,7 +1463,7 @@ export class Workspace {
         .then(() => true, (e) => { if (absent(e)) return false; throw e })
       return indexed ? aliases : zeroAddress
     }
-    return withNode(this.o.wasm, c!.dump, async (n) => getContractAddress({ from: this.o.me, nonce: BigInt((await nonceOf(n, this.o.me)) + 1) }))
+    return withNode(this.o.wasm, c!.dump, async (n) => setupLayout(this.o.me, await nonceOf(n, this.o.me)).aliases)
   }
 
   private isMe(a: string) { return same(a, this.o.me) }

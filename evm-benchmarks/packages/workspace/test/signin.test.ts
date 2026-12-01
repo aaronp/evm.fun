@@ -64,7 +64,7 @@ test('locked: reads on a cloud chain stop with SignInNeeded and never ask; isIss
 test('locked: a local chain reads', async () => {
   locked()
   const ws = await open()
-  expect((await ws.contracts(localId)).map((c) => c.name)).toEqual(['admins', 'policy', 'keys'])
+  expect((await ws.contracts(localId)).map((c) => c.name)).toEqual(['aliases', 'admins', 'policy', 'keys'])
   expect((await ws.keyGroups(localId)).map((g) => g.name)).toEqual(['admins'])
   expect(asks).toBe(0)
 })

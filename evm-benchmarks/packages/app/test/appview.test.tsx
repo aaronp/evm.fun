@@ -91,7 +91,7 @@ describe('the app view', () => {
   })
 
   test('kept names don\'t offer Uninstall', () => {
-    for (const name of ['keys', 'me', 'admins', 'policy', 'profile', 'sessions']) {
+    for (const name of ['aliases', 'keys', 'me', 'admins', 'policy', 'profile', 'sessions']) {
       expect(items(html(<GearMenu open admin name={name} studio onToggle={noop} onChoose={noop} />))).not.toContain('Uninstall')
     }
   })

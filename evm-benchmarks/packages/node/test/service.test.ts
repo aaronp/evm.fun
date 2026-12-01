@@ -50,7 +50,7 @@ test('create: served as the dump is, with its own Aliases and the ChainAccess it
   expect([info.access, info.aliases]).toEqual([prepared.access, prepared.aliases])
   expect(await s.canWrite(me)).toBe(true)
   expect(await s.canWrite(joiner.address)).toBe(false)
-  expect(await s.nonceOf(me)).toBe(2)
+  expect(await s.nonceOf(me)).toBe(3)
 })
 
 test('create: a dump whose ChainAccess admin is another key is served as is (no signer check)', async () => {
@@ -107,7 +107,7 @@ describe('root chain: codes', () => {
 
   test('invite via submit, redeem once; again → 403; after expiry → 403; refused redeems keep no block', async () => {
     const { access } = await s.info()
-    const blk = await s.submit(me, [await inviteTx(admin, 2, access, 'one-two-three-four', 3600, 1), await inviteTx(admin, 3, access, 'short-lived-code-x', 10, 2)], T0 + 200)
+    const blk = await s.submit(me, [await inviteTx(admin, 3, access, 'one-two-three-four', 3600, 1), await inviteTx(admin, 4, access, 'short-lived-code-x', 10, 2)], T0 + 200)
     expect(blk.head.number).toBe(2)
     expect(blk.results.map((r) => r.result)).toEqual(['mined', 'mined'])
     expect((await s.join(joiner.address, await claimTx(joiner, 0, 'one-two-three-four', access), T0 + 201)).role).toBe('reader')
@@ -130,7 +130,7 @@ describe('root chain: codes', () => {
 
   test('two concurrent redeems of a single-use code: one succeeds, one 403, one block', async () => {
     const { access } = await s.info()
-    await s.submit(me, [await inviteTx(admin, 4, access, 'race-race-race-race', 3600, 1)], T0 + 300)
+    await s.submit(me, [await inviteTx(admin, 5, access, 'race-race-race-race', 3600, 1)], T0 + 300)
     const head = (await s.info()).head.number
     const claims = [await claimTx(joiner, 2, 'race-race-race-race', access), await claimTx(other, 0, 'race-race-race-race', access)]
     const res = await Promise.allSettled([s.join(joiner.address, claims[0]!, T0 + 301), s.join(other.address, claims[1]!, T0 + 301)])
@@ -144,9 +144,9 @@ describe('root chain: codes', () => {
     const { access } = await s.info()
     const acl = (nonce: number, fn: 'addWriter' | 'removeWriter') =>
       admin.signTransaction({ ...tx, nonce, to: access, data: encodeFunctionData({ abi: ChainAccess.abi, functionName: fn, args: [other.address] }), gas: 300_000n })
-    await s.submit(me, [await acl(5, 'addWriter')], T0 + 400)
+    await s.submit(me, [await acl(6, 'addWriter')], T0 + 400)
     expect(await s.canWrite(other.address)).toBe(true)
-    const [revoke, send] = [await acl(6, 'removeWriter'), await other.signTransaction({ ...tx, nonce: await s.nonceOf(other.address), to: joiner.address, gas: 21_000n })]
+    const [revoke, send] = [await acl(7, 'removeWriter'), await other.signTransaction({ ...tx, nonce: await s.nonceOf(other.address), to: joiner.address, gas: 21_000n })]
     const head = (await s.info()).head.number
     const [r1, r2] = await Promise.allSettled([s.submit(me, [revoke], T0 + 401), s.submit(other.address, [send], T0 + 401)])
     expect(r1.status).toBe('fulfilled')
@@ -267,12 +267,12 @@ test('submit: a server fault (commit fails) answers 503, a tx-caused refusal sta
   const store = (s as unknown as { store: { commit: (...a: unknown[]) => void } }).store
   const commit = store.commit.bind(store)
   store.commit = () => { throw new Error('disk full') }
-  const e = await refused(s.submit(me, [await inviteTx(admin, 2, access, 'fault-fault-fault-1', 60, 1)], T0 + 500))
+  const e = await refused(s.submit(me, [await inviteTx(admin, 3, access, 'fault-fault-fault-1', 60, 1)], T0 + 500))
   expect(e.status).toBe(503)
   expect(e.message).toContain('disk full')
   store.commit = commit
   // the node was rebuilt: the same tx mines now
-  expect((await s.submit(me, [await inviteTx(admin, 2, access, 'fault-fault-fault-1', 60, 1)], T0 + 501)).results[0]).toMatchObject({ result: 'mined' })
+  expect((await s.submit(me, [await inviteTx(admin, 3, access, 'fault-fault-fault-1', 60, 1)], T0 + 501)).results[0]).toMatchObject({ result: 'mined' })
   expect((await s.submit(me, ['0x00' as Hex], T0 + 502)).results[0]).toMatchObject({ result: 'refused', code: 'invalid' })
 })
 
@@ -281,11 +281,11 @@ test('a dumpState fault after mine answers 503 on submit; a commit fault answers
   const { access } = await s.info()
   const inner = (s as unknown as { node: { read: (f: (n: { dumpState: () => Promise<unknown> }) => Promise<void>) => Promise<void> } }).node
   await inner.read(async (n) => { n.dumpState = () => Promise.reject(new Error('dump boom')) })
-  const e = await refused(s.submit(me, [await inviteTx(admin, 2, access, 'dump-dump-dump-dump', 60, 1)], T0 + 600))
+  const e = await refused(s.submit(me, [await inviteTx(admin, 3, access, 'dump-dump-dump-dump', 60, 1)], T0 + 600))
   expect(e.status).toBe(503)
   expect(e.message).toContain('dump boom')
   // rebuilt: works again, then a commit fault on the claim path
-  await s.submit(me, [await inviteTx(admin, 2, access, 'dump-dump-dump-dump', 60, 1)], T0 + 601)
+  await s.submit(me, [await inviteTx(admin, 3, access, 'dump-dump-dump-dump', 60, 1)], T0 + 601)
   const store = (s as unknown as { store: { commit: (...a: unknown[]) => void } }).store
   store.commit = () => { throw new Error('disk full') }
   expect((await refused(s.join(joiner.address, await claimTx(joiner, 0, 'dump-dump-dump-dump', access), T0 + 602))).status).toBe(503)

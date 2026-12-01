@@ -30,7 +30,7 @@ const get = (who: typeof admin, rest: string) => {
 }
 
 const tx = { type: 'eip1559', maxFeePerGas: 0n, maxPriorityFeePerGas: 0n, chainId: 31337, gas: 10_000_000n } as const
-let nonce = 2 // after the two set-up txs
+let nonce = 3 // after the three set-up txs
 const send = async (to: Address | undefined, data: Hex) => mined(await as(admin).submit('root', [await admin.signTransaction({ ...tx, nonce: nonce++, to, data })]))
 const deploy = async (c: { abi: Abi; bytecode: Hex }, args?: unknown[]) => {
   const at = getContractAddress({ from: admin.address, nonce: BigInt(nonce) })

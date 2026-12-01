@@ -56,7 +56,7 @@ afterAll(() => w.stop())
 test('a new local chain has admins, policy and keys, my key registered', async () => {
   const ws = await open()
   const { id } = await ws.createChain('ke', '')
-  expect((await ws.contracts(id)).map((c) => c.name)).toEqual(['admins', 'policy', 'keys'])
+  expect((await ws.contracts(id)).map((c) => c.name)).toEqual(['aliases', 'admins', 'policy', 'keys'])
   expect(await ws.chainSetup(id)).toBe('ready')
   expect((await admins(ws, id)).keys).toEqual([{ key: A.address, algorithm: 'secp256k1', name: 'This browser', signingUrl: 'this-browser', walletId: 'this-browser', addedAt: expect.any(Number), registered: true }])
   const keysAt = (await ws.contracts(id)).find((c) => c.name === 'keys')!.address
@@ -88,8 +88,8 @@ test('setupChain resumes', async () => {
   expect(await ws.chainSetup(id)).toBe('missing')
   await ws.setupChain(id)
   const cs = await ws.contracts(id)
-  expect(cs.map((c) => c.name)).toEqual(['admins', 'policy', 'keys'])
-  expect(cs[0]!.address).toBe(g.address)
+  expect(cs.map((c) => c.name)).toEqual(['aliases', 'admins', 'policy', 'keys'])
+  expect(cs[1]!.address).toBe(g.address)
   expect(await ws.chainSetup(id)).toBe('ready')
   expect((await admins(ws, id)).keys).toMatchObject([{ key: A.address, name: 'This browser', walletId: 'this-browser', registered: true }])
   await ws.setupChain(id) // done: a no-op
@@ -121,7 +121,7 @@ test('an old chain says so', async () => {
   expect(await ws.chainSetup(id)).toBe('old')
   await expect(ws.keyGroups(id)).rejects.toThrow(PREDATES)
   await expect(ws.setupChain(id)).rejects.toThrow(PREDATES)
-  expect((await ws.contracts(id)).map((c) => c.name)).toEqual(['team'])
+  expect((await ws.contracts(id)).map((c) => c.name)).toEqual(['aliases', 'team'])
 })
 
 test('a contract named keys that is not Key Entries is not read as one', async () => {

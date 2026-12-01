@@ -1,7 +1,7 @@
 // Root's Onboarding: tx builders for its codes, and root's one-time identity set-up (me, profile, sessions, Onboarding).
-import { bytesToHex, decodeFunctionResult, encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, zeroAddress, type Address, type Hex, type LocalAccount } from 'viem'
+import { bytesToHex, decodeFunctionResult, encodeDeployData, encodeFunctionData, getContractAddress, zeroAddress, type Address, type Hex, type LocalAccount } from 'viem'
 import { Aliases, ChainAccess, KeyGroup, Onboarding, Profile, Session, type Contract } from '@evmb/contracts'
-import { codeHash, mined, type CodeRecord, type NodeClient } from './client'
+import { builtinRecipe, codeHash, mined, type CodeRecord, type NodeClient } from './client'
 
 /** A chain id the redeem form accepts: a lowercase UUID. */
 export const CHAIN_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -43,10 +43,6 @@ export const revokeTx = (account: LocalAccount, nonce: number, onboarding: Addre
 export const redeemTx = (account: LocalAccount, nonce: number, onboarding: Address, code: string, chainId: string) =>
   onbCall(account, nonce, onboarding, 'redeem', [code, chainId])
 
-const sha256 = async (bytecode: Hex) => bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', hexToBytes(bytecode)))).slice(2)
-/** As packages/workspace/src/recipes.ts formatRecipe({ kind: 'builtin', id, sha256 }), which node can't import. */
-const builtin = async (id: string, c: Contract) => `builtin:${id};sha256=${await sha256(c.bytecode)}`
-
 /**
  * Root's identity, decided from GET /health alone (so a root key rotated out of `me` still runs it): when root has no
  * "onboarding", deploy `me` (KeyGroup of `rootKey`, reporting to root's Aliases), its Profile and Session, and Onboarding(me); register them in root's
@@ -67,7 +63,7 @@ export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccou
   const sessionArgs = [profile, salt()]
   const onbArgs = [me, salt()]
   const register = async (name: string, target: Address, id: string, c: Contract, args: unknown[], k: number) =>
-    fn(aliases, Aliases.abi, 'register', [name, target, await builtin(id, c), JSON.stringify(args), zeroAddress], k)
+    fn(aliases, Aliases.abi, 'register', [name, target, await builtinRecipe(id, c), JSON.stringify(args), zeroAddress], k)
   mined(await client.submit('root', [
     await deploy(KeyGroup, meArgs, 0),
     await deploy(Profile, [me], 1),

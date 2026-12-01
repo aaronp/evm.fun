@@ -37,7 +37,7 @@ test('a local chain: setupIdentity installs me, profile and sessions and turns s
   v = await ws.setupIdentity(id)
   expect(v.on).toBe(true)
   expect(v.keys.map((k) => k.key)).toEqual([A.a.address])
-  expect((await ws.contracts(id)).map((c) => c.name)).toEqual(['admins', 'policy', 'keys', 'me', 'profile', 'sessions'])
+  expect((await ws.contracts(id)).map((c) => c.name)).toEqual(['aliases', 'admins', 'policy', 'keys', 'me', 'profile', 'sessions'])
   expect(await ws.identity(id)).toEqual(v)
 })
 

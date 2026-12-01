@@ -10,7 +10,7 @@ import { startWorker, wasm, noWallets } from './harness'
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('calls-a'), B = acct('calls-b')
 /** The names every new chain starts with. */
-const BUNDLE = ['admins', 'policy', 'keys']
+const BUNDLE = ['aliases', 'admins', 'policy', 'keys']
 let w: Awaited<ReturnType<typeof startWorker>>
 let prompts = 0
 const persistence = new MemoryKeyPersistence()

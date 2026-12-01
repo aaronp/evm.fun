@@ -1,7 +1,7 @@
 // UI-free client for the chain worker: deploy codes, set-up txs, prepareChain and a signing HTTP client.
-import { encodeAbiParameters, encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, type Address, type Hex, type LocalAccount } from 'viem'
+import { bytesToHex, encodeAbiParameters, encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, toBytes, type Address, type Hex, type LocalAccount } from 'viem'
 import type { SerializedState } from 'webevm'
-import { Aliases, ChainAccess } from '@evmb/contracts'
+import { Aliases, ChainAccess, type Contract } from '@evmb/contracts'
 import { signRequest } from './auth'
 import type { StoredBlock } from './store'
 import { WORDS } from './words'
@@ -61,18 +61,32 @@ export function generateCode(): string {
   return [...r].map((n) => WORDS[n % WORDS.length]).join('-')
 }
 
-/** Deploy ChainAccess (nonce) then Aliases pointing at it (nonce + 1); the signer becomes admin. */
-export async function setupTxs(account: LocalAccount, nonce: number, chainId: number): Promise<[Hex, Hex]> {
-  const access = getContractAddress({ from: account.address, nonce: BigInt(nonce) })
+const sha256 = async (bytecode: Hex) => bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', hexToBytes(bytecode)))).slice(2)
+/** As packages/workspace/src/recipes.ts formatRecipe({ kind: 'builtin', id, sha256 }), which node can't import. */
+export const builtinRecipe = async (id: string, c: Contract) => `builtin:${id};sha256=${await sha256(c.bytecode)}`
+
+/** The bootstrap's layout from `from`'s `nonce`: ChainAccess, Aliases, then `next`, the first nonce after setupTxs. */
+export const setupLayout = (from: Address, nonce: number) => ({
+  access: getContractAddress({ from, nonce: BigInt(nonce) }), aliases: getContractAddress({ from, nonce: BigInt(nonce + 1) }), next: nonce + 3,
+})
+
+/**
+ * Deploy ChainAccess (nonce), then Aliases pointing at it (nonce + 1), then register Aliases in itself as `aliases`
+ * (nonce + 2); the signer becomes admin.
+ */
+export async function setupTxs(account: LocalAccount, nonce: number, chainId: number): Promise<[Hex, Hex, Hex]> {
+  const { access, aliases } = setupLayout(account.address, nonce)
   const data = (c: typeof ChainAccess, args?: unknown[]) => encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args } as never)
+  const register = encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: ['aliases', aliases, await builtinRecipe('aliases', Aliases), JSON.stringify([access]), access] })
   return Promise.all([
     account.signTransaction({ ...tx, chainId, nonce, data: data(ChainAccess), gas: 3_000_000n }),
     account.signTransaction({ ...tx, chainId, nonce: nonce + 1, data: data(Aliases, [access]), gas: 3_000_000n }),
+    account.signTransaction({ ...tx, chainId, nonce: nonce + 2, to: aliases, data: register, gas: 3_000_000n }),
   ])
 }
 
 /**
- * Install ChainAccess + Aliases into `dump` (or a fresh chain), signed by `account` (ChainAccess's admin), as one block,
+ * Install ChainAccess + Aliases (listing itself) into `dump` (or a fresh chain), signed by `account` (ChainAccess's admin), as one block,
  * in an in-process node; for a chain that has none yet (root's bootstrap, scripts, tests, the playground).
  */
 export async function prepareChain(account: LocalAccount, dump?: SerializedState): Promise<{ dump: SerializedState; aliases: Address; access: Address }> {
@@ -88,7 +102,7 @@ export async function prepareChain(account: LocalAccount, dump?: SerializedState
     const nonce = Number(await node.request({ method: 'eth_getTransactionCount', params: [account.address, 'latest'] }))
     for (const raw of await setupTxs(account, nonce, chainId)) await node.request({ method: 'eth_sendRawTransaction', params: [raw] })
     await node.mine()
-    const [access, aliases] = [0, 1].map((i) => getContractAddress({ from: account.address, nonce: BigInt(nonce + i) })) as [Address, Address]
+    const { access, aliases } = setupLayout(account.address, nonce)
     if ((await node.request({ method: 'eth_getCode', params: [aliases, 'latest'] })) === '0x') throw new Error('installing ChainAccess and Aliases failed')
     return { dump: await node.dumpState(), aliases, access }
   } finally {

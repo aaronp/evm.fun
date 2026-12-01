@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
-import { getAddress, getContractAddress, decodeFunctionResult, encodeFunctionData, keccak256, toBytes, type Hex } from 'viem'
+import { getAddress, getContractAddress, hexToBytes, decodeFunctionResult, encodeFunctionData, keccak256, toBytes, type Hex } from 'viem'
 import { createNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import { privateKeyToAccount } from 'viem/accounts'
@@ -49,16 +49,19 @@ describe('set-up txs on a fresh node', () => {
 
   test('one block, both succeed, admin and aliases wired; invite then claim once', async () => {
     const node = await fresh()
-    const [a, b] = await setupTxs(admin, 0, 31337)
-    const blk = (await node.apply(1_700_000_100, [a, b])).block!
-    expect(blk.receipts.map((r: any) => r.status)).toEqual([1, 1])
-    const access = (blk.receipts[0] as any).contractAddress as Hex
-    const aliases = (blk.receipts[1] as any).contractAddress as Hex
+    const txs = await setupTxs(admin, 0, 31337)
+    const blk = (await node.apply(1_700_000_100, txs)).block!
+    expect(blk.receipts.map((r: any) => r.status)).toEqual([1, 1, 1])
+    const access = getAddress((blk.receipts[0] as any).contractAddress)
+    const aliases = getAddress((blk.receipts[1] as any).contractAddress)
     expect(await call(node, access, ChainAccess.abi, 'admin')).toBe(admin.address)
-    expect(await call(node, aliases, Aliases.abi, 'access')).toBe(getAddress(access))
+    expect(await call(node, aliases, Aliases.abi, 'access')).toBe(access)
+    // Aliases lists itself
+    const sha = new Bun.CryptoHasher('sha256').update(hexToBytes(Aliases.bytecode)).digest('hex')
+    expect(await call(node, aliases, Aliases.abi, 'all')).toEqual([{ name: 'aliases', target: aliases, recipe: `builtin:aliases;sha256=${sha}`, params: JSON.stringify([access]), access }])
 
     const code = generateCode()
-    const inv = (await node.apply(1_700_000_101, [await inviteTx(admin, 2, access, code, 3600, 1)])).block!
+    const inv = (await node.apply(1_700_000_101, [await inviteTx(admin, 3, access, code, 3600, 1)])).block!
     expect((inv.receipts[0] as any).status).toBe(1)
     const ok = (await node.apply(1_700_000_102, [await claimTx(joiner, 0, code, access)])).block!
     expect((ok.receipts[0] as any).status).toBe(1)
@@ -73,11 +76,12 @@ test('prepareChain: ChainAccess (admin = the account) and Aliases pointing at it
   const node = await ChainNode.create(new ChainStore(bunSql(new Database(':memory:'))), p.dump, cfg)
   expect(await call(node, p.access, ChainAccess.abi, 'admin')).toBe(admin.address)
   expect(await call(node, p.aliases, Aliases.abi, 'access')).toBe(p.access)
+  expect((await call(node, p.aliases, Aliases.abi, 'all') as { name: string }[]).map((a) => a.name)).toEqual(['aliases'])
   await node.dispose()
   // on top of an existing dump: the account's next nonces
   const again = await prepareChain(admin, p.dump)
   expect(again.dump.blocks.at(-1)!.number).toBe(p.dump.blocks.at(-1)!.number + 1)
-  expect(again.access).toBe(getContractAddress({ from: admin.address, nonce: 2n }))
+  expect(again.access).toBe(getContractAddress({ from: admin.address, nonce: 3n }))
 })
 
 test('NodeClient signs and throws NodeError on non-2xx', async () => {

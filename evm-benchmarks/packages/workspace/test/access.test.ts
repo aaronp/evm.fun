@@ -119,17 +119,17 @@ describe('chain access', () => {
   test('contracts on root lists its identity and onboarding', async () => {
     const r = await open(admin.address)
     const list = await r.contracts('root')
-    expect(list.map((c) => c.name)).toEqual(['me', 'profile', 'sessions', 'onboarding'])
-    expect(list[3]).toMatchObject({ address: (await new NodeClient(w.url).health()).root!.onboarding! })
+    expect(list.map((c) => c.name)).toEqual(['aliases', 'me', 'profile', 'sessions', 'onboarding'])
+    expect(list[4]).toMatchObject({ address: (await new NodeClient(w.url).health()).root!.onboarding! })
     await r.dispose()
   })
 
   test('contracts on a fresh deployed chain: the bootstrap\'s', async () => {
-    expect((await (await open(A.a.address)).contracts(id)).map((c) => c.name)).toEqual(['admins', 'policy', 'keys'])
+    expect((await (await open(A.a.address)).contracts(id)).map((c) => c.name)).toEqual(['aliases', 'admins', 'policy', 'keys'])
   })
 
   test('contracts on a new local chain: the bootstrap\'s', async () => {
     const a = await open(A.a.address)
-    expect((await a.contracts((await a.createChain('local', '')).id)).map((c) => c.name)).toEqual(['admins', 'policy', 'keys'])
+    expect((await a.contracts((await a.createChain('local', '')).id)).map((c) => c.name)).toEqual(['aliases', 'admins', 'policy', 'keys'])
   })
 })

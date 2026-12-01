@@ -58,7 +58,7 @@ describe('Workspace', () => {
     // the chain's own ChainAccess, governed by its `admins` as it was locally
     expect(info.admin).toBe((await ws.contracts(id)).find((x) => x.name === 'admins')!.address)
     // the chain's own Aliases, as it was locally
-    expect((await ws.contracts(id)).map((x) => x.name)).toEqual(['admins', 'policy', 'keys'])
+    expect((await ws.contracts(id)).map((x) => x.name)).toEqual(['aliases', 'admins', 'policy', 'keys'])
     expect(get(await open(), id).status).toBe('deployed')
     const f = await ws.follower(id)
     try { expect(f.head.hash).toBe(info.head.hash) } finally { await f.dispose() }
