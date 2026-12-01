@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { renderToString } from 'react-dom/server'
 import type { ChainRecord } from '@evmb/workspace'
-import { afterCreate, afterDeployError, checkChainName, codeFromSearch, linkDialog, refusalCopy } from '../src/chains/view'
+import { afterCreate, afterDeployError, checkChainName, deployedNotice, codeFromSearch, linkDialog, refusalCopy } from '../src/chains/view'
 import { App } from '../src/App'
 import { Modal } from '../src/shell/Modal'
 import { Ctx, type AppState } from '../src/state'
@@ -77,6 +77,10 @@ describe('chains', () => {
     expect(afterCreate(undefined, 'c1')).toBeUndefined()
     const d = html(<DeployModal chain={chain({ id: 'c1' })} issuer={false} initialCode={next?.kind === 'deploy' ? next.code : undefined} onDeploy={async () => {}} onClose={noop} />)
     expect(d).toContain('value="205 117"')
+  })
+
+  test('a deploy that lands: the notice names the chain, nothing about access (grants carry over)', () => {
+    expect(deployedNotice('Household')).toBe('Household is deployed.')
   })
 
   test('a failed deploy: unfinished closes; else the modal shows it', () => {

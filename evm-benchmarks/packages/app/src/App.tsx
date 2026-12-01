@@ -42,7 +42,7 @@ import { CreatePage, MarketDialog, useMarket } from './studio/DeployPage'
 import { EditorPage } from './studio/EditorPage'
 import type { NewDraft } from './studio/CreateTab'
 import type { Plain } from './onboarding/view'
-import { STATUS, afterCreate, afterDeployError, chainFromSearch, checkChainName, codeFromSearch, linkDialog, refusalCopy } from './chains/view'
+import { STATUS, afterCreate, afterDeployError, chainFromSearch, deployedNotice, checkChainName, codeFromSearch, linkDialog, refusalCopy } from './chains/view'
 import { cancelled, readError, signInCopy, text, useApp, type Notice } from './state'
 import { Ribbon } from './walkthrough/Ribbon'
 import { rootMovesToAWallet } from './walkthrough/rootMovesToAWallet'
@@ -437,7 +437,7 @@ export function App() {
     try {
       const c = await ws!.deploy(id, src)
       closeDeploy(id)
-      s.setNotice({ text: `${c.name} is deployed. Only you have access so far.`, kind: 'ok' })
+      s.setNotice({ text: deployedNotice(c.name), kind: 'ok' })
     } catch (e) {
       if (!afterDeployError(ws!.chains().find((c) => c.id === id)?.status).close) throw e
       closeDeploy(id)
@@ -452,7 +452,7 @@ export function App() {
   const retry = (id: string) => {
     setRetrying(true)
     ws!.retryDeploy(id).then(
-      (c) => s.setNotice({ text: `${c.name} is deployed. Only you have access so far.`, kind: 'ok' }),
+      (c) => s.setNotice({ text: deployedNotice(c.name), kind: 'ok' }),
       (e) => { if (text(e) !== 'cancelled') s.setNotice({ text: refusalCopy(text(e)), kind: 'warn' }) },
     ).finally(() => setRetrying(false))
   }

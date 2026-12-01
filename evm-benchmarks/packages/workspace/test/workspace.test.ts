@@ -3,7 +3,7 @@ import { keccak256, toBytes } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, NodeClient, mined } from '@evmb/node'
-import { MemoryWorkspaceStorage, PREDATES, Workspace, type ChainRecord } from '../src'
+import { INSTALL_FIRST, MemoryWorkspaceStorage, PREDATES, Workspace, type ChainRecord } from '../src'
 import { startWorker, wasm, noWallets } from './harness'
 
 const sueKey = keccak256(toBytes('w-sue')), sue = privateKeyToAccount(sueKey)
@@ -74,16 +74,30 @@ describe('Workspace', () => {
     expect(get(ws, id).status).toBe('local')
   })
 
-  test('a local chain from before plan 38 (no Aliases) → refused with the predates copy, nothing sent', async () => {
-    const id = crypto.randomUUID()
-    await storage.save({ id, name: 'old', desc: '', createdAt: Date.now(), status: 'local', dump: (await (await open()).createChain('scratch', '')).dump })
+  test('a chain with no Aliases: deploy says install first, an unfinished one\'s retry says predates; nothing sent', async () => {
+    const dump = (await (await open()).createChain('scratch', '')).dump
+    const bare = { name: 'old', desc: '', createdAt: Date.now(), dump }
+    const [id, stuck] = [crypto.randomUUID(), crypto.randomUUID()]
+    await storage.save({ id, ...bare, status: 'local' })
+    await storage.save({ id: stuck, ...bare, status: 'unfinished', error: 'network', by: sue.address })
     const ws = await open()
     const real = globalThis.fetch
     let calls = 0
     globalThis.fetch = ((...a: Parameters<typeof fetch>) => (calls++, real(...a))) as typeof fetch
-    try { await expect(ws.deploy(id, { code: 'ABCDEFGH' })).rejects.toThrow(PREDATES) } finally { globalThis.fetch = real }
+    try {
+      await expect(ws.deploy(id, { code: 'ABCDEFGH' })).rejects.toThrow(INSTALL_FIRST)
+      await expect(ws.retryDeploy(stuck)).rejects.toThrow(PREDATES)
+    } finally { globalThis.fetch = real }
     expect(calls).toBe(0)
     expect(get(ws, id).status).toBe('local')
+    expect(get(ws, stuck).status).toBe('unfinished')
+  })
+
+  test('a deployed record left with names not copied (before plan 47) loads without that error or its local Aliases', async () => {
+    const ws = await open()
+    const c = await ws.deploy((await ws.createChain('stale', '')).id, { code: await issue() })
+    await storage.save({ ...c, error: 'names not copied: boom', aliases: sue.address })
+    expect(get(await open(), c.id)).toEqual(c)
   })
 
   test('a bad code is refused before any request', async () => {

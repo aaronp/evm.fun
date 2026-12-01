@@ -46,6 +46,8 @@ export type KeyEntryView = { key: Address; publicKey: Hex | ''; algorithm: strin
 export const OLD_CHAIN = 'This chain was created before sessions; create a new chain to use identity.'
 /** Why a chain's key groups can't be read: one has the KeyGroup from before Key Entries (pre plan 38). */
 export const PREDATES = 'This chain predates key entries; create a new one.'
+/** Deploy of a local chain with no ChainAccess/Aliases yet (an install adds them). */
+export const INSTALL_FIRST = 'Install a contract on this chain first, then deploy.'
 /** A chain's identity: its `me` KeyGroup, Profile and Session; `on` when ChainAccess points at that Session. */
 export type IdentityView = { keyGroup: Address; profile: Address; sessions: Address; on: boolean; keys: KeyView[] }
 export type SessionView = { key: Address; siteHash: Hex; expiry: number; chainWrite: boolean; grants: { target: Address; name?: string; read: boolean; write: boolean }[]; approvedBy: Address; approvedAt: number; revoked: boolean }
@@ -195,7 +197,9 @@ export class Workspace {
   private grants = new WeakMap<Wallet, Map<string, Grant>>()
 
   private constructor(private o: Options, records: ChainRecord[]) {
-    this.records = new Map(records.map((c) => [c.id, c]))
+    // a deployed record's leftover copy-names failure (before plan 47) and its local Aliases mean nothing now
+    const clean = ({ error: _, aliases: _a, ...c }: ChainRecord) => c
+    this.records = new Map(records.map((c) => [c.id, c.status === 'deployed' && c.error?.startsWith('names not copied') ? clean(c) : c]))
   }
 
   static async open(o: Options): Promise<Workspace> {
@@ -341,8 +345,9 @@ export class Workspace {
       if (code !== undefined && !isValidCode(code)) throw new Error('bad code')
       const c = await this.stored(id)
       if (c.status !== 'local') throw new Error(`chain ${id} is ${c.status}, not local`)
-      // no Aliases: a chain from before plan 38, with nothing of ours for the worker to serve it through
-      if (!c.aliases) throw new Error(PREDATES)
+      // no Aliases (a bare chain from before plan 38): nothing for the worker to serve it through until an install adds them.
+      // Not PREDATES: an `old` key group is only found through the Aliases, so such a chain always reads `missing`
+      if (!c.aliases) throw new Error(INSTALL_FIRST)
       await this.admitted(id)
       await this.unlock(`Deploy ${c.name}`)
       const root = await this.rootInfo()
@@ -357,6 +362,8 @@ export class Workspace {
     return this.once(id, async () => {
       const c = await this.stored(id)
       if (c.status !== 'unfinished') throw new Error(`chain ${id} is ${c.status}, not unfinished`)
+      // nothing installs on an unfinished chain, so one without Aliases (sent with the old set-up pair) can't be resent
+      if (!c.aliases) throw new Error(PREDATES)
       // refused before any prompt: an unfinished chain's admin check reads its dump
       await this.admitted(id)
       await this.unlock(`Deploy ${c.name}`)

@@ -43,6 +43,8 @@ export const linkDialog = (linkCode?: string, linkChain?: string): Dialog | unde
 export const chainFromSearch = (search: string) => new URLSearchParams(search).get('chain') || undefined
 /** After New chain creates `id`: Deploy with the link's code, if any; else nothing. */
 export const afterCreate = (linkCode: string | undefined, id: string): Dialog | undefined => (linkCode ? { kind: 'deploy', id, code: linkCode } : undefined)
+/** The notice after a deploy (or its retry) lands: grants, admins and identity carried over with the chain. */
+export const deployedNotice = (name: string) => `${name} is deployed.`
 /** After a deploy failed, by the chain's status then: unfinished closes Deploy (Deployment shows Retry); else the modal shows it. */
 export const afterDeployError = (status: ChainRecord['status'] | undefined): { close: boolean } => ({ close: status === 'unfinished' })
 
