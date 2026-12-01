@@ -22,12 +22,14 @@ export type Loaded = { options: ContractView[]; member: boolean; error?: string 
 /** an identity read's failure while listing chains: a cancel or a sign-in stops the list (to retry, or to Sign in); else no identity */
 export const identityRead = (e: unknown) => { if (cancelled(e) || e instanceof SignInNeeded) throw e; return null }
 
+/** A chain to approve on; `local`: sites reach chains through the server, so its session works after deploy. */
+type Pickable = { id: string; name: string; local?: boolean }
 /** Every chain whose identity is on (root and local ones too), oldest first, read one at a time (one passphrase prompt). */
-export async function identityChains(ws: Pick<Workspace, 'chains' | 'identity'>): Promise<{ id: string; name: string }[]> {
-  const list = []
+export async function identityChains(ws: Pick<Workspace, 'chains' | 'identity'>): Promise<Pickable[]> {
+  const list: Pickable[] = []
   for (const c of ws.chains().sort((a, b) => a.createdAt - b.createdAt)) {
     const v = await ws.identity(c.id).catch(identityRead)
-    if (v && v !== 'unsupported' && v.on) list.push({ id: c.id, name: c.name })
+    if (v && v !== 'unsupported' && v.on) list.push({ id: c.id, name: c.name, ...(c.status === 'local' && { local: true }) })
   }
   return list
 }
@@ -48,7 +50,7 @@ const fact = (k: string, v: string, mono = false) => (
  * `busy`, and its failure shows inline as `error`.
  */
 export function ApproveForm(p: {
-  request?: SessionRequest; origin?: string; chains?: { id: string; name: string }[]; chain?: string; loaded?: Loaded; deployName?: string
+  request?: SessionRequest; origin?: string; chains?: Pickable[]; chain?: string; loaded?: Loaded; deployName?: string
   busy?: boolean; error?: string; stopped?: string; onChain(id: string): void; onApprove(c: Chosen): void; onRefuse(): void; onRetry?(): void
 }) {
   const r = p.request
@@ -88,6 +90,7 @@ export function ApproveForm(p: {
                   {p.chains.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </label>}
+          {p.chains?.find((c) => c.id === p.chain)?.local && muted('Works after you deploy.')}
           {p.chain && (!p.loaded ? muted('Reading contracts…')
             : p.loaded.error ? alert(p.loaded.error)
             : <>
@@ -161,7 +164,7 @@ export function ApprovePage() {
 
   // chains with identity on, read one at a time (one passphrase prompt), once there's a request
   // (a cancelled passphrase stops the read, to be retried; a locked "You" stops it until Sign in)
-  const [chains, setChains] = useState<{ ws: Workspace; list?: { id: string; name: string }[]; stopped?: string }>()
+  const [chains, setChains] = useState<{ ws: Workspace; list?: Pickable[]; stopped?: string }>()
   const [tries, setTries] = useState(0)
   useEffect(() => {
     if (!ws || !r) return

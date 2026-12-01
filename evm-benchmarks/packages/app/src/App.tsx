@@ -23,7 +23,7 @@ import { ChainKeysCard } from './identity/IdentityCard'
 import { KeyGroupsCard } from './keygroups/KeyGroupsCard'
 import { WalletsCard } from './keygroups/WalletsCard'
 import { walletRows } from './keygroups/view'
-import { keyActions, losesAccess, offersChainKeys, rereadIdent, stillSelected } from './identity/view'
+import { keyActions, losesAccess, rereadIdent, showsIdentity, stillSelected } from './identity/view'
 import { NewContactModal } from './contacts/NewContactModal'
 import { WalletList, WalletPage } from './wallets/WalletsPage'
 import { THIS_BROWSER } from './wallets/wallets'
@@ -131,8 +131,7 @@ export function App() {
   const ws = s.workspace
   const chains = (ws?.chains() ?? []).sort((a, b) => a.createdAt - b.createdAt)
   const chain = chains.find((c) => c.id === selected)
-  const inCloud = chain?.status === 'shared' || chain?.status === 'deployed'
-  const shownId = section === 'chains' ? chain?.id : undefined
+  const shownId = section === 'chains' && chain && showsIdentity(chain.status) ? chain.id : undefined
   const isShared = chain?.status === 'shared'
   // chain `id`'s name, for a read's error (Sign in to read <name>.)
   const nameOf = (w: Workspace, id: string) => w.chains().find((c) => c.id === id)?.name ?? id
@@ -491,7 +490,7 @@ export function App() {
               onSave={(c) => reload(() => ws!.saveContact(c))} onSaveGroup={(g) => reload(() => ws!.saveGroup(g))} onFetch={() => reload(() => ws!.fetchKeys(pickedContact.id))}
               onDelete={() => reload(() => ws!.removeContact(pickedContact.id)).then(() => removed(pickedContact.name))}
               onOpenChain={pick} onNotice={s.setNotice} onManageKeys={manageKeys}
-              chainKeys={chain && offersChainKeys(chain.status, inCloud) && (
+              chainKeys={chain && showsIdentity(chain.status) && (
                 <ChainKeysCard key={chain.id} chain={chain.name} identity={identOf(chain.id)?.v} error={identOf(chain.id)?.error} me={s.me}
                   signers={identOf(chain.id)?.signers?.keys} wallets={s.wallets.list()} onKeys={keysOf} walletLabel={walletLabel}
                   onLoad={identOf(chain.id) ? undefined : () => loadIdentity(ws!, chain.id)}
@@ -522,12 +521,12 @@ export function App() {
           const w = s.wallets.list().find((x) => x.id === walletSel)
           const f = s.wallets.get(walletSel)
           if (!w || !f.ok) return <Empty title="Nothing selected" text="Pick a wallet from the list." />
-          const read = chain && offersChainKeys(chain.status, inCloud) ? identOf(chain.id) : undefined
+          const read = chain && showsIdentity(chain.status) ? identOf(chain.id) : undefined
           return <WalletPage key={w.id} id={w.id} label={w.label} wallet={f.wallet} connects={s.connects(w.id)} prime={() => s.prime(w.id)}
             protection={w.id === THIS_BROWSER ? { value: s.protection, onChange: s.setProtection } : undefined}
             onDelete={w.id === THIS_BROWSER ? s.removeKey : undefined}
             chain={chain?.name} groups={read?.groupsError ? undefined : read?.groups} groupsError={read?.groupsError}
-            onLoadGroups={chain && offersChainKeys(chain.status, inCloud) && !read ? () => loadIdentity(ws!, chain.id) : undefined} />
+            onLoadGroups={chain && showsIdentity(chain.status) && !read ? () => loadIdentity(ws!, chain.id) : undefined} />
         })()}
         {section === 'contracts' && (shown?.kind === 'create'
           ? <CreatePage key={chain!.id} market={market} drafts={drafts} onBack={() => setPane(undefined)} onNewDraft={newDraft(chain!.id)}

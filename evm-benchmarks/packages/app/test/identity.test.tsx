@@ -5,7 +5,7 @@ import { ChainDetail } from '../src/chains/ChainDetail'
 import { ContactDetail } from '../src/contacts/ContactDetail'
 import { AddKeyForm, pickedKey, ChainKeysCard, addable, IdentityCard, loseAccess, noKeys, ownKeyConfirm, stopsApproving } from '../src/identity/IdentityCard'
 import { SessionsCard } from '../src/identity/SessionsCard'
-import { approvedSites, keyActions, offersChainKeys, rememberSite, siteFor, stillSelected } from '../src/identity/view'
+import { approvedSites, keyActions, showsIdentity, rememberSite, siteFor, stillSelected } from '../src/identity/view'
 import { SignWith, chosen } from '../src/wallets/SignWith'
 
 const html = (el: React.ReactElement) => renderToString(el).replaceAll('<!-- -->', '').replaceAll('&#x27;', "'")
@@ -143,6 +143,10 @@ describe('identity card', () => {
     expect(root).toContain('No sessions yet')
     expect(root).toContain('Identity set up')
     expect(root).toContain('Who has access')
+    // an unfinished chain: no Identity or Who has access, even with an access view
+    const unfinished = detail(chain({ status: 'unfinished', error: 'network' }), { identity: { v: null }, onSetupIdentity: done })
+    expect(unfinished).not.toContain('Set up identity')
+    expect(unfinished).not.toContain('Who has access')
     delete g.location
   })
 })
@@ -229,11 +233,9 @@ describe('your keys on a chain', () => {
     expect(gone).not.toContain('Add key')
   })
 
-  test('the You page offers keys on a local or cloud chain, root included', () => {
-    expect(offersChainKeys('shared', true)).toBe(true)
-    expect(offersChainKeys('deployed', true)).toBe(true)
-    expect(offersChainKeys('local', false)).toBe(true)
-    expect(offersChainKeys('error' as never, false)).toBe(false)
+  test('a chain\'s identity and access are shown on every chain but an unfinished one (it has none yet)', () => {
+    for (const st of ['local', 'deployed', 'shared'] as const) expect(showsIdentity(st)).toBe(true)
+    expect(showsIdentity('unfinished')).toBe(false)
   })
 
   test('not read yet, not set up; Add key and Remove whatever this browser holds (the wallet signs)', () => {

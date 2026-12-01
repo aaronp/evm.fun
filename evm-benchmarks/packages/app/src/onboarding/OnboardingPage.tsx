@@ -17,8 +17,7 @@ export const codeActions = (ws: Pick<Workspace, 'issueCode' | 'revokeCode'>, sig
 
 /**
  * The prototype's contract detail for an Onboarding (opened from Contracts): on root's, issue, list and revoke codes; on
- * another chain's (`notRoot`), a note that the server accepts codes only from root's.
- * Codes are read when the page
+ * another chain's (`notRoot`), a note that the server accepts codes only from root's. Codes are read when the page
  * opens and after each issue or revoke; one signing action at a time, through the wallet chosen in Sign with (the
  * wallets holding a key of root's `me`, Onboarding's issuers, read for `contract`, the Onboarding contract).
  */

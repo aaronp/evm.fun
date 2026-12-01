@@ -131,7 +131,7 @@ describe('identityChains', () => {
       chains: () => [rec('dep', 'deployed', 3), rec('loc', 'local', 2), rec('off', 'shared', 4), rec('root', 'shared', 1), rec('bad', 'unfinished', 5)],
       identity: async (id: string) => { if (id === 'bad') throw new Error('nope'); return { on: on[id] } },
     }
-    expect(await identityChains(ws as never)).toEqual([{ id: 'root', name: 'ROOT' }, { id: 'loc', name: 'LOC' }, { id: 'dep', name: 'DEP' }])
+    expect(await identityChains(ws as never)).toEqual([{ id: 'root', name: 'ROOT' }, { id: 'loc', name: 'LOC', local: true }, { id: 'dep', name: 'DEP' }])
   })
 })
 
@@ -140,6 +140,12 @@ describe('the approval page', () => {
   const form = (o: Partial<Parameters<typeof ApproveForm>[0]> = {}) =>
     html(<ApproveForm request={req()} origin={SITE} chains={[{ id: 'c1', name: 'Ledger' }, { id: 'c2', name: 'Notes' }]} chain="c1" loaded={loaded()} deployName="Open key–value store"
       onChain={noop} onApprove={noop} onRefuse={noop} {...o} />)
+
+  test('a local chain picked: Works after you deploy. under the picker (sites reach chains through the server)', () => {
+    const chains = [{ id: 'c1', name: 'Ledger', local: true }, { id: 'c2', name: 'Notes' }]
+    expect(form({ chains, chain: 'c1' })).toContain('Works after you deploy.')
+    expect(form({ chains, chain: 'c2' })).not.toContain('Works after you deploy.')
+  })
 
   test('a chains read stopped for sign-in: the notice with Sign in, not "no identity"', () => {
     expect(() => identityRead(new SignInNeeded())).toThrow(SignInNeeded)

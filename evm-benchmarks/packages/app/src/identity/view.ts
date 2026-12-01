@@ -1,5 +1,5 @@
 import type { Address } from 'viem'
-import { siteHash, type SessionView, type Workspace } from '@evmb/workspace'
+import { siteHash, type ChainRecord, type SessionView, type Workspace } from '@evmb/workspace'
 
 const SITES = 'evmb-app-sites'
 
@@ -40,8 +40,8 @@ export const stillSelected = <W>(write: { id: string; ws: W }, now: { id?: strin
 export const rereadIdent = <W, V, G>(x: { id: string; ws: W; v?: V; groups?: G } | undefined, id: string, ws: W): { id: string; ws: W; v?: V; groups?: G } =>
   x?.id === id && x.ws === ws ? { id, ws, v: x.v, groups: x.groups } : { id, ws }
 
-/** Whether the You page offers a chain's keys card: a local chain (says it needs the cloud) or one in the cloud, root included. */
-export const offersChainKeys = (status: string, inCloud: boolean): boolean => status === 'local' || inCloud
+/** Whether a chain's identity and access are read and shown (chain page, You page, wallets): every chain but an unfinished one, which has none yet. */
+export const showsIdentity = (status: ChainRecord['status']): boolean => status !== 'unfinished'
 
 /** Whether removing `key` from key group `group` (undefined: `me`, at `meGroup`) takes this device (`me`) out of `me`, so the chain's access must be re-read. */
 export const losesAccess = (key: Address, me?: Address, group?: Address, meGroup?: Address): boolean =>

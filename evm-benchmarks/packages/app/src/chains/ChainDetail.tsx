@@ -5,7 +5,7 @@ import { C, FONT, R, S } from '../theme'
 import { AccessSection } from './AccessSection'
 import { IdentityCard, Stopped } from '../identity/IdentityCard'
 import { SessionsCard } from '../identity/SessionsCard'
-import { approvedSites } from '../identity/view'
+import { approvedSites, showsIdentity } from '../identity/view'
 import type { WalletOption } from '../wallets/SignWith'
 import { MY_ACCESS, STATUS, ago, badge, glyph, initials, roleLabel } from './view'
 
@@ -25,7 +25,7 @@ const state = (o: { title: string; text?: string; tone: { bg: string; border: st
  * The prototype's chain detail, General and Deployment only. `onSave` rejects with the message to show (e.g. a taken name).
  * A shared or deployed chain: `readable`/`role` as read for it (undefined while unknown), or the `error` that read
  * (or following it) gave; a shared one's `onForget` removes it from this browser.
- * Any chain (root and local ones too) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
+ * Any chain but an unfinished one (root and local ones too) whose `access` says I'm its admin shows Who has access; `onAccess` adds (with a role) or
  * removes an address, rejecting with the message to show; `onGrant` gives a contact or group (from `contacts`/`groups`) a role.
  * After it, Identity (once its access is read) and, once set
  * up, Sessions: `identity` as read (`v` undefined while unknown, null when not set up, `'unsupported'` on a chain that predates sessions); `onSetupIdentity`/`onRevokeSession` reject with the message to show.
@@ -119,9 +119,9 @@ export function ChainDetail(p: {
         })}
       </section>}
 
-      {p.access?.me === 'admin' && p.onAccess
+      {showsIdentity(c.status) && p.access?.me === 'admin' && p.onAccess
         && <AccessSection id={c.id} access={p.access} me={p.me} onChange={p.onAccess} contacts={p.contacts} groups={p.groups} held={p.held} onGrant={p.onGrant} />}
-      {p.onSetupIdentity && p.access
+      {showsIdentity(c.status) && p.onSetupIdentity && p.access
         && <IdentityCard identity={p.identity?.v} error={p.identity?.error} admin={p.access.me === 'admin'} onSetup={p.onSetupIdentity} />}
       {typeof p.identity?.v === 'object' && p.identity.v?.on && p.onRevokeSession
         && <SessionsCard sessions={p.identity.sessions} sites={approvedSites()} now={Date.now()} signers={p.identity.signers?.sessions} onRevoke={p.onRevokeSession} />}
