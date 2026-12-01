@@ -51,7 +51,7 @@ test('controls and governedBy on a new chain, a selector rule, a rule moved, an 
   // a KeyGroup governs itself: not governed by the chain-wide rule
   expect(await ws.governedBy(id, adm)).toBeNull()
   // a selector rule is named from the built-in ABI
-  const team = await ws.install(id, await builtin('team', KeyGroup, 'key-group', [A.address, salt()]))
+  const team = await ws.install(id, await builtin('team', KeyGroup, 'key-group', [A.address, salt(), ws.chains().find((c) => c.id === id)!.aliases]))
   const sel = toFunctionSelector(KeyEntries.abi.find((i) => i.type === 'function' && i.name === 'register')!)
   await ws.write(id, policy, Policy.abi, 'setRule', [keysAt, sel, team.address])
   await ws.write(id, policy, Policy.abi, 'setRule', [policy, WRITE, team.address])

@@ -42,6 +42,8 @@ export type KeyView = { key: Address; algorithm: string; name: string; signingUr
 export type KeyGroupView = { name: string; address: Address; keys: KeyView[] }
 /** One policy rule whose key set is the one asked about: `alias` is the target's Aliases name (`all contracts` for the chain-wide target), `label` the action. */
 export type ControlView = { target: Address; alias?: string; action: Hex; label: string }
+/** Where a key is used on one of my chains (`chain` its id, `name` its name): its Key entry, if any, and the listed key groups holding it. */
+export type KeyUse = { chain: string; name: string; entry?: { name: string; walletId: string }; groups: { name: string; address: Address }[] }
 /** A `keys` entry; `groups`: the names of the listed key groups holding its key. */
 export type KeyEntryView = { key: Address; publicKey: Hex | ''; algorithm: string; name: string; walletId: string; addedAt: number; groups: string[] }
 /** Why identity can't be set up on a chain whose ChainAccess predates sessions. */
@@ -122,6 +124,9 @@ const installTxs = (a: LocalAccount, nonce: number, c: Install, aliases: Address
 const nonceOf = async (n: SlimNode, a: Address) => Number(BigInt(await n.request({ method: 'eth_getTransactionCount', params: [a, 'latest'] }) as string))
 const succeeded = async (n: SlimNode, t: Hex) => Number((await n.request({ method: 'eth_getTransactionReceipt', params: [keccak256(t)] }) as { status: string }).status) === 1
 const names = (f: Reader, me: Address, aliases: Address) => call<Alias[]>(f, me, aliases, Aliases.abi as Abi, 'all')
+/** The contracts listed in the Aliases at `aliases`. */
+const listed = async (f: Reader, me: Address, aliases: Address): Promise<ContractView[]> =>
+  (await names(f, me, aliases)).map(({ name, target, recipe, params, access }) => ({ name, address: target, recipe, params, access }))
 /** The pre-38 KeyGroup's `keys()` (each key with its metadata), enough to tell one apart: the current `keys()` doesn't decode as it. */
 const OLD_KEYS = [{ type: 'function', name: 'keys', stateMutability: 'view', inputs: [], outputs: [{ type: 'tuple[]', components: [{ name: 'key', type: 'address' }, { name: 'algorithm', type: 'string' }] }] }] as const satisfies Abi
 const isOld = (f: Reader, me: Address, group: Address) => call(f, me, group, OLD_KEYS, 'keys').then(() => true, () => false)
@@ -237,7 +242,7 @@ export class Workspace {
     const [aliases, admins, policy, entries] = [at(1), at(2), at(4), at(6)]
     const entriesSalt = salt()
     const bundle = [
-      await builtin('admins', KeyGroup, 'key-group', [g.key, salt()]),
+      await builtin('admins', KeyGroup, 'key-group', [g.key, salt(), aliases]),
       await builtin('policy', Policy, 'policy', [me, salt()]),
       await builtin('keys', KeyEntries, 'key-entries', [policy, entriesSalt]),
     ]
@@ -311,7 +316,7 @@ export class Workspace {
     const { me } = this.o
     const cs = await this.contracts(id)
     const at = async (c: Install) => named(cs, c.name, parseRecipe(c.recipe)!.id) ?? (await this.install(id, c)).address
-    const admins = await at(await builtin('admins', KeyGroup, 'key-group', [me, salt()]))
+    const admins = await at(await builtin('admins', KeyGroup, 'key-group', [me, salt(), await this.indexOf(id)]))
     const policy = await at(await builtin('policy', Policy, 'policy', [me, salt()]))
     const entries = await at(await builtin('keys', KeyEntries, 'key-entries', [policy, salt()]))
     const [rule, registered] = await this.onChain(await this.record(id), (f) => Promise.all([
@@ -509,8 +514,7 @@ export class Workspace {
     const c = await this.record(id)
     if (c && (c.status === 'local' ? !c.aliases : c.status === 'unfinished')) return []
     const aliases = c?.status === 'local' ? c.aliases! : (await cloud(this.client(`Read contracts of ${id}`).info(id))).aliases
-    return (await this.onChain(c, (f) => names(f, this.o.me, aliases)))
-      .map(({ name, target, recipe, params, access }) => ({ name, address: target, recipe, params, access }))
+    return this.onChain(c, (f) => listed(f, this.o.me, aliases))
   }
 
   /** `fn(args)` of the contract at `address` on chain `id`, called as me; a revert throws. */
@@ -622,7 +626,7 @@ export class Workspace {
     const cs = await this.contracts(id)
     const at = async (name: string, k: { abi: Abi; bytecode: Hex }, recipe: string, args: unknown[]) => cs.find((c) => c.name === name)?.address
       ?? (await this.install(id, await builtin(name, k, recipe, args))).address
-    const me = await at('me', KeyGroup, 'key-group', [this.o.me, salt()])
+    const me = await at('me', KeyGroup, 'key-group', [this.o.me, salt(), await this.indexOf(id)])
     const profile = await at('profile', Profile, 'profile', [me])
     const sessions = await at('sessions', Session, 'sessions', [profile, salt()])
     const { v, access } = await this.identityOf(id)
@@ -646,7 +650,7 @@ export class Workspace {
     if (!key) throw new Error('bad key')
     await this.unlock(`Create ${name}`, id)
     const pre = await this.registration(id, key, first.raw, first.name, first.wallet, this.o.me)
-    const c = await this.install(id, await builtin(name, KeyGroup, 'key-group', [key, salt()]), pre ? [pre] : [])
+    const c = await this.install(id, await builtin(name, KeyGroup, 'key-group', [key, salt(), await this.indexOf(id)]), pre ? [pre] : [])
     const entries = entriesOf(await this.contracts(id))
     return { name, address: c.address, keys: await this.onChain(await this.record(id), (f) => keysOf(f, this.o.me, c.address, entries)) }
   }
@@ -751,6 +755,32 @@ export class Workspace {
         groups: groups.filter((g) => g.members.some((m) => same(m, e.key))).map((g) => g.name),
       }))
     })
+  }
+
+  /**
+   * Where `key` is used on each of my chains, by chain name: its Key entry (`has`, `entry`) and the listed key groups holding it
+   * (Aliases `groupsOf`, an index any contract can write to, so kept to listed key groups). A chain that can't be read is left out.
+   */
+  async keyUse(key: Address): Promise<KeyUse[]> {
+    const { me } = this.o
+    const uses = await Promise.all(this.chains().map(async ({ id, name }): Promise<KeyUse | undefined> => {
+      try {
+        const aliases = await this.aliasesOf(id)
+        if (!aliases) return { chain: id, name, groups: [] }
+        return await this.onChain(await this.record(id), async (f) => {
+          const cs = await listed(f, me, aliases), entries = entriesOf(cs)
+          const [has, held] = await Promise.all([
+            entries ? call<boolean>(f, me, entries, KeyEntries.abi, 'has', [key]) : false,
+            // an Aliases from before plan 50 keeps no index
+            call<Address[]>(f, me, aliases, Aliases.abi as Abi, 'groupsOf', [key]).catch((e) => { if (absent(e)) return []; throw e }),
+          ])
+          const e = has ? await call<Entry>(f, me, entries!, KeyEntries.abi, 'entry', [key]) : undefined
+          const groups = cs.filter((g) => isKeyGroup(g) && held.some((h) => same(h, g.address))).map((g) => ({ name: g.name, address: g.address }))
+          return { chain: id, name, ...(e && { entry: { name: e.name, walletId: e.walletId } }), groups }
+        })
+      } catch { return undefined }
+    }))
+    return uses.filter((u) => u !== undefined).sort((a, b) => a.name.localeCompare(b.name))
   }
 
   /** Register `raw` (an address, or a 0x04 public key, which is stored) in chain `id`'s `keys`, signed through wallet `signWith`; a revert throws its reason before signing. */
@@ -1344,6 +1374,18 @@ export class Workspace {
     if (c?.status !== 'local' && c?.status !== 'unfinished') return (await cloud(this.client(`Read ${id}`).info(id))).access
     const aliases = c.aliases
     return aliases && this.onChain(c, (f) => call<Address>(f, this.o.me, aliases, Aliases.abi as Abi, 'access'))
+  }
+
+  /** Chain `id`'s Aliases: a local (or unfinished) chain's from its record (none before its first install), a cloud chain's as the worker reports it. */
+  private async aliasesOf(id: string): Promise<Address | undefined> {
+    const c = await this.record(id)
+    return c?.status === 'local' || c?.status === 'unfinished' ? c.aliases : (await cloud(this.client(`Read ${id}`).info(id))).aliases
+  }
+
+  /** The index a KeyGroup on chain `id` reports to: its Aliases; on a local chain with none yet, where its first install puts them (as installLocal). */
+  private async indexOf(id: string): Promise<Address> {
+    const c = await this.record(id)
+    return (await this.aliasesOf(id)) ?? withNode(this.o.wasm, c!.dump, async (n) => getContractAddress({ from: this.o.me, nonce: BigInt((await nonceOf(n, this.o.me)) + 1) }))
   }
 
   private isMe(a: string) { return same(a, this.o.me) }

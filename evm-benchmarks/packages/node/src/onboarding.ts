@@ -49,7 +49,7 @@ const builtin = async (id: string, c: Contract) => `builtin:${id};sha256=${await
 
 /**
  * Root's identity, decided from GET /health alone (so a root key rotated out of `me` still runs it): when root has no
- * "onboarding", deploy `me` (KeyGroup of `rootKey`), its Profile and Session, and Onboarding(me); register them in root's
+ * "onboarding", deploy `me` (KeyGroup of `rootKey`, reporting to root's Aliases), its Profile and Session, and Onboarding(me); register them in root's
  * Aliases; turn on sessions; make `me` ChainAccess's admin. One submit. Otherwise send nothing.
  */
 export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccount): Promise<{ admin: Address; onboarding: Address }> {
@@ -63,7 +63,7 @@ export async function ensureRootIdentity(client: NodeClient, rootKey: LocalAccou
   const deploy = (c: Contract, args: unknown[], k: number) => rootKey.signTransaction({ ...tx, nonce: nonce + k, data: encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args } as never), gas: 5_000_000n })
   const fn = (to: Address, abi: Contract['abi'], functionName: string, args: unknown[], k: number) => call(rootKey, nonce + k, to, encodeFunctionData({ abi, functionName, args } as never))
   const salt = () => bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-  const meArgs = [rootKey.address, salt()]
+  const meArgs = [rootKey.address, salt(), aliases]
   const sessionArgs = [profile, salt()]
   const onbArgs = [me, salt()]
   const register = async (name: string, target: Address, id: string, c: Contract, args: unknown[], k: number) =>

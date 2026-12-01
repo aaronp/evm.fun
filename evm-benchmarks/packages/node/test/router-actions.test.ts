@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, toHex, type Address, type Hex, type LocalAccount } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, keccak256, toBytes, toHex, zeroAddress, type Address, type Hex, type LocalAccount } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { createNode, type SerializedState } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
@@ -100,7 +100,7 @@ describe('root identity (sessions on): a stranger submits signed actions', () =>
   })
 
   test('a creation is still refused', async () => {
-    const data = encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [S.address, salt()] } as never)
+    const data = encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [S.address, salt(), zeroAddress] } as never)
     const r = await sendAll(w, acct('act-nobody'), [[undefined, data]])
     expect(r.results).toMatchObject([{ result: 'refused', reason: expect.stringContaining("can't deploy") }])
   })
@@ -111,7 +111,7 @@ describe('sessions off', () => {
   let kg: Address, fb: Address
   beforeAll(async () => {
     await w.as(root).createChain(await prepareChain(root, dump))
-    kg = await deploy(w, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [root.address, salt()] } as never))
+    kg = await deploy(w, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [root.address, salt(), zeroAddress] } as never))
     fb = await deploy(w, FALLBACK)
   })
 

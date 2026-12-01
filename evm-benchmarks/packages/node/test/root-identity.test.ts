@@ -65,7 +65,8 @@ describe('ensureRootIdentity', () => {
     for (const [n, id] of [['me', 'key-group'], ['profile', 'profile'], ['sessions', 'sessions'], ['onboarding', 'onboarding']])
       expect(by(n).recipe).toMatch(new RegExp(`^builtin:${id};sha256=[0-9a-f]{64}$`))
     expect(lc(await s.call(ChainAccess.abi, 'sessions'))).toBe(lc(by('sessions').target))
-    // the recorded params are the args it was deployed with: [me, salt]
+    // the recorded params are the args it was deployed with: [me, salt]; me's report to root's Aliases
+    expect(JSON.parse((await s.call(Aliases.abi, 'get', ['me'], s.aliases) as { params: string }).params)[2]).toBe(s.aliases)
     expect(JSON.parse((await s.call(Aliases.abi, 'get', [by('onboarding').name], s.aliases) as { params: string }).params)).toEqual([me, expect.stringMatching(/^0x[0-9a-f]{64}$/)])
     expect(lc(await s.call(Onboarding.abi, 'issuers', [], onboarding))).toBe(lc(me))
   })
@@ -92,7 +93,7 @@ describe('ensureRootIdentity', () => {
     expect((await w.as(root).submit('root', [tx])).results).toMatchObject([{ result: 'refused', reason: `${lc(root.address)} can't write to ${lc(B.address)} on this chain` }])
     expect((await w.as(B).health()).root!.head).toBe(head)
     mined(await send(B, me, encodeFunctionData({ abi: KeyGroup.abi, functionName: 'isMember', args: [B.address] })))
-    mined(await send(B, undefined, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [B.address, toHex(crypto.getRandomValues(new Uint8Array(32)))] } as never)))
+    mined(await send(B, undefined, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [B.address, toHex(crypto.getRandomValues(new Uint8Array(32))), w.svc().aliases] } as never)))
     // B, a key of me, registers an alias on root (Aliases asks ChainAccess.isAdmin)
     mined(await send(B, w.svc().aliases, encodeFunctionData({ abi: Aliases.abi, functionName: 'register', args: ['b-alias', me, '', '', '0x0000000000000000000000000000000000000000'] })))
   })
