@@ -7,7 +7,7 @@ import { chainAcl, type ACL } from './acl'
 import { ChainStore, type SerializedBlock } from './store'
 import { ChainNode, NodeFault, type NodeConfig } from './node'
 import { ApiError } from './api'
-import { codeHash, GRANT_CREATE_CHAIN, GRANT_DEPLOY, GRANT_READER, GRANT_WRITER, type BlockRecord, type BlockSummary, type CodeRecord, type Member, type NodesView, type RemoteChainInfo, type SubmitResult, type TxResult } from './client'
+import { codeHash, GRANT_DEPLOY, GRANT_READER, GRANT_WRITER, type BlockRecord, type BlockSummary, type Member, type NodesView, type RemoteChainInfo, type SubmitResult, type TxResult } from './client'
 
 export class ServiceError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
@@ -33,13 +33,12 @@ const creating = new WeakSet<Sql>()
 
 function initTables(sql: Sql) {
   new ChainStore(sql) // creates its tables, incl. meta
-  sql.exec('CREATE TABLE IF NOT EXISTS redeems (hash TEXT, by TEXT, chainId TEXT, at INTEGER)')
   sql.exec('CREATE TABLE IF NOT EXISTS cursors (address TEXT PRIMARY KEY, name TEXT, block INTEGER NOT NULL, seenAt INTEGER NOT NULL)')
 }
 
 /** Drop every row, so a refused create leaves no chain behind and a retry starts clean. */
 function wipe(sql: Sql) {
-  sql.tx(() => { for (const t of ['meta', 'accounts', 'code', 'storage', 'blocks', 'txs', 'redeems', 'cursors']) sql.exec(`DELETE FROM ${t}`) })
+  sql.tx(() => { for (const t of ['meta', 'accounts', 'code', 'storage', 'blocks', 'txs', 'cursors']) sql.exec(`DELETE FROM ${t}`) })
 }
 
 const ACT = toFunctionSelector(getAbiItem({ abi: KeyGroup.abi, name: 'act' }))
@@ -266,24 +265,8 @@ export class ChainService {
   }
 
   /**
-   * Root chain only: mine `claim` (a `claim(code)` to ChainAccess sent by `signer`) as its own block.
-   * The invite is checked first (inside the write queue), so a bad code never reaches a block.
-   */
-  redeem(signer: string, claim: Hex, timestamp: number): Promise<{ codeHash: Hex }> {
-    return this.#write(() => this.#redeem(signer, claim, timestamp))
-  }
-
-  async #redeem(signer: string, claim: Hex, timestamp: number): Promise<{ codeHash: Hex }> {
-    const { hash, grants } = await this.#invite(signer, claim, timestamp)
-    // a reader/writer invite on root is a valid claim on-chain, but not a deploy code
-    if ((grants & GRANT_CREATE_CHAIN) === 0) throw new ServiceError(403, 'not a deploy code')
-    await this.#claim(claim, timestamp)
-    return { codeHash: hash }
-  }
-
-  /**
    * A device joins: mine `claim` (a `claim(code)` to this chain's ChainAccess sent by `signer`) as its own block,
-   * only if the invite grants reader, writer or deploy (a create-chain code adds no role). Same precheck as `redeem`.
+   * only if the invite grants reader, writer or deploy (a create-chain code adds no role).
    */
   join(signer: string, claim: Hex, timestamp: number): Promise<{ head: BlockSummary; role: 'reader' | 'writer' }> {
     return this.#write(async () => {
@@ -364,27 +347,6 @@ export class ChainService {
     if (!blk) throw new ServiceError(400, `${what} rejected: ${r && !r.ok ? r.error : 'not mined'}`)
     if ((blk.receipts[0] as { status: number }).status !== 1) throw new ServiceError(403, await reverted())
     return summary(blk.header)
-  }
-
-  recordRedeem(hash: Hex, by: string, chainId: string, at: number): void {
-    this.sql.exec('INSERT INTO redeems VALUES (?, ?, ?, ?)', hash, by, chainId, at)
-  }
-
-  /** Every invite ever issued (expiry from its latest Invited event, uses left from state), with its recorded redeems. */
-  async codes(): Promise<CodeRecord[]> {
-    // ponytail: scans every stored block's receipts; index Invited events in a table if chains grow long
-    const expiry = new Map<Hex, number>()
-    for (const b of this.store.blocks(0, this.node.head().number))
-      for (const l of parseEventLogs({ abi: ChainAccess.abi, eventName: 'Invited', logs: (b.receipts as { logs: any[] }[]).flatMap((r) => r.logs) }))
-        if (l.address.toLowerCase() === this.access.toLowerCase()) expiry.set(l.args.codeHash, Number(l.args.expiry))
-    const out: CodeRecord[] = []
-    for (const [hash, exp] of expiry) {
-      const [, usesLeft] = await this.call(ChainAccess.abi, 'invites', [hash])
-      const redeemed = this.sql.exec('SELECT by, chainId, at FROM redeems WHERE hash = ? ORDER BY at', hash)
-        .map((r) => ({ by: r.by as Address, chainId: r.chainId as string, at: r.at as number }))
-      out.push({ hash, expiry: exp, usesLeft: Number(usesLeft), redeemed })
-    }
-    return out
   }
 
   /** Current state and the last 256 headers, enough to start a follower at `head`. */

@@ -86,13 +86,11 @@ describe('ensureRootIdentity', () => {
 
   test('the removed root key reads, lists and writes nothing; B does all of it', async () => {
     expect((await err(w.as(root).state('root'))).status).toBe(403)
-    expect(await err(w.as(root).codes())).toEqual({ status: 403, error: 'only the root admin can list codes' })
     const tx = await root.signTransaction({ ...txBase, nonce: 0, to: B.address, data: '0x', gas: 100_000n })
     // root has sessions on, so a non-writer's submit is refused per tx (as any session-less key's), not a 403
     const head = (await w.as(B).health()).root!.head
     expect((await w.as(root).submit('root', [tx])).results).toMatchObject([{ result: 'refused', reason: `${lc(root.address)} can't write to ${lc(B.address)} on this chain` }])
     expect((await w.as(B).health()).root!.head).toBe(head)
-    expect(Array.isArray(await w.as(B).codes())).toBe(true)
     mined(await send(B, me, encodeFunctionData({ abi: KeyGroup.abi, functionName: 'isMember', args: [B.address] })))
     mined(await send(B, undefined, encodeDeployData({ abi: KeyGroup.abi, bytecode: KeyGroup.bytecode, args: [B.address, toHex(crypto.getRandomValues(new Uint8Array(32)))] } as never)))
     // B, a key of me, registers an alias on root (Aliases asks ChainAccess.isAdmin)
@@ -112,7 +110,7 @@ describe('an old root (ChainAccess v3, no root identity)', () => {
   const w = worker(old)
   servers.push(w)
 
-  test('its plain admin lists codes, and is the one admin member', async () => {
+  test('its plain admin is the one admin member', async () => {
     const access = getContractAddress({ from: old.address, nonce: 0n })
     const data = (abi: unknown, bytecode: unknown, args?: unknown[]) => encodeDeployData({ abi: abi as Abi, bytecode: bytecode as Hex, args } as never)
     const setup = [
@@ -120,7 +118,6 @@ describe('an old root (ChainAccess v3, no root identity)', () => {
       await old.signTransaction({ ...txBase, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 1_500_000n }),
     ]
     await w.as(old).createChain({ dump: await freshDump(setup), aliases: getContractAddress({ from: old.address, nonce: 1n }) })
-    expect(Array.isArray(await w.as(old).codes())).toBe(true)
     expect((await w.as(B).nodes('root').catch((e) => e)).status).toBe(403)
     const v = await w.as(old).nodes('root')
     expect(v.members.filter((m) => m.role === 'admin').map((m) => m.address)).toEqual([getAddress(old.address)])

@@ -102,7 +102,7 @@ const call = (account: LocalAccount, nonce: number, to: Address, data: Hex) =>
 export const claimTx = (account: LocalAccount, nonce: number, code: string, access: Address) =>
   call(account, nonce, access, encodeFunctionData({ abi: ChainAccess.abi, functionName: 'claim', args: [code] }))
 
-export const inviteTx = (account: LocalAccount, nonce: number, access: Address, code: string, ttlS: number, uses: number, grants = GRANT_CREATE_CHAIN) =>
+export const inviteTx = (account: LocalAccount, nonce: number, access: Address, code: string, ttlS: number, uses: number, grants = GRANT_READER) =>
   call(account, nonce, access, encodeFunctionData({ abi: ChainAccess.abi, functionName: 'invite', args: [codeHash(code), BigInt(ttlS), uses, grants] }))
 
 export const accessTx = (account: LocalAccount, nonce: number, access: Address, fn: 'addReader' | 'addWriter' | 'removeReader' | 'removeWriter' | 'addDeployer' | 'removeDeployer' | 'setReadOpen' | 'revokeInvite', arg: Address | boolean | Hex) =>
@@ -173,5 +173,4 @@ export class NodeClient {
     const { res, body } = await this.request('GET', `/chains/${chainId}/api/${api}/${path}${q ? `?${q}` : ''}`)
     return { status: res.status, body }
   }
-  codes() { return this.req<CodeRecord[]>('GET', '/chains/root/codes') }
 }

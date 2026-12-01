@@ -41,8 +41,8 @@ try {
   const h = await anon.health().catch((e) => { throw new Error(`worker not reachable at ${URL_}: ${e.message}`) })
   check(h.ok && !!h.root, `health: root chain exists, head #${h.root?.head}`)
   const root = h.root!
-  // root's admin is the `me` KeyGroup, so ask the worker: GET codes (admin-only) is 200 for ROOT_ADMIN_KEY
-  check(await as(admin).codes().then(() => true, () => false), 'ROOT_ADMIN_KEY is root admin (GET codes ok)')
+  // root's admin is the `me` KeyGroup, so ask the worker: GET nodes (readers only) is 200 for ROOT_ADMIN_KEY
+  check(await as(admin).nodes('root').then(() => true, () => false), 'ROOT_ADMIN_KEY is root admin (GET nodes ok)')
 
   // ---- admin issues codes on root's Onboarding ----
   const onb = root.onboarding
@@ -151,7 +151,7 @@ try {
   check(raced.length === 1 && raced[0] === both.find((x) => x.s === 201)?.id, 'codes: the raced code redeemed once, for the winner')
   check((await grantIds(retry)).join() === rr.chainId, 'codes: the retried code redeemed once')
   check((await usesLeft(spent)) === 0 && (await grantIds(spent)).join() === brokenId, `codes: the spent code holds the grant for the failed create (${brokenId})`)
-  check(await status(as(B).codes()) === 403, 'codes by a non-admin → 403')
+  check(await status(as(B).nodes('root')) === 403, 'root nodes by a non-reader → 403')
 
   // ---- devices: B's chain with C (reader) and D (writer) following it ----
   const cid = r.chainId, bAccess = info.access

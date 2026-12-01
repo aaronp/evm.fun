@@ -171,6 +171,27 @@ describe('deployChain', () => {
     }
   })
 
+  test('a node-step failure after the redeem carries resume; Try again resends the same chain id and dump without a second code', async () => {
+    const { registry, chain } = await browserChain()
+    const code = await issue()
+    const real = new NodeClient(url, user)
+    // the first create reaches the worker with a dump it refuses: the redeem lands, the create is a 502
+    const bad = Object.assign(Object.create(real), { createChain: (r: any) => real.createChain({ ...r, dump: { bogus: true } }) }) as NodeClient
+    const e = await deployChain({ chain, account: user, code, client: bad, registry, onStep: () => {} }).catch((x) => x)
+    expect([e.status, e.step]).toEqual([502, 'node'])
+    expect(e.resume.chainId).toMatch(/^[0-9a-f-]{36}$/)
+    const sent: any[] = []
+    const spy = Object.assign(Object.create(real), { createChain: (r: any) => (sent.push(r), real.createChain(r)) }) as NodeClient
+    const r = await deployChain({ chain, account: user, code, client: spy, registry, resume: e.resume, onStep: () => {} })
+    expect(r.chainId).toBe(e.resume.chainId)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].redeem).toBeUndefined()
+    expect(sent[0].dump).toBe(e.resume.prepared.dump)
+    // one code, one use: it was spent once
+    expect((await rootCodes(adminClient(), w.onboarding)).find((c) => c.hash === codeHash(code))?.usesLeft).toBe(0)
+    await registry.remove(chain.info.id)
+  })
+
   test('a worker refusal is tagged with the step that failed: a bad code → code', async () => {
     const { registry, chain } = await browserChain()
     const e = await deployChain({ chain, account: user, code: 'nope', client: new NodeClient(url, user), registry, onStep: () => {} }).catch((x) => x)

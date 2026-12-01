@@ -22,8 +22,10 @@ export const cannotDeploy = (info: ChainInfo): string | undefined =>
     : info.type !== 'plain' ? 'Only plain chains can be deployed for now' : undefined
 
 /** An error tagged with the step it failed at (`chainId`, `url`: the cloud chain exists). */
-const at = <E extends Error>(e: E, step: DeployStep, extra: { chainId?: string; url?: string } = {}) => Object.assign(e, { step }, extra)
+const at = <E extends Error>(e: E, step: DeployStep, extra: { chainId?: string; url?: string; resume?: DeployResume } = {}) => Object.assign(e, { step }, extra)
 const msg = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Error ? e.message : String(e))
+
+export type DeployResume = { chainId: string; prepared: Awaited<ReturnType<typeof prepareChain>> }
 
 /**
  * Install ChainAccess and Aliases into a copy of the chain, signed by `account` (its admin), redeem `code` on root's
@@ -33,10 +35,13 @@ const msg = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Err
  * After, a failed match says "Deployed as <id>…", the browser copy is put back and `deployed` is not recorded (the
  * copies differ); a failed put-back is reported too. A failed conversion says "Deployed as <id>…" too and leaves a
  * plain chain matching the cloud head with `deployed` recorded, so `convertDeployed` converts it when next opened.
+ * A 502 from the worker (the code was redeemed, the chain not created) carries `resume`: pass it back to retry without a second code.
  * `onStep` is called as each step starts, with its under-the-hood detail.
  */
 export async function deployChain(o: {
   chain: ChainHandle; account: LocalAccount; code: string; client: NodeClient
+  /** a retry after a 502 (the grant exists): resends this chain id and prepared dump without `redeem`; `code` is unused */
+  resume?: DeployResume
   registry: Pick<ReturnType<typeof createChainRegistry>, 'replaceState' | 'setDeployed' | 'convertToFollower'>
   onStep(step: DeployStep, detail: string): void
 }): Promise<CreateChainResult> {
@@ -54,27 +59,29 @@ export async function deployChain(o: {
   }
   tooLarge(dump)
   // the chain keeps these: the worker serves it through its own Aliases and ChainAccess, with `account` as admin
-  let prepared: Awaited<ReturnType<typeof prepareChain>>
-  try { prepared = await prepareChain(account, dump) } catch (e) { throw at(e as Error, 'prepare') }
+  let prepared = o.resume?.prepared
+  if (!prepared) try { prepared = await prepareChain(account, dump) } catch (e) { throw at(e as Error, 'prepare') }
   tooLarge(prepared) // their block adds ~75 KB
   onStep('prepare', `ChainAccess ${prepared.access} and Aliases ${prepared.aliases}, admin ${account.address}`)
 
-  const chainId = crypto.randomUUID()
-  let redeem: Hex
-  try {
+  const chainId = o.resume?.chainId ?? crypto.randomUUID()
+  let redeem: Hex | undefined
+  if (o.resume) onStep('code', `code already redeemed for chain ${chainId}; resending without it`)
+  else try {
     const root = (await client.health()).root
     if (!root) throw new Error(`${client.baseUrl} has no root chain yet`)
     if (!root.onboarding) throw new Error(`${client.baseUrl} has no onboarding on its root chain`)
     redeem = await redeemTx(account, await client.nonce('root'), root.onboarding, normalizeCode(o.code), chainId)
   } catch (e) { throw at(e as Error, 'code') }
-  onStep('code', `redeem tx ${keccak256(redeem)} for chain ${chainId} on root's Onboarding at ${client.baseUrl}`)
+  if (redeem) onStep('code', `redeem tx ${keccak256(redeem)} for chain ${chainId} on root's Onboarding at ${client.baseUrl}`)
   onStep('node', `POST ${new URL('/chains', client.baseUrl).href}`)
   let r: CreateChainResult
   try {
     r = await client.createChain({ dump: prepared.dump, aliases: prepared.aliases, chainId, redeem })
   } catch (e) {
     // one request redeems the code (403 refused, 429 too many failures) and then starts the node (anything else)
-    throw at(e as Error, e instanceof NodeError && (e.status === 403 || e.status === 429) ? 'code' : 'node')
+    const refused = e instanceof NodeError && (e.status === 403 || e.status === 429)
+    throw at(e as Error, refused ? 'code' : 'node', e instanceof NodeError && e.status === 502 ? { resume: { chainId, prepared } } : {})
   }
 
   onStep('replace', `chain ${r.chainId} at ${r.url}, head #${r.head.number} ${r.head.hash}`)

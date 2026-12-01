@@ -1319,7 +1319,7 @@ A contract installed from a draft records `draft:<id>` and the source's sha256, 
 
 A local chain makes its own ChainAccess and Aliases on its first install. Cloud deploy sends that state plus a fresh pair, and the fresh pair becomes the chain's real one; the local pair stays in state, unused. A contract that stored the local ChainAccess address itself (rather than `access = 0`, "the chain's") keeps checking the unused list. Built-ins and the example don't. The sessions pointer and the key roles (`addDeployer`, writers) aren't carried over either, so deploying a local chain turns its identity and sessions off until identity is set up again (plan 47 fixes it).
 
-Closed 2026-12-01 (plan 47, ADR-0042): deploy sends the chain as it is, with its Aliases address, and the worker serves it through that Aliases and its ChainAccess. No fresh pair is made, nothing is left unused, and `admins`, grants, sessions and identity carry over. Name copying and `Retry copying names` are gone. The playground installs the pair into its chain before its first deploy.
+Closed 2026-12-01 (plan 47, ADR-0042): deploy sends the chain as it is, with its Aliases address, and the worker serves it through that Aliases and its ChainAccess. No fresh pair is made, nothing is left unused, and `admins`, grants, sessions and identity carry over. Name copying and `Retry copying names` are gone. The playground installs the pair into a copy of its chain, and takes the worker's dump back.
 
 ### Controls
 | Control | Type | Effectiveness |

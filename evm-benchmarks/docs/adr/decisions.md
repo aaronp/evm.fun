@@ -2291,6 +2291,7 @@ deploy-keeps-the-chain (approach A). Claude's calls:
 
 ## Consequences
 - Resolves ADR-0041's known limit and closes risk R71.
-- `GET /chains/root/codes` still lists root ChainAccess invites, which no longer create chains. Onboarding's codes are read with `POST /chains/root/call`. `ChainService.redeem` and the `redeems` table have no production caller.
+- The worker's claim path is gone: `GET /chains/root/codes`, `ChainService.redeem`, `recordRedeem` and the `redeems` table are removed. Onboarding's codes are read with `POST /chains/root/call`. `inviteTx` now defaults to `GRANT_READER`; `GRANT_CREATE_CHAIN` invites are refused by join.
+- The playground keeps `{ chainId, prepared }` after a `502` and Try again resends them without `redeem`, as the workspace does.
 - Design `docs/superpowers/specs/2026-12-01-deploy-keeps-the-chain-design.md`, plan `docs/superpowers/plans/2026-12-01-plan47-deploy-keeps-the-chain.md`.
 - approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.

@@ -110,32 +110,22 @@ describe('root chain: codes', () => {
     const blk = await s.submit(me, [await inviteTx(admin, 2, access, 'one-two-three-four', 3600, 1), await inviteTx(admin, 3, access, 'short-lived-code-x', 10, 2)], T0 + 200)
     expect(blk.head.number).toBe(2)
     expect(blk.results.map((r) => r.result)).toEqual(['mined', 'mined'])
-    expect(await s.redeem(joiner.address, await claimTx(joiner, 0, 'one-two-three-four', access), T0 + 201)).toEqual({ codeHash: codeHash('one-two-three-four') })
-    s.recordRedeem(codeHash('one-two-three-four'), joiner.address, 'chain-1', T0 + 202)
-    // claim's require is block.timestamp <= expiry: the expiry second itself still redeems
-    expect(await s.redeem(joiner.address, await claimTx(joiner, 1, 'short-lived-code-x', access), T0 + 210)).toEqual({ codeHash: codeHash('short-lived-code-x') })
+    expect((await s.join(joiner.address, await claimTx(joiner, 0, 'one-two-three-four', access), T0 + 201)).role).toBe('reader')
+        // claim's require is block.timestamp <= expiry: the expiry second itself still redeems
+    expect((await s.join(joiner.address, await claimTx(joiner, 1, 'short-lived-code-x', access), T0 + 210)).role).toBe('reader')
     const head = (await s.info()).head.number
-    const again = await refused(s.redeem(joiner.address, await claimTx(joiner, 2, 'one-two-three-four', access), T0 + 210))
+    const again = await refused(s.join(joiner.address, await claimTx(joiner, 2, 'one-two-three-four', access), T0 + 210))
     expect([again.status, again.message]).toEqual([403, 'bad, used or expired code'])
-    expect((await refused(s.redeem(joiner.address, await claimTx(joiner, 2, 'short-lived-code-x', access), T0 + 211))).status).toBe(403)
-    expect((await refused(s.redeem(joiner.address, await claimTx(joiner, 2, 'never-issued-code', access), T0 + 212))).status).toBe(403)
+    expect((await refused(s.join(joiner.address, await claimTx(joiner, 2, 'short-lived-code-x', access), T0 + 211))).status).toBe(403)
+    expect((await refused(s.join(joiner.address, await claimTx(joiner, 2, 'never-issued-code', access), T0 + 212))).status).toBe(403)
     // claim sent by someone else than the request signer
-    expect((await refused(s.redeem(me, await claimTx(joiner, 2, 'short-lived-code-x', access), T0 + 205))).status).toBe(403)
+    expect((await refused(s.join(me, await claimTx(joiner, 2, 'short-lived-code-x', access), T0 + 205))).status).toBe(403)
     expect((await s.info()).head.number).toBe(head)
-  })
-
-  test('codes lists the invite with usesLeft and the recorded redeem', async () => {
-    const codes = await s.codes()
-    expect(codes).toEqual([
-      { hash: codeHash('one-two-three-four'), expiry: T0 + 200 + 3600, usesLeft: 0, redeemed: [{ by: joiner.address, chainId: 'chain-1', at: T0 + 202 }] },
-      { hash: codeHash('short-lived-code-x'), expiry: T0 + 210, usesLeft: 1, redeemed: [] },
-    ])
   })
 
   test('open() reboots to the same info and head', async () => {
     const again = await open(sql)
     expect(await again!.info()).toEqual(await s.info())
-    expect(await again!.codes()).toEqual(await s.codes())
   })
 
   test('two concurrent redeems of a single-use code: one succeeds, one 403, one block', async () => {
@@ -143,7 +133,7 @@ describe('root chain: codes', () => {
     await s.submit(me, [await inviteTx(admin, 4, access, 'race-race-race-race', 3600, 1)], T0 + 300)
     const head = (await s.info()).head.number
     const claims = [await claimTx(joiner, 2, 'race-race-race-race', access), await claimTx(other, 0, 'race-race-race-race', access)]
-    const res = await Promise.allSettled([s.redeem(joiner.address, claims[0]!, T0 + 301), s.redeem(other.address, claims[1]!, T0 + 301)])
+    const res = await Promise.allSettled([s.join(joiner.address, claims[0]!, T0 + 301), s.join(other.address, claims[1]!, T0 + 301)])
     expect(res.filter((r) => r.status === 'fulfilled').length).toBe(1)
     const lost = res.find((r) => r.status === 'rejected') as PromiseRejectedResult
     expect([lost.reason.status, lost.reason.message]).toEqual([403, 'bad, used or expired code'])
@@ -164,27 +154,16 @@ describe('root chain: codes', () => {
     expect((await s.info()).head.number).toBe(head + 1)
   })
 
-  test('a reader/writer invite on root is not a deploy code → 403, no block', async () => {
-    const { access } = await s.info()
-    const data = encodeFunctionData({ abi: ChainAccess.abi, functionName: 'invite', args: [codeHash('reader-writer-only-code'), 3600n, 1, 3] })
-    await s.submit(me, [await admin.signTransaction({ ...tx, nonce: await s.nonceOf(me), to: access, data, gas: 300_000n })], T0 + 500)
-    const head = (await s.info()).head.number
-    const e = await refused(s.redeem(joiner.address, await claimTx(joiner, await s.nonceOf(joiner.address), 'reader-writer-only-code', access), T0 + 501))
-    expect([e.status, e.message]).toEqual([403, 'not a deploy code'])
-    expect((await s.info()).head.number).toBe(head)
-    expect(await s.canRead(joiner.address)).toBe(false)
-  })
-
-  test('a redeem that would revert in its block (too little gas) → 403, no block, the code still works', async () => {
+  test('a claim that would revert in its block (too little gas) → 403, no block, the code still works', async () => {
     const { access } = await s.info()
     await s.submit(me, [await inviteTx(admin, await s.nonceOf(me), access, 'low-gas-code', 3600, 1)], T0 + 600)
     const head = (await s.info()).head.number
     const nonce = await s.nonceOf(other.address)
     const low = await other.signTransaction({ ...tx, nonce, to: access, gas: 23_000n, data: encodeFunctionData({ abi: ChainAccess.abi, functionName: 'claim', args: ['low-gas-code'] }) })
-    const e = await refused(s.redeem(other.address, low, T0 + 601))
+    const e = await refused(s.join(other.address, low, T0 + 601))
     expect([e.status, e.message]).toEqual([403, 'bad, used or expired code'])
     expect((await s.info()).head.number).toBe(head)
-    expect(await s.redeem(other.address, await claimTx(other, nonce, 'low-gas-code', access), T0 + 602)).toEqual({ codeHash: codeHash('low-gas-code') })
+    expect((await s.join(other.address, await claimTx(other, nonce, 'low-gas-code', access), T0 + 602)).role).toBe('reader')
   })
 
   test('create on a sql that holds a chain → 409, the chain untouched', async () => {
@@ -309,7 +288,7 @@ test('a dumpState fault after mine answers 503 on submit; a commit fault answers
   await s.submit(me, [await inviteTx(admin, 2, access, 'dump-dump-dump-dump', 60, 1)], T0 + 601)
   const store = (s as unknown as { store: { commit: (...a: unknown[]) => void } }).store
   store.commit = () => { throw new Error('disk full') }
-  expect((await refused(s.redeem(joiner.address, await claimTx(joiner, 0, 'dump-dump-dump-dump', access), T0 + 602))).status).toBe(503)
+  expect((await refused(s.join(joiner.address, await claimTx(joiner, 0, 'dump-dump-dump-dump', access), T0 + 602))).status).toBe(503)
 })
 
 describe('deploy role', () => {

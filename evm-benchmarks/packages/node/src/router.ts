@@ -179,7 +179,7 @@ export class ChainHost implements ChainHandleLike {
     const isRoot = id === 'root'
     await this.#ready(id)
     const isApi = r.method === 'GET' && rest[0] === 'api' && rest.length >= 3
-    const known = url.pathname === '/chains' ? isRoot && r.method === 'POST' : isApi || ['GET ', 'POST submit', 'POST call', 'GET nonce', 'GET state', 'GET blocks', 'GET subscribe', 'GET nodes', 'POST join', ...(isRoot ? ['GET codes'] : [])].includes(route)
+    const known = url.pathname === '/chains' ? isRoot && r.method === 'POST' : isApi || ['GET ', 'POST submit', 'POST call', 'GET nonce', 'GET state', 'GET blocks', 'GET subscribe', 'GET nodes', 'POST join'].includes(route)
     if (!known) return { status: 404, body: { error: 'not found' } }
     if (url.pathname !== '/chains' && !this.service) return { status: 404, body: { error: 'no such chain' } }
     const signer = await this.#auth(r)
@@ -230,9 +230,6 @@ export class ChainHost implements ChainHandleLike {
       case 'GET nonce':
         // access isn't secret: a joining device needs it to build its claim before it can read the chain
         return { status: 200, body: { nonce: await s.nonceOf(signer), access: s.access } }
-      default: // GET codes
-        if (!(await s.acl.isAdmin(signer as Address))) throw new ServiceError(403, 'only the root admin can list codes')
-        return { status: 200, body: await s.codes() }
     }
   }
 

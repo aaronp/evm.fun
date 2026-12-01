@@ -86,8 +86,6 @@ describe('onboarding on root', () => {
     expect(r.url).toBe(`${url}/chains/${chainId}`)
     expect((await as(sue).info(chainId)).admin.toLowerCase()).toBe(sue.address.toLowerCase())
     expect(await hosts.get('root')!.service!.isDeployAllowed(sue.address, chainId)).toBe(true)
-    // no SQL redeems row for this form
-    expect((hosts.get('root')!.service as any).sql.exec('SELECT * FROM redeems')).toEqual([])
   })
 
   test('failed create after the redeem → 502 "chain not created: …"; retry without redeem creates it; code spent once', async () => {

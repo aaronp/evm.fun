@@ -84,7 +84,7 @@ test('NodeClient signs and throws NodeError on non-2xx', async () => {
   let seen: Headers | undefined
   const srv = Bun.serve({ port: 0, fetch: (r) => ((seen = r.headers), Response.json({ error: 'nope' }, { status: 403 })) })
   const c = new NodeClient(`http://localhost:${srv.port}`, admin)
-  const e = await c.codes().catch((x) => x)
+  const e = await c.nodes('root').catch((x) => x)
   srv.stop(true)
   expect(e).toBeInstanceOf(NodeError)
   expect(e).toMatchObject({ status: 403, error: 'nope' })
