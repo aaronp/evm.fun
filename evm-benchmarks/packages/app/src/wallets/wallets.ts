@@ -29,19 +29,40 @@ export function browserWallet(keys: KeyVault, confirm: LocalPolicy['confirm'] = 
   return { ...w, grant: (r) => { const m = r.keys.filter((k) => same(k, me())); return w.grant(m.length ? { ...r, keys: m } : r) } }
 }
 
+const NAMES = 'evmb-wallet-names'
+/** The names given on this device, by wallet id ({} when none, junk, or localStorage is unavailable). */
+function names(): Record<string, string> {
+  try { const v = JSON.parse(localStorage.getItem(NAMES) ?? '{}'); return v && typeof v === 'object' ? v : {} } catch { return {} }
+}
+
 /**
  * The app's wallets by id: this browser (with `local`'s Generate and Import, each new key told to `onAdded`) and
  * the simple wallet (a popup at `simpleUrl`, offering Generate and Import). Built once: `me` is read at each grant.
  * `prime(id)`, called synchronously in a click before any await, opens that wallet's popup when it has one; `connects(id)`:
- * it has one (its keys are read after a Connect, primed in the click).
+ * it has one (its keys are read after a Connect, primed in the click). Each is listed under the name given on this
+ * device, else its own; `rename(id, name)` keeps the name here (blank: its own again) and re-registers it in place.
  */
 export function appWallets(d: { keys: KeyVault; me(): Address | undefined; simpleUrl: string; local?: LocalKeys; onAdded?(a: Address): void }):
-  { wallets: Wallets; prime(id: string): void; connects(id: string): boolean } {
+  { wallets: Wallets; prime(id: string): void; connects(id: string): boolean; rename(id: string, name: string): void } {
   const wallets = createWallets()
   const primes = new Map<string, () => void>()
-  wallets.register(THIS_BROWSER, browserWallet(d.keys, undefined, d.me, d.local, d.onAdded), 'This browser')
+  const own = new Map<string, string>()
+  const given = names()
+  const register = (id: string, w: Wallet, label: string) => { own.set(id, label); wallets.register(id, w, typeof given[id] === 'string' && given[id].trim() ? given[id] : label) }
+  register(THIS_BROWSER, browserWallet(d.keys, undefined, d.me, d.local, d.onAdded), 'This browser')
   const open = popupLink(d.simpleUrl)
-  wallets.register('simple-wallet', windowWallet(open, { generator: ['secp256k1'], store: true }), 'Simple wallet')
+  register('simple-wallet', windowWallet(open, { generator: ['secp256k1'], store: true }), 'Simple wallet')
   primes.set('simple-wallet', open.prime)
-  return { wallets, prime: (id) => primes.get(id)?.(), connects: (id) => primes.has(id) }
+  const rename = (id: string, name: string) => {
+    const f = wallets.get(id)
+    if (!f.ok) return
+    const n = name.trim()
+    wallets.register(id, f.wallet, n || own.get(id) || id)
+    try {
+      const all = names()
+      if (n) all[id] = n; else delete all[id]
+      localStorage.setItem(NAMES, JSON.stringify(all))
+    } catch { /* private mode: named for this session only */ }
+  }
+  return { wallets, prime: (id) => primes.get(id)?.(), connects: (id) => primes.has(id), rename }
 }

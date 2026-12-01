@@ -1,6 +1,6 @@
 // The Wallets section: the registered wallets (the list) and the selected one's keys, Generate and Import (the detail).
 import { useEffect, useState } from 'react'
-import type { KeyGroupView } from '@evmb/workspace'
+import type { KeyGroupView, KeyUse } from '@evmb/workspace'
 import type { Mechanism } from '@evmb/keys'
 import type { Address } from 'viem'
 import type { KeyInfo, Wallet } from '@mychain/signer'
@@ -65,6 +65,28 @@ export function KeysTable(p: { rows: KeyRow[]; label: string; chain?: string; wi
       rowAction: (r: KeyRow) => <DeleteButton address={r.address} last={p.rows.length < 2} onClick={() => p.onAsk!(r.address)} /> } : {})} />
 }
 
+/** The wallet's name as the page heading; with `onRename`, a pencil (on hover or focus) edits it in place: Enter or leaving saves, Escape cancels. */
+function WalletName(p: { label: string; onRename?(name: string): void }) {
+  const [editing, setEditing] = useState<string>()
+  const h2 = { margin: 0, fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em' } as const
+  if (editing !== undefined) {
+    const save = () => { setEditing(undefined); if (editing.trim() !== p.label) p.onRename!(editing) }
+    return <input aria-label="Wallet name" autoFocus value={editing} onChange={(e) => setEditing(e.target.value)} onBlur={save}
+      onKeyDown={(e) => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(undefined) }} style={{ ...S.input, ...h2, padding: '2px 8px' }} />
+  }
+  return (
+    <div className="hover-reveal" style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+      <h2 style={h2}>{p.label}</h2>
+      {p.onRename && <button type="button" aria-label="Rename" title="Rename (on this device)" onClick={() => setEditing(p.label)} className="row-action hov"
+        style={{ display: 'inline-grid', placeItems: 'center', width: 28, height: 28, padding: 0, border: 0, borderRadius: 6, background: 'transparent', color: C.muted, cursor: 'pointer' }}>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+        </svg>
+      </button>}
+    </div>
+  )
+}
+
 /** The second tier for Wallets: the wallets the app registers, `selected` marked. */
 export function WalletList(p: { wallets: Listed[]; selected: string; onPick(id: string): void }) {
   return (
@@ -102,6 +124,11 @@ export function WalletPage(p: {
   chain?: string; groups?: KeyGroupView[]; groupsError?: string; onLoadGroups?(): void
   /** the chain whose Key entries each key links to */
   entries?: { id: string; name: string }
+  /** name this wallet on this device (blank: its own name) */
+  onRename?(name: string): void
+  /** This browser: a key's drawer changes its protection and shows where it's used */
+  onReprotect?(a: Address, m: Mechanism): Promise<void>
+  keyUse?(a: Address): Promise<KeyUse[]>
 }) {
   const [keys, setKeys] = useState<KeyInfo[]>()
   const [error, setError] = useState('')
@@ -128,7 +155,7 @@ export function WalletPage(p: {
       <section style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
         <span aria-hidden="true" style={glyph(p.id, 56)}>{initials(p.label)}</span>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 260px', minWidth: 0 }}>
-          <h2 style={{ margin: 0, fontSize: 26, fontWeight: 600, letterSpacing: '-0.02em' }}>{p.label}</h2>
+          <WalletName label={p.label} onRename={p.onRename} />
           <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13, color: C.muted }}>
             <span style={{ fontFamily: FONT.mono }}>{p.id}</span>
             {p.connects && <span>Opens in a popup</span>}
@@ -166,7 +193,8 @@ export function WalletPage(p: {
       {p.onDelete && asking && <DeleteKeyModal address={asking} groups={p.groups} chain={p.chain} onDelete={(a) => p.onDelete!(a).then(() => read())}
         onDone={() => { if (open === asking) setOpen(undefined); setAsking(undefined) }} onClose={() => setAsking(undefined)} />}
       {p.onDelete && open && rows.find((r) => r.address === open) && <KeyDetail row={rows.find((r) => r.address === open)!} groups={p.groups} chain={p.chain} canDelete={rows.length > 1}
-        onDelete={(a) => p.onDelete!(a).then(() => read())} onClose={() => setOpen(undefined)} />}
+        onDelete={(a) => p.onDelete!(a).then(() => read())} onClose={() => setOpen(undefined)} keyUse={p.keyUse}
+        onReprotect={p.onReprotect && ((a, m) => p.onReprotect!(a, m).then(() => read()))} />}
     </div>
   )
 }

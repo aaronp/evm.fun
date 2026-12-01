@@ -45,6 +45,28 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
     return (await this.find(address)) ? address : this.add(privateKey, 'import', mechanism)
   }
 
+  /**
+   * Re-encrypt a held key under another mechanism: same address and createdAt, the cached signer stays.
+   * Asks for the current unlock (a cached signer can't give back its private key) and then the new one;
+   * with keys of the new mechanism held, its secret must open one of them (as add does). Any failure leaves storage as it was.
+   */
+  async reprotect(a: Address, mechanism: Mechanism): Promise<void> {
+    const e = await this.find(a)
+    if (!e) throw new KeyNotFound(a)
+    if (e.ref.mechanism === mechanism) return
+    const plain = await this.withKey('reprotect', e.ref.mechanism, (key) => this.decryptKey(key, e))
+    try {
+      const held = (await this.persistence.list()).filter((h) => h.ref.mechanism === mechanism)
+      await this.withKey('reprotect', mechanism, async (key, g) => {
+        if (held[0]) await this.open(key, held[0])
+        const { iv, ciphertext } = await encrypt(key, plain)
+        await this.persistence.store({ ...e, encryptedPrivateKey: ciphertext, iv, ref: g.ref })
+      })
+    } finally {
+      plain.fill(0)
+    }
+  }
+
   /** True when a decrypted signer is cached (resolved) or the key needs no unlock; never prompts. */
   async isOpen(a: Address): Promise<boolean> {
     const e = await this.find(a)
@@ -85,11 +107,16 @@ export class BrowserKeyVault implements KeyVault, KeyGenerator {
     return provider.withUnlocked({ salt, purpose }, async (g) => fn(await aesKey(g.secret, salt), g))
   }
 
-  private async open(key: CryptoKey, e: StoredKey): Promise<LocalAccount> {
+  /** The private key bytes; the caller zeroes them. */
+  private decryptKey(key: CryptoKey, e: StoredKey): Promise<Uint8Array> {
     // Only a passphrase can be wrong (and re-asked); any other mechanism failing would re-fail forever.
-    const plain = await decrypt(key, e.iv, e.encryptedPrivateKey).catch(() => {
+    return decrypt(key, e.iv, e.encryptedPrivateKey).catch(() => {
       throw e.ref.mechanism === 'passphrase' ? new WrongPassphrase() : new Error(`This key couldn't be opened with its ${e.ref.mechanism === 'none' ? 'stored secret' : 'passkey'}.`)
     })
+  }
+
+  private async open(key: CryptoKey, e: StoredKey): Promise<LocalAccount> {
+    const plain = await this.decryptKey(key, e)
     try {
       return privateKeyToAccount(bytesToHex(plain))
     } finally {

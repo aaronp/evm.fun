@@ -48,6 +48,10 @@ export type AppState = {
   notice?: Notice
   setNotice(n: Notice | undefined): void
   choose(a: Address): void
+  /** name wallet `id` on this device (blank: its own name); `wallets.list()` shows it at once */
+  renameWallet(id: string, name: string): void
+  /** encrypt This browser's key `a` again under `m` (asks for its current unlock, then the new one) */
+  reprotect(a: Address, m: Mechanism): Promise<void>
   /** forget key `a` in this browser (its signer first); when it was "You", the first remaining key becomes "You" */
   removeKey(a: Address): Promise<void>
   lock(): void
@@ -188,7 +192,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const added = (a: Address) => keyAdded(() => core.store.list(), setHeld, () => meNow.current, use)(a).catch(warn)
   // the wallets, built once (so a connected popup wallet survives a switch of `me`); this browser reads `me` at each grant
   // (the Workspace, reopened per `me`, caches grants per wallet)
-  const { wallets, prime, connects } = useMemo(() => appWallets({
+  const [, setRenames] = useState(0)
+  const { wallets, prime, connects, rename } = useMemo(() => appWallets({
     keys: core.keys, me: () => meNow.current, simpleUrl: SIMPLE_WALLET_URL, onAdded: (a) => void added(a),
     local: core.local,
   }), [])
@@ -235,6 +240,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     workerUrl: WORKER_URL, keys: core.store, held, me, workspace, issuer, prompt, notice, setNotice,
     wallets, prime: (id) => prime(id ?? DEFAULT_WALLET), connects, protection, setProtection, importAsk,
     choose: use, signedIn, signins,
+    renameWallet: (id, name) => { rename(id, name); setRenames((n) => n + 1) },
+    reprotect: (a, m) => core.unlocked(() => core.store.reprotect(a, m)),
     removeKey: async (a) => {
       await core.store.remove(a)
       const l = await core.store.list()

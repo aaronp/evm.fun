@@ -526,6 +526,8 @@ export function App() {
           return <WalletPage key={w.id} id={w.id} label={w.label} wallet={f.wallet} connects={s.connects(w.id)} prime={() => s.prime(w.id)}
             protection={w.id === THIS_BROWSER ? { value: s.protection, onChange: s.setProtection } : undefined}
             onDelete={w.id === THIS_BROWSER ? s.removeKey : undefined}
+            onRename={(name) => s.renameWallet(w.id, name)}
+            onReprotect={w.id === THIS_BROWSER ? s.reprotect : undefined} keyUse={ws && ((a) => ws.keyUse(a))}
             entries={(chain ?? (chains.length === 1 ? chains[0] : undefined)) && { id: (chain ?? chains[0]!).id, name: (chain ?? chains[0]!).name }}
             chain={chain?.name} groups={read?.groupsError ? undefined : read?.groups} groupsError={read?.groupsError}
             onLoadGroups={chain && showsIdentity(chain.status) && !read ? () => loadIdentity(ws!, chain.id) : undefined} />

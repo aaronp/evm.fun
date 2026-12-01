@@ -12,7 +12,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { GenerateButton } from '../src/keys/GenerateButton'
 import { DeleteButton, KeysTable, WalletPage, keyCell } from '../src/wallets/WalletsPage'
 import { protectionCell } from '../src/wallets/protectionCell'
-import { KeyDetail, confirmText, groupNames } from '../src/wallets/KeyDetail'
+import { ChangeProtection, KeyDetail, UsedOn, confirmText, groupNames } from '../src/wallets/KeyDetail'
+import { NewChainModal } from '../src/chains/NewChainModal'
 import { short } from '../src/theme'
 import { PROTECTIONS, protectionLabel, loadProtection, saveProtection } from '../src/keys/protection'
 
@@ -326,5 +327,82 @@ describe('delete a key', () => {
     expect(afterRemove([B], A, A)).toBe(B)
     expect(afterRemove([A, B], B, A.toLowerCase() as Address)).toBe(B)
     expect(afterRemove([], A, A)).toBeUndefined()
+  })
+})
+
+describe('rename a wallet (kept on this device)', () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const put = (v: unknown) => Object.defineProperty(globalThis, 'localStorage', { value: v, configurable: true })
+  const memory = (init: Record<string, string> = {}) => ({ getItem: (k: string) => init[k] ?? null, setItem: (k: string, v: string) => { init[k] = v } })
+  const restore = () => (real ? Object.defineProperty(globalThis, 'localStorage', real) : delete (globalThis as { localStorage?: unknown }).localStorage)
+  const deps = { keys: store(privateKeyToAccount(generatePrivateKey())), me: () => undefined, simpleUrl: 'http://localhost:5181' }
+
+  test('rename updates the label in place, survives a reload (re-registration), and New chain names the key after it', () => {
+    try {
+      put(memory())
+      const a = appWallets(deps)
+      a.rename('this-browser', '  Laptop ')
+      expect(a.wallets.list()).toEqual([{ id: 'this-browser', label: 'Laptop' }, { id: 'simple-wallet', label: 'Simple wallet' }])
+      expect(a.wallets.get('this-browser').ok).toBe(true)
+      const reloaded = appWallets(deps)
+      expect(reloaded.wallets.list()[0]).toEqual({ id: 'this-browser', label: 'Laptop' })
+      const h = renderToStaticMarkup(createElement(NewChainModal, { chains: [], wallets: reloaded.wallets.list(), onKeys: async () => [], onClose() {} }))
+      expect(h).toContain('value="Laptop"')
+      reloaded.rename('this-browser', ' ')
+      expect(appWallets(deps).wallets.list()[0]).toEqual({ id: 'this-browser', label: 'This browser' })
+    } finally { restore() }
+  })
+
+  test('a throwing or junk store: the built-in labels; rename still applies for the session and never throws', () => {
+    try {
+      put({ getItem: () => '{not json', setItem() {} })
+      expect(appWallets(deps).wallets.list()[0]!.label).toBe('This browser')
+      put({ getItem() { throw new Error('denied') }, setItem() { throw new Error('denied') } })
+      const a = appWallets(deps)
+      expect(a.wallets.list()[0]!.label).toBe('This browser')
+      expect(() => a.rename('simple-wallet', 'Phone')).not.toThrow()
+      expect(a.wallets.list()[1]).toEqual({ id: 'simple-wallet', label: 'Phone' })
+    } finally { restore() }
+  })
+
+  test('a wallet page with onRename offers the pencil', () => {
+    const w = { keys: async () => [], grant: async () => { throw new Error('x') } } as never
+    const base = { id: 'w', label: 'W', wallet: w, connects: false, prime() {} }
+    expect(renderToStaticMarkup(createElement(WalletPage, base))).not.toContain('aria-label="Rename"')
+    expect(renderToStaticMarkup(createElement(WalletPage, { ...base, onRename() {} }))).toContain('aria-label="Rename"')
+  })
+})
+
+describe('a key drawer: Used on and Change protection', () => {
+  const A = '0x00000000000000000000000000000000000000A1' as Address, G = '0x00000000000000000000000000000000000000c3' as Address
+  test('Used on: a row per chain, the entry or "not registered" linked to the Key entry (sel), each group linked', () => {
+    const h = renderToStaticMarkup(createElement(UsedOn, { address: A, uses: [
+      { chain: 'c1', name: 'Dev', entry: { name: 'Laptop key', walletId: 'this-browser' }, groups: [{ name: 'admins', address: G }, { name: 'ops', address: A }] },
+      { chain: 'c2', name: 'Prod', groups: [{ name: 'admins', address: G }] },
+    ] }))
+    expect(h).toContain('Used on')
+    expect(h).toContain('Dev')
+    expect(h).toContain(`href="?s=contracts&amp;on=c1&amp;app=keys&amp;sel=${A.toLowerCase()}"`)
+    expect(h).toContain('Laptop key')
+    expect(h).toContain('href="?s=contracts&amp;on=c1&amp;app=key-group&amp;item=admins"')
+    expect(h).toContain('href="?s=contracts&amp;on=c1&amp;app=key-group&amp;item=ops"')
+    expect(h).toContain(`href="?s=contracts&amp;on=c2&amp;app=keys&amp;sel=${A.toLowerCase()}"`)
+    expect(h).toContain('not registered')
+    expect(h).toContain('href="?s=contracts&amp;on=c2&amp;app=key-group&amp;item=admins"')
+  })
+  test('Used on: empty copy; reading; an error', () => {
+    expect(renderToStaticMarkup(createElement(UsedOn, { address: A, uses: [] }))).toContain('Not used on any chain yet.')
+    expect(renderToStaticMarkup(createElement(UsedOn, { address: A }))).toContain('Reading')
+    expect(renderToStaticMarkup(createElement(UsedOn, { address: A, error: 'boom' }))).toContain('boom')
+  })
+  test('Change ▾ lists the three protections, the current one ticked; the drawer shows it with onReprotect', () => {
+    const h = renderToStaticMarkup(createElement(ChangeProtection, { value: 'none', busy: false, onPick() {}, open: true }))
+    expect(h).toContain('Change ▾')
+    for (const l of ['Passkey', 'Passphrase', 'No protection']) expect(h).toContain(`>${l}<`)
+    expect(h).toContain('role="menu"')
+    const row = { address: A, label: 'Passphrase', algorithm: '', name: '', groups: '' }
+    const d = (o: object) => renderToStaticMarkup(createElement(KeyDetail, { row, canDelete: true, onDelete: async () => {}, onClose() {}, ...o }))
+    expect(d({ onReprotect: async () => {} })).toContain('Change ▾')
+    expect(d({})).not.toContain('Change ▾')
   })
 })
