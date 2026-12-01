@@ -28,7 +28,9 @@ export type Role = 'admin' | 'writer' | 'reader'
 export type AdminView = { ok: boolean; admin: Address; group?: string }
 export type AccessView = { admin: Address; members: { address: Address; role: Role }[]; me: Role }
 export type GrantResult = { granted: Address[]; skipped: Address[]; failed: { address: Address; reason: string }[] }
-export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address }
+/** An installed contract's display metadata, from its Aliases `meta` (JSON; unknown keys are kept as stored). */
+export type Meta = { label?: string; icon?: string; position?: number }
+export type ContractView = { name: string; address: Address; recipe: string; params: string; access: Address; meta: Meta }
 /** A contract to install: `args` are its constructor's; `recipe` as recipes.ts formats it; `params` what Aliases records (default: `args` as JSON). */
 export type Install = { name: string; abi: Abi; bytecode: Hex; args: unknown[]; recipe: string; params?: string }
 export type ApiView = { target: Address; routes: string; admin: Address; editors: Address[]; callers: Address[] }
@@ -126,9 +128,25 @@ const installTxs = (a: LocalAccount, nonce: number, c: Install, aliases: Address
 const nonceOf = async (n: SlimNode, a: Address) => Number(BigInt(await n.request({ method: 'eth_getTransactionCount', params: [a, 'latest'] }) as string))
 const succeeded = async (n: SlimNode, t: Hex) => Number((await n.request({ method: 'eth_getTransactionReceipt', params: [keccak256(t)] }) as { status: string }).status) === 1
 const names = (f: Reader, me: Address, aliases: Address) => call<Alias[]>(f, me, aliases, Aliases.abi as Abi, 'all')
-/** The contracts listed in the Aliases at `aliases`. */
-const listed = async (f: Reader, me: Address, aliases: Address): Promise<ContractView[]> =>
-  (await names(f, me, aliases)).map(({ name, target, recipe, params, access }) => ({ name, address: target, recipe, params, access }))
+/** The Aliases at `aliases`'s meta strings in `all()` order; null on one without `metas()` (before plan 42). */
+const metasOf = (f: Reader, me: Address, aliases: Address) =>
+  call<string[]>(f, me, aliases, Aliases.abi as Abi, 'metas').catch((e) => { if (absent(e)) return null; throw e })
+/** A stored meta: its JSON object, known keys of the wrong type dropped; anything else (invalid JSON, none) `{}`. */
+const parseMeta = (s: string): Meta => {
+  let m: Record<string, unknown>
+  try { m = JSON.parse(s) } catch { return {} }
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return {}
+  for (const [k, t] of [['label', 'string'], ['icon', 'string'], ['position', 'number']] as const) if (k in m && typeof m[k] !== t) delete m[k]
+  return m as Meta
+}
+/** The contracts listed in the Aliases at `aliases`, each with its meta (`{}` on an Aliases without `metas()`). */
+const listed = async (f: Reader, me: Address, aliases: Address): Promise<ContractView[]> => {
+  const [as, ms] = await Promise.all([names(f, me, aliases), metasOf(f, me, aliases)])
+  return as.map(({ name, target, recipe, params, access }, i) => ({ name, address: target, recipe, params, access, meta: parseMeta(ms?.[i] ?? '') }))
+}
+/** `cs` in display order: lower `meta.position` first, then those without one, each tie in Aliases order. */
+export const byPosition = (cs: ContractView[]) =>
+  [...cs].sort((a, b) => (a.meta.position ?? Infinity) - (b.meta.position ?? Infinity) || 0)
 /** The pre-38 KeyGroup's `keys()` (each key with its metadata), enough to tell one apart: the current `keys()` doesn't decode as it. */
 const OLD_KEYS = [{ type: 'function', name: 'keys', stateMutability: 'view', inputs: [], outputs: [{ type: 'tuple[]', components: [{ name: 'key', type: 'address' }, { name: 'algorithm', type: 'string' }] }] }] as const satisfies Abi
 const isOld = (f: Reader, me: Address, group: Address) => call(f, me, group, OLD_KEYS, 'keys').then(() => true, () => false)
@@ -670,6 +688,39 @@ export class Workspace {
     const r = await this.record(id)
     const { aliases } = r?.status === 'local' ? { aliases: r.aliases! } : await cloud(this.client(`Read ${id}`).info(id))
     await this.calls(id, `Remove ${name}`, [{ to: aliases, abi: Aliases.abi as Abi, fn: 'remove', args: [name] }])
+  }
+
+  /** Whether chain `id`'s Aliases keeps metadata (has `metas()`); false on an older one, where setMeta and move revert. A chain with no Aliases yet gets the current one: true. */
+  async metaSupported(id: string): Promise<boolean> {
+    const aliases = await this.aliasesOf(id)
+    return !aliases || (await this.onChain(await this.record(id), (f) => metasOf(f, this.o.me, aliases))) !== null
+  }
+
+  /** Merge `meta` into `name`'s stored meta on chain `id` (unknown stored keys kept; a key given as undefined is cleared), as the chain admin. */
+  async setMeta(id: string, name: string, meta: Meta): Promise<void> {
+    const c = (await this.contracts(id)).find((x) => x.name === name)
+    if (!c) throw new Error('no such alias')
+    await this.writeMetas(id, `Edit ${name}`, [{ name, meta: { ...c.meta, ...meta } }])
+  }
+
+  /**
+   * Swap `name` with its neighbour in display order (`dir` -1 up, 1 down) on chain `id`, as the chain admin, in one block. Every
+   * contract gets its index as its position, and only those whose position changes are written: after the first move, just the
+   * two swapped. At an end: nothing, no write.
+   */
+  async move(id: string, name: string, dir: -1 | 1): Promise<void> {
+    const cs = byPosition(await this.contracts(id)), i = cs.findIndex((c) => c.name === name), j = i + dir
+    if (i < 0) throw new Error('no such alias')
+    if (j < 0 || j >= cs.length) return
+    ;[cs[i], cs[j]] = [cs[j]!, cs[i]!]
+    await this.writeMetas(id, `Move ${name}`, cs.flatMap((c, k) => (c.meta.position === k ? [] : [{ name: c.name, meta: { ...c.meta, position: k } }])))
+  }
+
+  /** setMeta calls on chain `id`'s Aliases, from me (the chain admin), as uninstall's remove. */
+  private async writeMetas(id: string, purpose: string, ms: { name: string; meta: Meta }[]): Promise<void> {
+    await this.unlock(purpose, id)
+    const aliases = (await this.aliasesOf(id))!
+    await this.calls(id, purpose, ms.map(({ name, meta }) => ({ to: aliases, abi: Aliases.abi as Abi, fn: 'setMeta', args: [name, JSON.stringify(meta)] })))
   }
 
   /** The policy rules whose key set is `keySet` on chain `id`, by target alias then label ([] without a policy). */
@@ -1220,7 +1271,7 @@ export class Workspace {
       if (!created) throw new Error(await why(reader(n), me, undefined, deployData(c)))
       await this.put({ ...(await this.stored(r.id)), by: me, aliases, dump: await n.dumpState() })
       if (!listed) throw new Error(`deployed but not named: ${await why(reader(n), me, aliases, registerData(c, target, params))}`)
-      return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress }
+      return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress, meta: {} }
     })
   }
 
@@ -1234,7 +1285,7 @@ export class Workspace {
     const [create, register] = await installTxs(client.account!, nonce + pre.length, c, aliases, target, params)
     mined(await client.submit(id, [...before, create]))
     try { mined(await client.submit(id, [register])) } catch (e) { throw new Error(`deployed but not named: ${message(e)}`, { cause: e }) }
-    return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress }
+    return { name: c.name, address: target, recipe: c.recipe, params, access: zeroAddress, meta: {} }
   }
 
   /** Whether I may issue codes: root's issuers list has me and I can write root (issuing is a root tx); false when root refuses my read. */

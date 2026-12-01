@@ -64,7 +64,7 @@ describe('create refuses, and the sql holds no chain afterwards', () => {
   const NOT_ALIASES = 'aliases is not an Aliases contract in this chain'
   // an Aliases whose access() is an EOA
   const pointsAtEoa = async () => ({
-    dump: await freshDump([await admin.signTransaction({ ...tx, nonce: 0, data: encodeDeployData({ abi: Aliases.abi, bytecode: Aliases.bytecode, args: [joiner.address] }), gas: 1_500_000n })]),
+    dump: await freshDump([await admin.signTransaction({ ...tx, nonce: 0, data: encodeDeployData({ abi: Aliases.abi, bytecode: Aliases.bytecode, args: [joiner.address] }), gas: 3_000_000n })]),
     aliases: getContractAddress({ from: admin.address, nonce: 0n }),
   })
   const cases: [string, () => Promise<{ dump: SerializedState; aliases: Address }>, string][] = [
@@ -337,7 +337,7 @@ describe('deploy role', () => {
     const access = getContractAddress({ from: admin.address, nonce: 0n })
     const setup = [
       await admin.signTransaction({ ...tx, nonce: 0, data: data(v1.abi, v1.bytecode as Hex), gas: 3_000_000n }),
-      await admin.signTransaction({ ...tx, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 1_500_000n }),
+      await admin.signTransaction({ ...tx, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 3_000_000n }),
     ]
     const s = await create(bunSql(), { dump: await freshDump(setup), aliases: getContractAddress({ from: admin.address, nonce: 1n }) })
     await expect((s as any).call(ChainAccess.abi, 'canDeploy', [me])).rejects.toBeDefined()

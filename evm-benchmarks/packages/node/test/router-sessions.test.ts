@@ -181,7 +181,7 @@ describe('sessions off', () => {
     const data = (abi: unknown, bytecode: unknown, args?: unknown[]) => encodeDeployData({ abi: abi as Abi, bytecode: bytecode as Hex, args } as never)
     const setup = [
       await A.signTransaction({ ...txBase, nonce: 0, data: data(v2.abi, v2.bytecode), gas: 3_000_000n }),
-      await A.signTransaction({ ...txBase, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 1_500_000n }),
+      await A.signTransaction({ ...txBase, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 3_000_000n }),
     ]
     expect((await c.host.create('old', await freshDump(setup), getContractAddress({ from: A.address, nonce: 1n }))).status).toBe(201)
     const T = await c.deploy(KV)

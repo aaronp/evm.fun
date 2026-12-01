@@ -67,7 +67,7 @@ export async function setupTxs(account: LocalAccount, nonce: number, chainId: nu
   const data = (c: typeof ChainAccess, args?: unknown[]) => encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args } as never)
   return Promise.all([
     account.signTransaction({ ...tx, chainId, nonce, data: data(ChainAccess), gas: 3_000_000n }),
-    account.signTransaction({ ...tx, chainId, nonce: nonce + 1, data: data(Aliases, [access]), gas: 1_500_000n }),
+    account.signTransaction({ ...tx, chainId, nonce: nonce + 1, data: data(Aliases, [access]), gas: 3_000_000n }),
   ])
 }
 

@@ -264,3 +264,20 @@ test('Aliases indexes which groups hold a key', () => setup(async ({send, deploy
   await a('left', keyC.address)
   expect(await groupsOf(keyC.address)).toEqual([])
 }), 60_000)
+
+test('Aliases meta: admin sets it, others get admin only, unknown name reverts; remove keeps metas aligned with all', () => setup(async ({send, pub, aliases, access}) => {
+  const z = '0x0000000000000000000000000000000000000000'
+  const view = (fn: string, args: unknown[] = []) => pub.readContract({address: aliases, abi: Aliases.abi, functionName: fn, args} as any) as Promise<any>
+  for (const n of ['a', 'b', 'c']) await send(admin, aliases, Aliases.abi, 'register', [n, access, 'r', '{}', z])
+  for (const n of ['a', 'b', 'c']) expect((await send(admin, aliases, Aliases.abi, 'setMeta', [n, `{"label":"${n.toUpperCase()}"}`])).status).toBe('success')
+  await expect(pub.simulateContract({account: joiner, address: aliases, abi: Aliases.abi, functionName: 'setMeta', args: ['a', '{}']} as any)).rejects.toThrow('admin only')
+  await expect(pub.simulateContract({account: admin, address: aliases, abi: Aliases.abi, functionName: 'setMeta', args: ['nope', '{}']} as any)).rejects.toThrow('no such alias')
+  expect(await view('meta', ['b'])).toBe('{"label":"B"}')
+  expect(await view('metas')).toEqual(['{"label":"A"}', '{"label":"B"}', '{"label":"C"}'])
+  await send(admin, aliases, Aliases.abi, 'remove', ['a']) // swap-and-pop: c moves into a's slot
+  expect((await view('all')).map((x: any) => x.name)).toEqual(['c', 'b'])
+  expect(await view('metas')).toEqual(['{"label":"C"}', '{"label":"B"}'])
+  expect(await view('meta', ['a'])).toBe('')
+  await send(admin, aliases, Aliases.abi, 'register', ['a', access, 'r', '{}', z]) // re-added: no stale meta
+  expect(await view('metas')).toEqual(['{"label":"C"}', '{"label":"B"}', ''])
+}), 60_000)

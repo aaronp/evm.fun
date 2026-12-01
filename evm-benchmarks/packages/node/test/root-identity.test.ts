@@ -116,7 +116,7 @@ describe('an old root (ChainAccess v3, no root identity)', () => {
     const data = (abi: unknown, bytecode: unknown, args?: unknown[]) => encodeDeployData({ abi: abi as Abi, bytecode: bytecode as Hex, args } as never)
     const setup = [
       await old.signTransaction({ ...txBase, nonce: 0, data: data(v3.abi, v3.bytecode), gas: 3_000_000n }),
-      await old.signTransaction({ ...txBase, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 1_500_000n }),
+      await old.signTransaction({ ...txBase, nonce: 1, data: data(Aliases.abi, Aliases.bytecode, [access]), gas: 3_000_000n }),
     ]
     await w.as(old).createChain({ dump: await freshDump(setup), aliases: getContractAddress({ from: old.address, nonce: 1n }) })
     expect((await w.as(B).nodes('root').catch((e) => e)).status).toBe(403)
