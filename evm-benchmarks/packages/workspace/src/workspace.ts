@@ -1,12 +1,12 @@
 // The app layer, UI-free: this device's chains (local webevm chains kept as dumps), deploying one with an
 // onboarding code (or vouched for), retrying an unfinished deploy, following a deployed one, and root's codes.
 import { toAccount } from 'viem/accounts'
-import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, parseTransaction, toHex, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
+import { encodeDeployData, encodeFunctionData, getContractAddress, hexToBytes, keccak256, parseEventLogs, toFunctionSelector, parseTransaction, toHex, zeroAddress, type Abi, type Address, type Hex, type Log, type LocalAccount } from 'viem'
 import { createNode, type SerializedState, type SlimNode } from 'webevm'
 import { createRevmEngine } from 'webevm/revm'
 import type { KeyVault } from '@evmb/keys'
 import { WalletError, type Grant, type GrantRequest, type Payload, type Scope, type Wallet, type Wallets } from '@mychain/signer'
-import { Aliases, ChainAccess, HttpApi, KeyEntries, KeyGroup, Onboarding, Policy, Profile, Session } from '@evmb/contracts'
+import { Aliases, ChainAccess, HttpApi, KeyEntries, KeyGroup, MintableToken, Onboarding, Policy, Profile, Session } from '@evmb/contracts'
 import { CHAIN_ID_RE, Follower, absent, FollowerRemoved, NodeClient, NodeError, accessTx, callAs, codeHash, liveSync, mined, parseMapping, redeemTx, serveApi, setupTxs, siteHash, type FollowerStore, type LiveState, type NodeConfig } from '@evmb/node'
 import { VALID_FOR, VOUCH_SECONDS, generateCode, isValidCode, normalizeCode } from './codes'
 import { call, isIssuerOn, readCodes, simulate, type CodeView, type Reader } from './onboarding'
@@ -41,6 +41,8 @@ export type EventView = { name: string; args: Record<string, unknown>; block: nu
 export type KeyView = { key: Address; algorithm: string; name: string; signingUrl: string; walletId: string; addedAt: number; registered: boolean }
 export type KeyGroupView = { name: string; address: Address; keys: KeyView[] }
 /** A `keys` entry; `groups`: the names of the listed key groups holding its key. */
+/** One policy rule whose key set is the one asked about: `alias` is the target's Aliases name (`all contracts` for the chain-wide target), `label` the action. */
+export type ControlView = { target: Address; alias?: string; action: Hex; label: string }
 export type KeyEntryView = { key: Address; publicKey: Hex | ''; algorithm: string; name: string; walletId: string; addedAt: number; groups: string[] }
 /** Why identity can't be set up on a chain whose ChainAccess predates sessions. */
 export const OLD_CHAIN = 'This chain was created before sessions; create a new chain to use identity.'
@@ -156,6 +158,10 @@ const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 /** Built-in contract `k` to install as `name`, its recipe `builtin:<id>`. */
 const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string, args: unknown[]): Promise<Install> =>
   ({ name, abi: k.abi, bytecode: k.bytecode, args, recipe: formatRecipe({ kind: 'builtin', id, sha256: await sha256Hex(hexToBytes(k.bytecode)) }) })
+/** Policy's READ action: `bytes4(keccak256("mychain.read"))`. */
+const READ = keccak256(toHex('mychain.read')).slice(0, 10) as Hex
+/** The ABIs of the built-in recipes that have function rules worth naming. */
+const BUILTIN_ABIS: Record<string, Abi> = { 'key-group': KeyGroup.abi, policy: Policy.abi, 'key-entries': KeyEntries.abi, profile: Profile.abi, sessions: Session.abi, token: MintableToken.abi, onboarding: Onboarding.abi, 'http-api': HttpApi.abi }
 /** Policy's WRITE action: `bytes4(keccak256("mychain.write"))`. */
 const WRITE = keccak256(toHex('mychain.write')).slice(0, 10) as Hex
 /** The bootstrap's rule: chain WRITE → `admins`. */
@@ -658,6 +664,28 @@ export class Workspace {
     const r = await this.record(id)
     const { aliases } = r?.status === 'local' ? { aliases: r.aliases! } : await cloud(this.client(`Read ${id}`).info(id))
     await this.calls(id, `Remove ${name}`, [{ to: aliases, abi: Aliases.abi as Abi, fn: 'remove', args: [name] }])
+  }
+
+  /** The policy rules whose key set is `keySet` on chain `id`, by target alias then label ([] without a policy). */
+  async controls(id: string, keySet: Address): Promise<ControlView[]> {
+    const cs = await this.contracts(id), policy = named(cs, 'policy', 'policy')
+    if (!policy) return []
+    const rules = await this.onChain(await this.record(id), (f) => call<{ target: Address; action: Hex }[]>(f, this.o.me, policy, Policy.abi, 'rulesFor', [keySet]))
+    return rules.map(({ target, action }) => {
+      const c = cs.find((x) => same(x.address, target))
+      const abi = c && BUILTIN_ABIS[parseRecipe(c.recipe)?.id ?? '']
+      const fn = abi?.find((i) => i.type === 'function' && toFunctionSelector(i) === action)
+      return { target, alias: same(target, zeroAddress) ? 'all contracts' : c?.name, action,
+        label: action === WRITE ? 'write' : action === READ ? 'read' : fn && 'name' in fn ? fn.name : action }
+    }).sort((a, b) => (a.alias ?? '~').localeCompare(b.alias ?? '~') || a.label.localeCompare(b.label))
+  }
+
+  /** The key set that governs `contract` on chain `id` (its WRITE rule, else the chain-wide one), with its alias; null when none or no policy. */
+  async governedBy(id: string, contract: Address): Promise<{ keySet: Address; alias?: string } | null> {
+    const cs = await this.contracts(id), policy = named(cs, 'policy', 'policy')
+    if (!policy) return null
+    const keySet = await this.onChain(await this.record(id), (f) => call<Address>(f, this.o.me, policy, Policy.abi, 'ruleOf', [contract, WRITE]))
+    return same(keySet, zeroAddress) ? null : { keySet, alias: cs.find((c) => same(c.address, keySet))?.name }
   }
 
   /**
