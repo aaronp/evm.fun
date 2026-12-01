@@ -1,6 +1,6 @@
 # Deploy keeps the chain — design (short)
 
-Date: 2026-12-01 · Status: draft for approval · Plan 47 (B) · Follows plan 46 / ADR-0041
+Date: 2026-12-01 · Status: approved (Aaron) · Plan 47 (B) · Follows plan 46 / ADR-0041
 
 ## Intent
 
