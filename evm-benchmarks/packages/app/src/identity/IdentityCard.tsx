@@ -146,7 +146,7 @@ export function useKeyPicker(wallets: WalletOption[], onKeys: (wallet: string) =
     onKeys(id).then((keys) => setHeld((h) => (still(h) ? { id, keys } : h)),
       (e) => setHeld((h) => (still(h) ? { id, error: text(e) } : h)))
   }
-  // ponytail: reads wallets[0]'s keys on mount, outside a click: safe only while this-browser (no popup) is registered first
+  // ponytail: reads the starting wallet's keys on mount, outside a click: safe only while it needs no popup (this-browser is registered first; a Register prefill starts only on this-browser)
   useEffect(() => { if (wallet) load(wallet) }, [])
   // the wallet's keys not already on the chain (all already on it: the no-keys copy)
   const shown = held && held.id === wallet ? { ...held, keys: held.keys && addable(held.keys, onChain) } : undefined

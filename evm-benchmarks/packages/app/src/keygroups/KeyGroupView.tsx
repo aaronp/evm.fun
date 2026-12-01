@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Address } from 'viem'
-import { PREDATES, SignInNeeded, type ControlView, type KeyEntryView, type KeyGroupView as Group, type KeyView } from '@evmb/workspace'
+import { PREDATES, SignInNeeded, absent, type ControlView, type KeyEntryView, type KeyGroupView as Group, type KeyView } from '@evmb/workspace'
 import type { KeyInfo } from '@mychain/signer'
 import type { AppViewProps } from '../apps/kinds'
 import { AddKeyForm, addKeyError, alert, card, muted, ownKeyConfirm, small, useKeyPicker, useRun } from '../identity/IdentityCard'
@@ -45,7 +45,7 @@ export function KeyGroupView({ ws, chain, c, open, refresh, rereadAccess, sel, o
       (e) => { if (!cancelled(e) && !(e instanceof SignInNeeded)) set({ signersError: readError(e, chain.name) }) })
     ws.keyEntries(chain.id).then((entries) => set({ entries }), () => set({ entries: [] }))
     ws.controls(chain.id, c.address).then((controls) => set({ controls, controlsError: undefined }),
-      (e) => { if (!cancelled(e)) set({ controlsError: readError(e, chain.name) }) })
+      (e) => { if (!cancelled(e)) set({ controlsError: controlsError(e, chain.name) }) })
     // Edit name: the wallets that may write Key entries (none without them)
     ws.contracts(chain.id).then((cs) => {
       const keys = cs.find((x) => x.name === 'keys')
@@ -84,6 +84,11 @@ export function KeyGroupBody({ group, error, children }: { group?: Group; error?
   return <>{error && alert(error)}{children}</>
 }
 
+/** Controls on a chain whose Policy has no `rulesFor` (before plan 49) */
+export const CONTROLS_PREDATE = 'This chain’s policy predates key group links; create a new chain.'
+/** A Controls read's error as shown: a missing `rulesFor` (a revert, on any chain) as CONTROLS_PREDATE, else `readError`. */
+export const controlsError = (e: unknown, chain: string) => (absent(e) ? CONTROLS_PREDATE : readError(e, chain))
+
 /**
  * What the group controls (`rows`: its Policy rules, undefined while read): each contract by its alias, a link to its app
  * (`all contracts` for the chain-wide rule; an unlisted contract by its short address), then the action.
@@ -92,7 +97,7 @@ export function Controls(p: { rows?: ControlView[]; error?: string; onOpen(alias
   return (
     <section aria-label="Controls" style={{ ...card, padding: 20, gap: 12 }}>
       <h3 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Controls</h3>
-      {p.error ? alert(p.error) : !p.rows ? muted('Reading…') : !p.rows.length ? muted('This group doesn’t control any contracts.') : (
+      {p.error === CONTROLS_PREDATE ? muted(p.error) : p.error ? alert(p.error) : !p.rows ? muted('Reading…') : !p.rows.length ? muted('This group doesn’t control any contracts.') : (
         <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 8, fontSize: 14 }}>
           {p.rows.map((r) => <li key={`${r.target}/${r.action}`}>
             {r.alias === 'all contracts' ? r.alias : r.alias ? <button type="button" onClick={() => p.onOpen(r.alias!)} style={link}>{r.alias}</button>

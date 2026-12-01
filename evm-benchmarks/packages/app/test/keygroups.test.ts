@@ -145,5 +145,11 @@ describe('Key group app', () => {
     expect(c({ rows: [] })).toContain('This group doesn’t control any contracts.')
     expect(c({})).toContain('Reading…')
     expect(c({ error: 'boom' })).toContain('boom')
+    // a Policy from before plan 49 (no rulesFor): the predates copy, muted, the same on every chain
+    const { controlsError, CONTROLS_PREDATE } = await import('../src/keygroups/KeyGroupView')
+    expect(controlsError(new Error('execution reverted'), 'root')).toBe(CONTROLS_PREDATE)
+    expect(CONTROLS_PREDATE).toBe('This chain’s policy predates key group links; create a new chain.')
+    expect(controlsError(new Error('network down'), 'root')).toBe('network down')
+    expect(c({ error: CONTROLS_PREDATE })).not.toContain('role="alert"')
   })
 })

@@ -680,11 +680,18 @@ export class Workspace {
     }).sort((a, b) => (a.alias ?? '~').localeCompare(b.alias ?? '~') || a.label.localeCompare(b.label) || a.target.localeCompare(b.target))
   }
 
-  /** The key set that governs `contract` on chain `id` (its WRITE rule, else the chain-wide one), with its alias; null when none or no policy. */
+  /**
+   * The key set that governs `contract` on chain `id` (its WRITE rule, else the chain-wide one), with its alias; null when none,
+   * no policy, or `contract` isn't Guarded by the chain's policy (its `policy()` differs or reverts: a KeyGroup governs itself).
+   */
   async governedBy(id: string, contract: Address): Promise<{ keySet: Address; alias?: string } | null> {
-    const cs = await this.contracts(id), policy = named(cs, 'policy', 'policy')
+    const cs = await this.contracts(id), policy = named(cs, 'policy', 'policy'), { me } = this.o
     if (!policy) return null
-    const keySet = await this.onChain(await this.record(id), (f) => call<Address>(f, this.o.me, policy, Policy.abi, 'ruleOf', [contract, WRITE]))
+    const keySet = await this.onChain(await this.record(id), async (f) => {
+      // as `eligible`: only a Guarded contract asks the policy
+      if (!(await call<Address>(f, me, contract, KeyEntries.abi, 'policy').then((p) => same(p, policy), () => false))) return zeroAddress
+      return call<Address>(f, me, policy, Policy.abi, 'ruleOf', [contract, WRITE])
+    })
     return same(keySet, zeroAddress) ? null : { keySet, alias: cs.find((c) => same(c.address, keySet))?.name }
   }
 

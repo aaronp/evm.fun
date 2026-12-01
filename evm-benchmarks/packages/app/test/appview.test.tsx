@@ -151,10 +151,10 @@ describe('urlPanel', () => {
 })
 
 describe('Governed by', () => {
-  const g = (rule: ContractView['address'] | null | undefined) => html(<GovernedBy rule={rule} installed={[kv, admins]} onOpen={noop} />)
-  test('a listed key group by its alias, a link to its app; another key set by its short address; none: nothing', () => {
-    expect(g(admins.address)).toMatch(/Governed by <button[^>]*>admins<\/button>/)
-    expect(g(kv.address)).toMatch(/Governed by <span[^>]*>0x0000…0009</)
-    for (const r of [null, undefined, zeroAddress]) expect(g(r)).toBe('')
+  const g = (gov?: { keySet: ContractView['address']; alias?: string } | null) => html(<GovernedBy gov={gov} onOpen={noop} />)
+  test('ws.governedBy: a listed key set by its alias, a link to its app; another by its short address; none: nothing', () => {
+    expect(g({ keySet: admins.address, alias: 'admins' })).toMatch(/Governed by <button[^>]*>admins<\/button>/)
+    expect(g({ keySet: kv.address })).toMatch(/Governed by <span[^>]*>0x0000…0009</)
+    for (const r of [null, undefined]) expect(g(r)).toBe('')
   })
 })

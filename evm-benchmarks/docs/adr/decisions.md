@@ -2367,10 +2367,10 @@ A reverse index in Policy (approach A). Claude's calls:
 - Edit entry is a real link (open in a new tab works); a plain click navigates in place.
 - A `sel` in Key entries that isn't an entry stays open with Register (only a `sel` that isn't an address is dropped).
 - Register is prefilled under This browser only when this browser holds the key (another wallet may need a popup, which can't open outside a click); otherwise the key is pasted.
-- Governed by uses the app's `writeRule` (asks the contract's `policy()` first), not `governedBy` alone, so a self-governing contract (a key group) isn't shown as governed by the chain-wide rule.
+- `governedBy` asks the contract's `policy()` first (as `eligible` does), so a self-governing contract (a key group) isn't reported as governed by the chain-wide rule; the app's Governed by line shows its answer.
 - ＋ New key is offered only for wallets that generate without a popup (This browser).
 
 ## Consequences
-- Local chains made before plan 49 have a Policy without `rulesFor`; Controls shows the read error. Run `make clear-local`.
+- Local chains made before plan 49 have a Policy without `rulesFor`; Controls says `This chain’s policy predates key group links; create a new chain.` (the same on every chain). Run `make clear-local`.
 - Design `docs/superpowers/specs/2026-12-01-group-linkage-design.md`, plan `docs/superpowers/plans/2026-12-01-plan49-group-linkage.md`.
 - approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.

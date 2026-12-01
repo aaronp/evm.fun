@@ -48,6 +48,8 @@ test('controls and governedBy on a new chain, a selector rule, a rule moved, an 
   // the bootstrap's chain-wide rule
   expect(await ws.controls(id, adm)).toEqual([{ target: zeroAddress, alias: 'all contracts', action: WRITE, label: 'write' }])
   expect(await ws.governedBy(id, keysAt)).toEqual({ keySet: adm, alias: 'admins' })
+  // a KeyGroup governs itself: not governed by the chain-wide rule
+  expect(await ws.governedBy(id, adm)).toBeNull()
   // a selector rule is named from the built-in ABI
   const team = await ws.install(id, await builtin('team', KeyGroup, 'key-group', [A.address, salt()]))
   const sel = toFunctionSelector(KeyEntries.abi.find((i) => i.type === 'function' && i.name === 'register')!)
@@ -72,7 +74,7 @@ test('controls and governedBy on a new chain, a selector rule, a rule moved, an 
   // a policy with no rule for the contract and no chain-wide rule: nobody governs it
   await ws.write(id, policy, Policy.abi, 'setRule', [zeroAddress, WRITE, zeroAddress])
   await ws.write(id, policy, Policy.abi, 'setRule', [keysAt, WRITE, zeroAddress])
-  expect(await ws.governedBy(id, team.address)).toBeNull()
+  expect(await ws.governedBy(id, keysAt)).toBeNull()
   // no policy on the chain
   expect(await ws.governedBy(await unbundled(), keysAt)).toBeNull()
   expect(await ws.controls(await unbundled(), adm)).toEqual([])

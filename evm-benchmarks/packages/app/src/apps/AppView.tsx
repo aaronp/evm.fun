@@ -1,6 +1,6 @@
 // An opened app: icon and label, its own view below, and the gear (⚙) for the rest.
 import { useContext, useEffect, useState, type ReactNode } from 'react'
-import { keccak256, toHex, zeroAddress, type Abi, type Address, type Hex } from 'viem'
+import { keccak256, toHex, type Abi, type Address, type Hex } from 'viem'
 import { compileInWorker } from '@evmb/solc'
 import { KeyEntries, Policy } from '@evmb/contracts'
 import { absent, defaultMapping, mappingText, parseRecipe, type ChainRecord, type ContractView, type Draft, type EventView, type Workspace } from '@evmb/workspace'
@@ -38,15 +38,15 @@ export async function writeRule(ws: Workspace, id: string, c: ContractView, poli
 }
 
 /**
- * `Governed by <alias>` for a WRITE rule (`writeRule`) on a listed key group (a link opening it), else `Governed by <short
- * address>`; nothing when not guarded or no rule.
+ * `Governed by <alias>` for `ws.governedBy`'s answer (a link opening that app), else `Governed by <short address>`; nothing
+ * when it's null (not guarded, or no rule) or not read yet.
  */
-export function GovernedBy(p: { rule?: Address | null; installed: ContractView[]; onOpen(alias: string): void }) {
-  if (!p.rule || same(p.rule, zeroAddress)) return null
-  const g = p.installed.find((x) => same(x.address, p.rule!) && kindOf(x)?.id === 'key-group')
-  return <p style={{ margin: 0, fontSize: 13, color: C.muted }}>Governed by {g
-    ? <button type="button" onClick={() => p.onOpen(g.name)} style={link}>{g.name}</button>
-    : <span title={p.rule} style={{ fontFamily: FONT.mono }}>{short(p.rule)}</span>}</p>
+export function GovernedBy(p: { gov?: { keySet: Address; alias?: string } | null; onOpen(alias: string): void }) {
+  const g = p.gov
+  if (!g) return null
+  return <p style={{ margin: 0, fontSize: 13, color: C.muted }}>Governed by {g.alias
+    ? <button type="button" onClick={() => p.onOpen(g.alias!)} style={link}>{g.alias}</button>
+    : <span title={g.keySet} style={{ fontFamily: FONT.mono }}>{short(g.keySet)}</span>}</p>
 }
 
 /** `c`'s source as a new draft (`from` its recipe): a built-in's flattened Solidity, a marketplace entry's or this browser's draft; else undefined. */
@@ -96,10 +96,17 @@ export function AppView(p: {
   const loadEvents = (a: Abi) => ws.events(chain.id, c.address, a).then((list) => setEv({ list }), (e) => setEv(cancelled(e) ? {} : { error: readError(e, chain.name) }))
   const wantsEvents = panel === 'Events' || panel === 'Block explorer'
   useEffect(() => { if (abi && wantsEvents) void loadEvents(abi) }, [abi, wantsEvents, signins])
-  // Governed by and Permissions: for a contract guarded by the chain's policy, the key group its WRITE rule resolves to
-  // (null: not guarded); read on open and again with each panel shown
+  // Governed by: the chain's answer (a read error shows nothing; Permissions says why)
+  const [gov, setGov] = useState<{ keySet: Address; alias?: string } | null>()
+  useEffect(() => {
+    let live = true
+    ws.governedBy(chain.id, c.address).then((g) => { if (live) setGov(g) }, () => {})
+    return () => { live = false }
+  }, [signins])
+  // Permissions: for a contract guarded by the chain's policy, the key group its WRITE rule resolves to (null: not guarded; zero: no rule yet)
   const [perm, setPerm] = useState<{ rule?: Address | null; error?: string }>({})
   useEffect(() => {
+    if (panel !== 'Permissions') return
     let live = true
     writeRule(ws, chain.id, c, p.installed.find((x) => kindOf(x)?.id === 'policy'))
       .then((rule) => { if (live) setPerm({ rule }) }, (e) => { if (live) setPerm(cancelled(e) ? {} : { error: readError(e, chain.name) }) })
@@ -135,7 +142,7 @@ export function AppView(p: {
           </span>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600, overflowWrap: 'anywhere' }}>{c.name}</h2>
-            <GovernedBy rule={perm.rule} installed={p.installed} onOpen={p.onOpen} />
+            <GovernedBy gov={gov} onOpen={p.onOpen} />
           </div>
         </div>
         <GearMenu open={menu} name={c.name} admin={p.canAdd} denied={p.denied} studio={!!got.studio} onToggle={() => setMenu((o) => !o)} onChoose={choose} />
