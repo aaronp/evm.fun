@@ -1,0 +1,123 @@
+import { expect, test } from 'bun:test'
+import { parseTransaction, recoverMessageAddress, recoverTransactionAddress, recoverTypedDataAddress, type Address, type Hex } from 'viem'
+import { createSessions, createWallets, requestMessage, WalletError, type GrantRequest, type SigningSession } from '../src/index'
+import { memoryWallet } from '../src/memory'
+
+const contract: Address = '0x00000000000000000000000000000000000000c0'
+const other: Address = '0x00000000000000000000000000000000000000ff'
+const SHA = 'ab'.repeat(32)
+
+function setup() {
+  const h = memoryWallet()
+  const wallets = createWallets()
+  wallets.register('m', h.wallet, 'Memory')
+  const narrow: GrantRequest = { chain: 'c1', chainId: 31337, contract, functions: ['0x12345678'], purpose: 'test', keys: [h.held] }
+  return { h, wallets, sessions: createSessions(wallets), narrow }
+}
+async function rejects(p: Promise<unknown>, code: WalletError['code']) {
+  const e = await p.then(() => undefined, (e: unknown) => e)
+  expect(e).toBeInstanceOf(WalletError)
+  expect((e as WalletError).code).toBe(code)
+}
+const same = (a: string, b: string) => expect(a.toLowerCase()).toBe(b.toLowerCase())
+
+test('requestMessage is the worker auth message, and a request signature recovers to the key', async () => {
+  const { sessions, narrow, h } = setup()
+  const s = await sessions.choose('m', narrow)
+  const message = `cf-chain v1\nPOST /chains/c1/submit\n${SHA}\n1700000000\nn-1`
+  expect(requestMessage({ method: 'POST', target: '/chains/c1/submit', bodySha256: SHA, ts: '1700000000', nonce: 'n-1' })).toBe(message)
+  const sig = await s.account.signMessage({ message })
+  same(await recoverMessageAddress({ message, signature: sig }), h.held)
+})
+test('the account signs only request auth messages, and only for its chain', async () => {
+  const { sessions, narrow } = setup()
+  const s = await sessions.choose('m', narrow)
+  await rejects(s.account.signMessage({ message: 'hello' }), 'out-of-scope')
+  await rejects(s.account.signMessage({ message: { raw: '0x1234' } }), 'out-of-scope')
+  await rejects(s.account.signMessage({ message: `cf-chain v1\nPOST /chains/c1/submit\n${SHA}\n1\nn\nextra` }), 'out-of-scope')
+  await rejects(s.account.signMessage({ message: `cf-chain v1\nPOST /chains/c2/submit\n${SHA}\n1\nn` }), 'out-of-scope')
+})
+test('the account signs an in-scope transaction through the grant: eip1559, value 0, fees 0', async () => {
+  const { sessions, narrow, h } = setup()
+  const s = await sessions.choose('m', narrow)
+  const raw = await s.account.signTransaction({ chainId: 31337, nonce: 3, to: contract, data: '0x12345678ab', gas: 50_000n })
+  same(await recoverTransactionAddress({ serializedTransaction: raw as never }), h.held)
+  const p = parseTransaction(raw)
+  expect(p).toMatchObject({ type: 'eip1559', chainId: 31337, nonce: 3, to: contract, data: '0x12345678ab', gas: 50_000n })
+  expect([p.value ?? 0n, p.maxFeePerGas ?? 0n, p.maxPriorityFeePerGas ?? 0n]).toEqual([0n, 0n, 0n])
+})
+test('Review Focus 1: a narrow grant refuses another contract, a deploy, another selector, another chain', async () => {
+  const { sessions, narrow } = setup()
+  const s = await sessions.choose('m', narrow)
+  const t = { chainId: 31337, nonce: 0, gas: 50_000n } as const
+  await rejects(s.account.signTransaction({ ...t, to: other, data: '0x12345678' }), 'out-of-scope')
+  await rejects(s.account.signTransaction({ ...t, data: '0x6080' }), 'out-of-scope')
+  await rejects(s.account.signTransaction({ ...t, to: contract, data: '0xdeadbeef' }), 'out-of-scope')
+  await rejects(s.account.signMessage({ message: requestMessage({ method: 'GET', target: '/chains/c2/nonce', bodySha256: SHA, ts: '1', nonce: 'n' }) }), 'out-of-scope')
+})
+test('the account refuses a transaction with value or fees it would drop', async () => {
+  const { sessions, narrow } = setup()
+  const s = await sessions.choose('m', { ...narrow, chain: '*', contract: '*' })
+  const t = { chainId: 31337, nonce: 0, to: contract, data: '0x12345678', gas: 50_000n } as const
+  await expect(s.account.signTransaction({ ...t, value: 1n })).rejects.toThrow()
+  await expect(s.account.signTransaction({ ...t, maxFeePerGas: 1n })).rejects.toThrow()
+  await expect(s.account.signTransaction({ ...t, type: 'legacy', gasPrice: 0n })).rejects.toThrow()
+  await expect(s.account.signTransaction({ ...t, accessList: [{ address: contract, storageKeys: [] }] })).rejects.toThrow()
+  expect(await s.account.signTransaction(t)).toMatch(/^0x02/)
+})
+test('a chain-wide grant signs a deploy only with deploy: true', async () => {
+  const { sessions, narrow, h } = setup()
+  const t = { chainId: 31337, nonce: 0, data: '0x6080', gas: 50_000n } as const
+  await rejects((await sessions.choose('m', { ...narrow, contract: '*', functions: undefined })).account.signTransaction(t), 'out-of-scope')
+  const raw = await (await sessions.choose('m', { ...narrow, contract: '*', functions: undefined, deploy: true })).account.signTransaction(t)
+  same(await recoverTransactionAddress({ serializedTransaction: raw as never }), h.held)
+})
+test('the account signs an Action (bigints made JSON-safe)', async () => {
+  const { sessions, narrow, h } = setup()
+  const s = await sessions.choose('m', narrow)
+  const td = {
+    domain: { name: 'KeyGroup', version: '1', chainId: 31337, verifyingContract: contract },
+    types: { Action: [{ name: 'data', type: 'bytes' }, { name: 'nonce', type: 'bytes32' }, { name: 'deadline', type: 'uint64' }] },
+    primaryType: 'Action',
+    message: { data: '0x12345678ab' as Hex, nonce: `0x${'00'.repeat(32)}` as Hex, deadline: 1_900_000_000n },
+  } as const
+  const sig = await s.account.signTypedData(td)
+  same(await recoverTypedDataAddress({ ...td, signature: sig }), h.held)
+  await rejects(s.account.signTypedData({ ...td, domain: { ...td.domain, verifyingContract: other } }), 'out-of-scope')
+})
+test('createSessions: choose, current, onChange, clear', async () => {
+  const { sessions, narrow, h } = setup()
+  expect(sessions.current()).toBeUndefined()
+  const seen: (SigningSession | undefined)[] = []
+  const off = sessions.onChange(s => seen.push(s))
+  const s = await sessions.choose('m', narrow)
+  expect(s).toMatchObject({ key: h.held, wallet: 'm' })
+  same(s.account.address, h.held)
+  expect(s.grant.scope.contract).toBe(contract)
+  expect(sessions.current()).toBe(s)
+  sessions.clear()
+  expect(sessions.current()).toBeUndefined()
+  expect(seen).toEqual([s, undefined])
+  off()
+  await sessions.choose('m', narrow)
+  expect(seen).toHaveLength(2)
+})
+test('createSessions: an unknown wallet is not-found; a denied grant keeps the current session', async () => {
+  const { sessions, narrow, h } = setup()
+  await rejects(sessions.choose('nope', narrow), 'not-found')
+  const s = await sessions.choose('m', narrow)
+  h.answer('deny')
+  await rejects(sessions.choose('m', narrow), 'denied')
+  expect(sessions.current()).toBe(s)
+})
+test('createSessions: a slower earlier choose does not replace a later one', async () => {
+  const { sessions, narrow, wallets, h } = setup()
+  let release!: () => void
+  const gate = new Promise<void>(r => { release = r })
+  wallets.register('slow', { ...h.wallet, grant: async r => { await gate; return h.wallet.grant(r) } })
+  const first = sessions.choose('slow', narrow)
+  const second = await sessions.choose('m', narrow)
+  release()
+  await first
+  expect(sessions.current()).toBe(second)
+})

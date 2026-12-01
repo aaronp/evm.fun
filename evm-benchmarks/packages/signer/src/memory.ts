@@ -2,6 +2,7 @@
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts'
 import type { Harness } from './conformance'
 import { inScope } from './scope'
+import { signPayload } from './session'
 import { WalletError, type Grant, type KeyInfo } from './types'
 
 export function memoryWallet(o: { mode?: Grant['mode'] } = {}): Harness {
@@ -51,7 +52,7 @@ export function memoryWallet(o: { mode?: Grant['mode'] } = {}): Harness {
             async sign(p) {
               if (revoked) throw new WalletError('revoked')
               if (!inScope(scope, mode, p)) throw new WalletError('out-of-scope')
-              return account.signTypedData(p.typedData as never)
+              return signPayload(account, p)
             },
           }),
         }

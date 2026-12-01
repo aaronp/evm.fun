@@ -1,5 +1,5 @@
 // The cross-origin wallet protocol: messages over postMessage. The serving end takes the origin from the browser event.
-import type { GrantRequest, KeyInfo, Payload, Scope, Grant } from './types'
+import type { GrantRequest, KeyInfo, Payload, RequestJson, Scope, Grant } from './types'
 import { WALLET_ERROR_CODES, type WalletErrorCode } from './types'
 
 export const PROTOCOL = 'mychain-wallet/1'
@@ -22,13 +22,30 @@ const hex = (m: unknown): boolean => str(m) && m.startsWith('0x')
 const opt = (m: unknown, ok: (m: unknown) => boolean) => m === undefined || ok(m)
 const strs = (m: unknown) => Array.isArray(m) && m.every(str)
 
+const re = (r: RegExp) => (m: unknown) => str(m) && r.test(m)
+
 function grantRequest(r: Record<string, unknown>): boolean {
-  return !('origin' in r) && str(r.chain) && Number.isInteger(r.chainId) && str(r.contract) && str(r.purpose) && strs(r.keys)
-    && opt(r.salt, hex) && opt(r.functions, f => strs(f) && (f as string[]).every(hex)) && opt(r.session, str)
+  return !('origin' in r) && str(r.chain) && Number.isInteger(r.chainId) && (r.contract === '*' || hex(r.contract)) && str(r.purpose) && strs(r.keys)
+    && opt(r.salt, hex) && opt(r.functions, f => strs(f) && (f as string[]).every(hex)) && opt(r.session, str) && opt(r.deploy, d => typeof d === 'boolean')
 }
+
+export const AUTH_VERSION = 'cf-chain v1'
+// each field confined to its line of the auth message: no field can add or shift a line
+const REQUEST = { method: re(/^[A-Z]+$/), target: re(/^\/[\x21-\x7e]*$/), bodySha256: re(/^[0-9a-f]{64}$/), ts: re(/^\d+$/), nonce: re(/^[\x21-\x7e]+$/) }
+/** Whether `r` holds well-formed request auth fields. */
+export const isRequest = (r: unknown): r is RequestJson => obj(r) && Object.entries(REQUEST).every(([k, ok]) => ok(r[k]))
+/** The worker's request auth message (packages/node/src/auth.ts), signed with EIP-191 personal_sign. */
+export function requestMessage(r: RequestJson): string {
+  if (!isRequest(r)) throw new TypeError('malformed request auth fields')
+  return `${AUTH_VERSION}\n${r.method} ${r.target}\n${r.bodySha256}\n${r.ts}\n${r.nonce}`
+}
+
 function payload(p: Record<string, unknown>): boolean {
-  const t = p.typedData
-  return p.kind === 'typed' && obj(t) && obj(t.domain) && obj(t.types) && str(t.primaryType) && obj(t.message)
+  const t = p.typedData, x = p.tx
+  if (p.kind === 'typed') return obj(t) && obj(t.domain) && obj(t.types) && str(t.primaryType) && obj(t.message)
+  if (p.kind === 'transaction') return obj(x) && Number.isInteger(x.chainId) && Number.isInteger(x.nonce) && (x.nonce as number) >= 0
+    && opt(x.to, hex) && hex(x.data) && re(/^\d+$/)(x.gas)
+  return p.kind === 'request' && isRequest(p.request)
 }
 
 /** `m` as a request, or undefined when it isn't ours or is malformed. */

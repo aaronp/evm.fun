@@ -69,3 +69,51 @@ test('only an exact Action is in scope: primaryType and types bind what gets has
   expect(inScope(scope, 'wallet', td({ types: { Action: [...ACTION.Action, { name: 'x', type: 'uint256' }] } }))).toBe(false)
   expect(inScope(scope, 'session', { kind: 'typed', typedData: { ...approve(contract).typedData, types: { ...ACTION, EIP712Domain: DOMAIN } } })).toBe(false)
 })
+
+// transactions and requests (plan 53)
+const tx = (o: { chainId?: number; to?: Address | null; data?: Hex } = {}): Payload => ({
+  kind: 'transaction',
+  tx: { chainId: o.chainId ?? 31337, nonce: 0, ...(o.to === null ? {} : { to: o.to ?? contract }), data: o.data ?? '0x12345678abcd', gas: '30000' },
+})
+const req = (target: string): Payload => ({
+  kind: 'request',
+  request: { method: 'POST', target, bodySha256: 'ab'.repeat(32), ts: '1700000000', nonce: 'n-1' },
+})
+const wide: Scope = { chain: '*', chainId: 31337, contract: '*', deploy: true }
+
+test('a narrow grant: a transaction to its contract and selector is in scope', () => {
+  expect(inScope(scope, 'wallet', tx())).toBe(true)
+  expect(inScope({ ...scope, functions: undefined }, 'wallet', tx({ data: '0xdeadbeef' }))).toBe(true)
+  expect(inScope({ ...scope, functions: undefined }, 'wallet', tx({ data: '0x' }))).toBe(false)
+})
+test('a narrow grant refuses a transaction to another contract, a deploy, another selector or chainId', () => {
+  expect(inScope(scope, 'wallet', tx({ to: other }))).toBe(false)
+  expect(inScope(scope, 'wallet', tx({ to: null }))).toBe(false)
+  expect(inScope(scope, 'wallet', tx({ data: '0xdeadbeef' }))).toBe(false)
+  expect(inScope(scope, 'wallet', tx({ data: '0x1234' }))).toBe(false)
+  expect(inScope(scope, 'wallet', tx({ chainId: 1 }))).toBe(false)
+})
+test('a narrow grant: a request on its chain is in scope; another chain is not', () => {
+  for (const t of ['/chains/c1', '/chains/c1/submit', '/chains/c1/blocks?after=3', '/chains/c1?x=1']) expect(inScope(scope, 'wallet', req(t))).toBe(true)
+  for (const t of ['/chains/c2/submit', '/chains/c10/submit', '/chains/c1x', '/chains', '/health', '/chains/c1/../c2/submit', '/chains/c1/%2E%2E/c2', '/chains/c1/./x', 'chains/c1/submit'])
+    expect(inScope(scope, 'wallet', req(t))).toBe(false)
+})
+test('a deploy needs deploy: true', () => {
+  expect(inScope({ ...scope, deploy: true }, 'wallet', tx({ to: null, data: '0x6080' }))).toBe(true)
+  expect(inScope({ ...wide, deploy: undefined }, 'wallet', tx({ to: null }))).toBe(false)
+})
+test("a chain-wide grant: contract '*' any target, chain '*' any chain's requests", () => {
+  expect(inScope(wide, 'wallet', tx({ to: other, data: '0xdeadbeef' }))).toBe(true)
+  expect(inScope(wide, 'wallet', tx({ to: null }))).toBe(true)
+  expect(inScope(wide, 'wallet', tx({ chainId: 1 }))).toBe(false)
+  expect(inScope(wide, 'wallet', action({ to: other, data: '0xdeadbeef' }))).toBe(true)
+  for (const t of ['/chains', '/chains/c2/submit', '/chains/anything']) expect(inScope(wide, 'wallet', req(t))).toBe(true)
+  for (const t of ['/health', '/chainsx', '/chains/c2/../../x']) expect(inScope(wide, 'wallet', req(t))).toBe(false)
+  expect(inScope({ ...scope, contract: '*' }, 'wallet', req('/chains/c2/submit'))).toBe(false)
+})
+test("'*' grants only in wallet mode; session mode signs no transaction or request", () => {
+  expect(inScope({ ...wide, session }, 'session', approve(contract))).toBe(false)
+  expect(inScope({ ...scope, chain: '*' }, 'session', approve(contract))).toBe(false)
+  expect(inScope(scope, 'session', tx())).toBe(false)
+  expect(inScope(scope, 'session', req('/chains/c1/submit'))).toBe(false)
+})

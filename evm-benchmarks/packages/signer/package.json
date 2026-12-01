@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Wallet, grant and signer types, the cross-origin wallet protocol, a scope check and a conformance suite.",
   "scripts": {
-    "test": "bun test test/scope.test.ts && bun test test/protocol.test.ts && bun test test/conformance.test.ts && bun test test/wallets.test.ts",
+    "test": "bun test test/scope.test.ts && bun test test/protocol.test.ts && bun test test/conformance.test.ts && bun test test/wallets.test.ts && bun test test/session.test.ts",
     "build": "bun build ./src/index.ts ./src/conformance.ts ./src/memory.ts --outdir dist --splitting --target browser --packages external"
   },
   "peerDependencies": {

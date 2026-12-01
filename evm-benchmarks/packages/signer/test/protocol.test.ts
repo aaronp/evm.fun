@@ -57,3 +57,38 @@ test('parseReply: ok, error and ready', () => {
   expect(parseReply({ v: PROTOCOL, ok: true })).toBeUndefined()
   expect(parseReply('ready')).toBeUndefined()
 })
+
+// plan 53: transaction and request payloads, chain-wide scopes
+const txPayload = { kind: 'transaction', tx: { chainId: 31337, nonce: 0, to: '0x00000000000000000000000000000000000000c0', data: '0x12345678', gas: '30000' } } as const
+const reqPayload = { kind: 'request', request: { method: 'POST', target: '/chains/c1/submit?x=1', bodySha256: 'ab'.repeat(32), ts: '1700000000', nonce: '0b0e4c3a-1d2f-4a5b-8c9d-0e1f2a3b4c5d' } } as const
+const sign = requests[2] as Extract<Request, { op: 'sign' }>
+const grantReq = requests[1] as Extract<Request, { op: 'grant' }>
+
+test('parseRequest: transaction and request payloads round-trip', () => {
+  const { to: _to, ...deploy } = txPayload.tx
+  for (const payload of [txPayload, { kind: 'transaction', tx: deploy }, reqPayload]) {
+    const m = { ...sign, payload }
+    expect(parseRequest(JSON.parse(JSON.stringify(m)))).toEqual(m as Request)
+  }
+})
+test('parseRequest: a malformed transaction payload is undefined', () => {
+  const bad: Record<string, unknown>[] = [
+    { chainId: '1' }, { chainId: 1.5 }, { nonce: -1 }, { nonce: undefined }, { to: 1 }, { to: '*' }, { data: 'ab' }, { data: undefined },
+    { gas: 30000 }, { gas: '0x10' }, { gas: '' }, { gas: '-1' },
+  ]
+  for (const b of bad) expect(parseRequest({ ...sign, payload: { kind: 'transaction', tx: { ...txPayload.tx, ...b } } })).toBeUndefined()
+  expect(parseRequest({ ...sign, payload: { kind: 'transaction' } })).toBeUndefined()
+})
+test('parseRequest: a malformed request payload is undefined (no field may break the message lines)', () => {
+  const bad: Record<string, unknown>[] = [
+    { method: 'post' }, { method: 'GET /x' }, { method: '' }, { target: 'chains/c1' }, { target: '/chains/c1 x' }, { target: '/a\nb' },
+    { bodySha256: 'AB'.repeat(32) }, { bodySha256: 'ab' }, { ts: '17e9' }, { ts: 1 }, { nonce: '' }, { nonce: 'a\nb' }, { nonce: undefined },
+  ]
+  for (const b of bad) expect(parseRequest({ ...sign, payload: { kind: 'request', request: { ...reqPayload.request, ...b } } })).toBeUndefined()
+})
+test("parseRequest: a grant request may be chain-wide ('*') and ask for deploy", () => {
+  const wide = { ...grantReq, request: { ...grantReq.request, chain: '*', contract: '*', deploy: true } }
+  expect(parseRequest(wide)).toEqual(wide as Request)
+  for (const b of [{ deploy: 'yes' }, { contract: 'c0' }, { contract: '**' }])
+    expect(parseRequest({ ...grantReq, request: { ...grantReq.request, ...b } })).toBeUndefined()
+})
