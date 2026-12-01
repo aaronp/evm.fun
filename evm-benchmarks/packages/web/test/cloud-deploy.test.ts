@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { encodeFunctionData } from 'viem'
-import { Aliases } from '@evmb/contracts'
-import { MAX_CREATE_BYTES, NodeClient, NodeError } from '@evmb/node/src/client'
+import { encodeFunctionData, parseTransaction, decodeFunctionData } from 'viem'
+import { Aliases, Onboarding } from '@evmb/contracts'
+import { MAX_CREATE_BYTES, NodeClient, NodeError, codeHash, mined } from '@evmb/node/src/client'
+import { revokeTx, rootCodes } from '@evmb/node/src/onboarding'
 import { wasm } from '@evmb/node/scripts/bootstrap'
 import { createKv } from '../src/store/kv'
 import { createChainRegistry } from '../src/chain/registry'
-import { convertDeployed, deployChain, rootCodes } from '../src/cloud/deploy'
+import { convertDeployed, deployChain } from '../src/cloud/deploy'
+import { issueDeployCode } from '../src/components/cloud/CodesPanel'
 import { createContractsRegistry } from '../src/contracts/registry'
 import type { FollowerStatus } from '../src/cloud/followerChain'
 import { nodeUrl, setNodeUrl, DEFAULT_NODE_URL } from '../src/cloud/node'
@@ -273,6 +275,20 @@ describe('deployChain', () => {
     await seq.dispose()
     await chain.dispose()
   })
+})
+
+test("CodesPanel's issue: an issue tx on root's Onboarding with the typed code's hash; a revoked code is listed revoked", async () => {
+  const a = adminClient()
+  const { code, raw, head } = await issueDeployCode(a, admin, w.onboarding, ' 123-456 ', 3600, 2)
+  expect(code).toBe('123456')
+  const tx = parseTransaction(raw)
+  expect(tx.to?.toLowerCase()).toBe(w.onboarding.toLowerCase())
+  const d = decodeFunctionData({ abi: Onboarding.abi, data: tx.data! })
+  expect([d.functionName, d.args[0], d.args[1], d.args[3]]).toEqual(['issue', codeHash('123456'), 'Playground', 2])
+  expect(head.number).toBeGreaterThan(0)
+  expect((await rootCodes(a, w.onboarding)).find((c) => c.hash === codeHash('123456'))).toMatchObject({ usesLeft: 2, revoked: false, redeemed: [] })
+  mined(await a.submit('root', [await revokeTx(admin, await a.nonce('root'), w.onboarding, codeHash('123456'))]))
+  expect((await rootCodes(a, w.onboarding)).find((c) => c.hash === codeHash('123456'))!.revoked).toBe(true)
 })
 
 test('node URL: default, per-browser override, cleared back to default; blocked storage falls back to the default', () => {

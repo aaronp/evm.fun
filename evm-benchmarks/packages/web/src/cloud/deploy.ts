@@ -1,9 +1,8 @@
 // Deploy a browser chain to the worker with a deploy code (spec: 2026-11-23-deploy-to-cf-design, "Deploying a chain";
 // 2026-12-01-deploy-keeps-the-chain-design: the chain keeps its own ChainAccess and Aliases; the code is redeemed on root's Onboarding).
-import { decodeFunctionResult, encodeFunctionData, getAddress, keccak256, numberToHex, type Address, type Hex, type LocalAccount } from 'viem'
-import { Onboarding } from '@evmb/contracts'
-import { MAX_CREATE_BYTES, NodeClient, NodeError, prepareChain, type CodeRecord, type CreateChainResult } from '@evmb/node/src/client'
-import { redeemTx } from '@evmb/node/src/onboarding'
+import { getAddress, keccak256, numberToHex, type Address, type Hex, type LocalAccount } from 'viem'
+import { MAX_CREATE_BYTES, NodeClient, NodeError, prepareChain, type CreateChainResult } from '@evmb/node/src/client'
+import { normalizeCode, redeemTx } from '@evmb/node/src/onboarding'
 import type { ChainHandle, ChainInfo, Deployed } from '../chain/handle'
 import type { createChainRegistry } from '../chain/registry'
 
@@ -25,23 +24,6 @@ export const cannotDeploy = (info: ChainInfo): string | undefined =>
 /** An error tagged with the step it failed at (`chainId`, `url`: the cloud chain exists). */
 const at = <E extends Error>(e: E, step: DeployStep, extra: { chainId?: string; url?: string } = {}) => Object.assign(e, { step }, extra)
 const msg = (e: unknown) => (e instanceof NodeError ? e.error : e instanceof Error ? e.message : String(e))
-
-/** A code as Onboarding stores it (4–16 of A–Z 0–9): "205 117" and "abcd-efgh" are typed forms of "205117" and "ABCDEFGH". */
-export const normalizeCode = (s: string) => s.replace(/[\s-]/g, '').toUpperCase()
-/** A fresh 6-digit code, as the app issues. */
-// ponytail: modulo bias of 2^32 % 10^6 is ~2^-12 per draw; fine for a rate-limited code
-export const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0]! % 1_000_000).padStart(6, '0')
-
-/** Root's Onboarding codes and who redeemed each for which chain (read through /call; root's members only). */
-export async function rootCodes(client: NodeClient, onboarding: Address): Promise<CodeRecord[]> {
-  const read = async <T>(functionName: 'codes' | 'grants', args: unknown[] = []) =>
-    decodeFunctionResult({ abi: Onboarding.abi, functionName, data: await client.call('root', onboarding, encodeFunctionData({ abi: Onboarding.abi, functionName, args } as never)) } as never) as T
-  const codes = await read<{ hash: Hex; expiresAt: bigint; usesLeft: number; revoked: boolean }[]>('codes')
-  return Promise.all(codes.map(async (c) => ({
-    hash: c.hash, expiry: c.revoked ? 0 : Number(c.expiresAt), usesLeft: c.usesLeft,
-    redeemed: (await read<{ by: Address; chainId: string; at: bigint }[]>('grants', [c.hash])).map((g) => ({ by: g.by, chainId: g.chainId, at: Number(g.at) })),
-  })))
-}
 
 /**
  * Install ChainAccess and Aliases into a copy of the chain, signed by `account` (its admin), redeem `code` on root's

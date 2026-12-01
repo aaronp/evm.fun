@@ -104,6 +104,7 @@ export function Cloud() {
 
       {root && !acct && <p className="text-sm text-muted">Select an account to issue codes or deploy chains.</p>}
       {isAdmin && client && signer && root?.onboarding && <CodesPanel client={client} account={signer} onboarding={root.onboarding} />}
+      {isAdmin && root && !root.onboarding && <p className="text-sm text-muted">This root has no Onboarding; run its bootstrap.</p>}
       {root && acct && !isAdmin && <p className="text-sm text-muted">Only the root admin issues deploy codes. Ask them for one, then use <b className="text-text-2">Deploy…</b> on the Chains page.</p>}
 
       <Panel title="Chains you follow">
