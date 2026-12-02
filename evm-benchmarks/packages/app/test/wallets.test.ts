@@ -44,7 +44,7 @@ describe('this browser', () => {
     expect(e.code).toBe('not-found')
   })
 
-  test('reads `me` at each grant: built once, a switch of "You" signs with the new key', async () => {
+  test('reads `me` at each grant: built once, a switch of the current key signs with the new key', async () => {
     const a = privateKeyToAccount(generatePrivateKey()), b = privateKeyToAccount(generatePrivateKey())
     let me: Address = a.address
     const w = browserWallet(store(a, b), undefined, () => me)
@@ -71,7 +71,7 @@ describe('this browser', () => {
   })
 })
 
-test('a generated or imported key is listed but never becomes "You"; only the first run\'s (no "You" yet) does', async () => {
+test('a generated or imported key is listed but never becomes the current key; only the first run\'s (none yet) does', async () => {
   const you = '0x00000000000000000000000000000000000000a1' as Address, made = '0x00000000000000000000000000000000000000b2' as Address
   const run = async (me?: Address) => {
     const held: Address[][] = [], used: Address[] = []
@@ -329,7 +329,7 @@ describe('delete a key', () => {
     expect(one).toMatch(/<button[^>]*disabled/)
     expect(table([row(A), row(B)])).not.toContain('aria-label="Delete')
   })
-  test('afterRemove: "You" stays unless removed, then the first remaining key', () => {
+  test('afterRemove: the current key stays unless removed, then the first remaining key', () => {
     expect(afterRemove([A, B], A, B)).toBe(A)
     expect(afterRemove([A, B], A, A)).toBe(B)
     expect(afterRemove([B], A, A)).toBe(B)

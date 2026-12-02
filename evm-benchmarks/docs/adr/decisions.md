@@ -2478,3 +2478,154 @@ Meta in Aliases (approach A). Claude's calls:
 - Moving moves what the user sees: `move(id, name, dir, among)` skips names not in `among` (up inserts before the neighbour, down swaps) (an instance: its collection's rows; a single: the grid's apps, each by its first contract), while the renumbering still covers every contract. The arrows' ends come from the same list.
 - Design `docs/superpowers/specs/2026-11-30-contract-apps-design.md` (Plan 42), plan `docs/superpowers/plans/2026-12-01-plan42-alias-meta.md`.
 - approver: Aaron, for the design. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0047
+title: "Aliases as an app: a table to edit every contract's label, icon and order"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, node, contracts
+decision: aliases-app
+---
+
+## Goal
+See Aliases among the chain's contracts, with its own table of every installed contract, and use it to change each one's label, icon and order.
+
+## Hypothesis
+If every chain's bootstrap registers Aliases in itself, then it is an ordinary installed contract (a grid card, the gear, a label and icon) and its app can be a table over plan 42's metadata, with no special case in the app.
+
+## People
+- Aaron: "see 'Aliases' in our Contracts, with a custom table UI, and … use it to support an edit function so we can change the icon, name, etc on our contracts." Approved the design with option 1 (self-register at bootstrap).
+
+## Criteria
+- A new local chain, a new cloud chain and root all list `aliases` after bootstrap
+- Uninstall of `aliases` is refused; the deploy path (plan 47 adopts the dump's Aliases) still works
+- Editing a row's label and icon in the drawer updates the grid card and the table
+- Move up / Move down in the drawer follow the table order and are disabled at its ends; non-admins see the reason
+
+## Solution
+- Node: `setupTxs` deploys ChainAccess, then Aliases, then sends `Aliases.register('aliases', <aliases>, 'builtin:aliases;sha256=…', '[<access>]', <access>)` from the bootstrap admin, in the same block. `setupLayout(from, nonce)` gives the addresses and the next nonce. Every path that installs the pair (a local first install, a cloud chain's `prepareChain`, root) goes through it; no local/deployed or root branching.
+- Workspace: `KEPT` gains `aliases` (uninstall refused, like `admins`); `builtin:aliases` resolves to Aliases' ABI (`BUILTIN_ABIS`).
+- App: the kind `{ id: 'aliases', name: 'Aliases', type: 'Registry', single: true, alias: 'aliases', View: AliasesView }`, never in Available (a built-in with no `install`). Its view is a table in `byPosition` order: Icon (`iconOf`), Name (`labelOf`), Alias, Kind (the kind's name, else `Other`), Address, Position (else `—`). A row opens a drawer (URL `sel`: the alias) titled with the label: Label (max 40) and Icon (`Kind’s icon`, storing none, then the type icons) with Save; Move up / Move down (`ws.move` with `among` = the table's names, disabled at its ends); Open (a link to the contract's app, `place()`); Uninstall (hidden for kept names, with the gear's confirm). Admin-only actions show plan 44's disabled-with-reason; on an Aliases without `metas()` the meta fields and arrows are hidden. The label and icon fields are shared with the gear's Rename, icon & position dialog (`MetaFields`). App views now also get `admin`, `denied`, `meta` and `market`.
+- Bootstrap changed, so a fresh local deploy (`make clear-local`, `make dev-services`).
+
+Approaches:
+- A. Self-register at bootstrap (chosen by Aaron): uniform, Aliases is just another listed contract.
+- B. An app-side card for the chain's inventory: no contract change and works on old chains, but a special case.
+
+## Decision
+Self-register at bootstrap (approach A). Claude's calls:
+- The recipe has a hash (`builtin:aliases;sha256=…`), like every built-in: `parseRecipe` requires it.
+- One `setupLayout(from, nonce)` gives the bootstrap's addresses (ChainAccess, Aliases) and the next nonce, so callers don't count the three txs themselves.
+- Moving works within the table (every contract in display order), not the grid: the drawer's arrows pass the table's names as `among`.
+- The drawer's `sel` is the alias, not the address: aliases are unique and lowercase, while two aliases may name one address.
+
+## Consequences
+- Chains made before plan 51 keep working without the Aliases card (their Aliases isn't listed).
+- Kind names show for built-ins and, with the market index loaded, market kinds; anything else is `Other`.
+- Design `docs/superpowers/specs/2026-12-01-aliases-app-design.md`, plan `docs/superpowers/plans/2026-12-01-plan51-aliases-app.md`.
+- approver: Aaron, for the design and approach A. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0048
+title: "Contract look and order: drag to reorder, pin to the nav, any Lucide icon with colour and fill"
+status: accepted
+date: 2026-12-01
+tags: app, workspace, contracts
+decision: contract-look
+---
+
+## Goal
+Reorder contracts by dragging in the Aliases table, pin chosen contracts to the left nav, give each a much wider choice of icon with a colour and fill, and make the table's names links to the contracts.
+
+## Hypothesis
+If the look and the pin are more keys in plan 42's Aliases meta, and the order is one renumbering write, then all of it ships without a contract change or a fresh deploy, and one icon component keeps every place a contract shows consistent.
+
+## People
+- Aaron, on the Aliases app: "drag handles to reorder contracts", "a toggle to 'show in nav bar'", "a lot more filterable icons, and a choice of color / fill style", and "the entries in the table should be links to the actual contracts". Approved the design ("yes", Lucide included).
+
+## Criteria
+- `reorder` with the same order writes nothing; moving one name to the front shifts the others and keeps unlisted names after
+- An unknown or removed Lucide name shows the kind's icon, never a blank
+- A drop on itself or outside the table changes nothing; a drop updates the grid order too
+- Pinning shows the contract in the nav for that chain only; unpinning removes it; uninstalling a pinned contract removes it
+
+## Solution
+- Workspace: `Meta` gains `color?`, `style?: 'tinted' | 'solid' | 'outline'` and `nav?: boolean` (unknown keys still kept). `reorder(id, names)`: `names` first, then the rest in their current order, every contract its index as position, only changed positions written, in one block, as the chain admin (`move`'s path).
+- App: `ContractIcon({ meta, kind, size })` draws every contract icon (grid card, app title, Aliases table and drawer, nav pins). `icon` is a type id or `lucide:<kebab-name>`; colours are the app's tints (indigo, blue, green, amber, red, pink, teal, grey); fill tinted (default), solid or outline; anything unknown falls back to the kind's. `MetaFields` (shared by the gear dialog and the Aliases drawer) adds `Search icons` with a results grid, `Colour` and `Fill`; the drawer adds `Show in nav bar`. A Save keeps stored values the app doesn't know; they are checked only when drawn.
+- The Aliases table: a ⋮⋮ handle per row (`Drag to reorder`; the chain admin, on an Aliases with `metas()`). Dropping on another row moves it there (`moved(xs, from, to)`, a pure function) and calls `ws.reorder` with the table's new order, then re-reads, so the grid follows. The Name cell links to the contract's app (`place()`); the rest of the row opens the drawer.
+- Nav: under Contracts, the selected chain's contracts with `nav: true`, in display order, each its `ContractIcon` and label, linking to its app (`navPins`).
+- The Lucide set (`lucide`, ISC) is its own chunk. A failed load is not cached: the icon shows the kind's, the picker says `Couldn't load icons.`, and the next focus of `Search icons` retries.
+
+Approaches:
+- A. Lucide, loaded on demand (chosen with Aaron's approval of the design): thousands of searchable icons, no cost until used.
+- B. A hand-picked set of extra paths in the app: small, but far fewer icons and no real search.
+
+## Decision
+Lucide on demand, meta keys in Aliases, one `reorder` write (approach A). Claude's calls:
+- Lucide names come from its export names (PascalCase, aliases included) turned to kebab case; for names with digits this can differ from Lucide's file names (`arrow-down-01`, not `arrow-down-0-1`), but it round-trips within the app.
+- The set is loaded on demand: by the picker when `Search icons` is focused, and by `ContractIcon` only for a contract that uses a Lucide icon.
+- Drag uses native HTML5 drag and drop, no library; the handle carries the row index under an app-specific type, so text or files dragged in are ignored. Keyboard users keep the drawer's Move up / Move down.
+- Pins are per chain (stored in that chain's Aliases meta), not per device.
+
+## Consequences
+- No contract change and no fresh deploy; chains without `metas()` offer none of this (no handles, no drawer fields, no pins).
+- Pins show once the selected chain's contracts have been read (the Contracts view reads them); until then the nav shows none.
+- A reorder of many contracts sends one `setMeta` per changed position in one submit (the router's cap, as `move`).
+- Design `docs/superpowers/specs/2026-12-01-contract-look-design.md`, plan `docs/superpowers/plans/2026-12-01-plan52-contract-look.md`.
+- approver: Aaron, for the design and Lucide. The calls listed as Claude's above are Claude's, not approved by Aaron.
+
+---
+id: ADR-0049
+title: "One current key: the workspace and app sign through a SigningSession that delegates to a wallet"
+status: accepted
+date: 2026-12-01
+tags: signer, wallets, workspace, app
+decision: signing-session
+---
+
+## Goal
+Retire "You" (the `me` address plus the KeyVault) as the app's signing identity. One **current key**, any key in any wallet, signs every transaction, signed read and Action the workspace makes, through one mechanism that welive.here can also use with only `@mychain/signer`.
+
+## Hypothesis
+If a `SigningSession` wraps a wallet grant as a viem `LocalAccount`, and the `mychain-wallet/1` protocol signs transactions and the worker's request auth as well as Actions, then This browser is a wallet like any other, the workspace needs no key store, and switching keys is choosing another session.
+
+## People
+- Aaron: the "You" concept is a dead design, superseded by the admin key group; "There's just a 'choose current key'. This should be a simple mechanism, perhaps a `SigningSession { signer }` … `get session()`." Approved the design ("yes, write it up and build it").
+- Rulings during the build: sessions revoke the grants they drop; `chain: '*'` also covers POST /chains (wallet mode only); choosing This browser's key is the consent for its `'*'` grant (no second confirm), while popup wallets confirm `'*'` on their own screen; every mychain chain shares chainId 31337, so a narrow transaction grant isn't bound to one chain (recorded as R101).
+
+## Criteria
+- A narrow grant refuses a transaction to another contract, a deploy, another selector, and a request for another chain
+- A popup wallet signs a transaction and a request over postMessage; a closed popup rejects `unavailable`
+- Switching the current key mid-session: the next send and read use the new key; the Workspace isn't reopened; with no session (a locked This browser key, Lock) every read and action stops with `SignInNeeded` until Sign in
+- A key in a second wallet as the current key creates, deploys and installs on a chain
+
+## Solution
+- `@mychain/signer`: `Payload` gains `transaction` and `request` kinds; `Scope` may be chain-wide (`contract: '*'`, `chain: '*'`, `deploy`; wallet mode only). `createSessions(wallets)` → `{ current, choose(wallet, request), clear, onChange }`; a `SigningSession { key, wallet, grant, account }`'s account signs every kind through `grant.signer()`. `chainClient(url, account)` with the worker's request auth moved in from `@evmb/node`, which re-exports it.
+- Wallets (`wallet-local`, `wallet-window` both ends, the Simple wallet) sign the new kinds within their existing decide/confirm policy.
+- Workspace: `Workspace.open({ …, sessions })` replaces `me` and `keys`. Every send, signed read and signature reads `sessions.current()` at its use (none: `SignInNeeded`), on every chain alike (local, deployed, root; no branching on either). The worker client delegates each signature to whichever session is current, so root's kept copy and a live follow survive a switch; `onChange` listeners are told on a switch. `createChain` is always sent by the current key; a governor that isn't the current key signs its entry through its wallet as before. A session's account knows no public key: `createChain` recovers it from the first setup tx the key signed; `setupChain` registers the key with none (`0x`).
+- App: a `currentKey` helper over `createSessions(appWallets)`. The profile menu's **Current key** lists keys from every wallet (a popup wallet's after `Keys in <wallet>…`, primed in the click); choosing asks for one chain-wide grant (`CURRENT_SCOPE`), unlocking This browser's key first. Sign in chooses the current key again. Lock clears the session; an idle lock clears a This browser session. The Workspace opens once; the app's views are keyed by the current key, so a switch starts them afresh. New chain's Governed by defaults to the current key. "You" as the signing identity is renamed "current key" in the app and docs.
+
+Approaches:
+- A. One SigningSession that delegates to a wallet, protocol extended (chosen with Aaron's approval of the design): one path for every key.
+- B. Sessions only for This browser; other wallets via signed Actions: no protocol change, but two paths, and welive.here would still need a key of its own.
+
+## Decision
+Approach A. Claude's calls:
+- The package keeps its name `@mychain/signer`.
+- `'*'` scopes only through a wallet's own decision, never silently from a site; This browser's is the user's choice of key.
+- The current key's grant is chain-wide on chainId 31337 (`chain: '*'`, `contract: '*'`, `deploy: true`), because the workspace deploys, installs and creates chains as that key.
+- The app remounts its views on a switch of key (keyed by wallet and key) instead of re-keying each cache: no read for the old key can land on the new key's page. Dialogs and drawers open at a switch are closed.
+- On load, an open This browser key becomes current at once; a locked one, or a popup wallet's (whose popup can open only in a click), waits for Sign in.
+- Local chains now need the current key to read (they read as it), as cloud chains do.
+- The address-book self contact keeps the name "You": it is a person in Contacts, not the signing identity.
+
+## Consequences
+- One signing path for every key; the workspace no longer imports `@evmb/keys`.
+- A chain-wide grant on chainId 31337 signs a transaction for any mychain chain, and even a narrow transaction grant isn't bound to one chain (R101, with R56).
+- A Key entry made by `setupChain` has no public key; `createChain`'s has one.
+- Request auth (final review ruling): the `request` payload may carry its `body`, which the wallet hashes against `bodySha256`. A narrow grant (`contract` not `'*'`) signs only `GET /chains/<chain>/nonce`, `POST /chains/<chain>/submit` and `POST /chains/<chain>/call` whose body's `to` is its contract, and needs the body; a `'*'` grant reads everything its key can (R101). The seam: `signRequest(account, …)` calls `account.signAuth({ …fields, body })` when the account has it (a session's account does), else `signMessage`; `chainClient`, `workerRequest` and `NodeClient` all sign through `signRequest`, so they send the body unchanged.
+- A current session whose wallet refuses `unavailable`, `revoked` or `not-found` is cleared (Sign in shows); a window wallet's grant lives in the popup that made it, so once that closes its signer rejects `unavailable` without reopening (no `window.open` outside a click).
+- Switching keys closes open dialogs and drawers; navigation (in the URL) stays.
+- Design `docs/superpowers/specs/2026-12-01-signing-session-design.md`, plan `docs/superpowers/plans/2026-12-01-plan53-signing-session.md`.
+- approver: Aaron, for the design and approach A, and for the rulings listed under People. The calls listed as Claude's above are Claude's, not approved by Aaron.

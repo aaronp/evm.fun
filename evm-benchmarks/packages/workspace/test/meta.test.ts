@@ -10,16 +10,16 @@ import { MemoryFollowerStore } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, sha256Hex } from '../src'
-import { startWorker, wasm } from './harness'
+import { startWorker, wasm, sessionOf } from './harness'
 
 const A = privateKeyToAccount(keccak256(toBytes('meta-a')))
 let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
-const open = (storage = new MemoryWorkspaceStorage()) => {
+const open = async (storage = new MemoryWorkspaceStorage()) => {
   const wallets = createWallets()
   wallets.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }), 'This browser')
-  return Workspace.open({ workerUrl: w.url, keys, me: A.address, storage, wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
+  return Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, A.address), storage, wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
 }
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 const group = async (name: string) => ({ name, abi: KeyGroup.abi as Abi, bytecode: KeyGroup.bytecode as Hex, args: [A.address, salt(), '0x0000000000000000000000000000000000000000'],
@@ -125,4 +125,32 @@ test('an Aliases without metas(): contracts list with meta {}, metaSupported fal
   await ws.install(id, await group('team'))
   expect((await ws.contracts(id)).map((c) => [c.name, c.meta])).toEqual([['crew', {}], ['team', {}]])
   expect(await ws.metaSupported(id)).toBe(false)
+}, 60_000)
+
+test('setMeta keeps color, style and nav; wrong-typed ones read as absent', async () => {
+  const { ws, id, aliases } = await chain()
+  await ws.setMeta(id, 'x', { color: 'teal', style: 'solid', nav: true })
+  expect((await ws.contracts(id)).find((c) => c.name === 'x')!.meta).toEqual({ color: 'teal', style: 'solid', nav: true })
+  await ws.write(id, aliases, Aliases.abi as Abi, 'setMeta', ['y', '{"color":3,"style":[],"nav":"yes","extra":1}'])
+  expect((await ws.contracts(id)).find((c) => c.name === 'y')!.meta).toEqual({ extra: 1 })
+}, 60_000)
+
+test('reorder: same order writes nothing; one name to the front shifts the rest; unlisted names follow in their order', async () => {
+  const { ws, id, dump } = await chain()
+  const order = async () => (await ws.contracts(id)).sort((a, b) => (a.meta.position ?? Infinity) - (b.meta.position ?? Infinity) || 0).map((c) => c.name)
+  const start = await order()
+  await ws.reorder(id, start)
+  const written = await dump()
+  await ws.reorder(id, start)
+  expect(await dump()).toEqual(written)
+  await ws.reorder(id, ['z'])
+  expect(await order()).toEqual(['z', ...start.filter((n) => n !== 'z')])
+  const ps = (await ws.contracts(id)).map((c) => c.meta.position)
+  expect(ps.sort((a, b) => a! - b!)).toEqual(start.map((_, i) => i))
+  const settled = await dump()
+  await ws.reorder(id, ['z'])
+  expect(await dump()).toEqual(settled)
+  await ws.reorder(id, ['y', 'x'])
+  expect((await order()).slice(0, 2)).toEqual(['y', 'x'])
+  await expect(ws.reorder(id, ['nope'])).rejects.toThrow('no such alias')
 }, 60_000)

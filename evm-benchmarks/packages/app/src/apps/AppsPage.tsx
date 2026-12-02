@@ -4,8 +4,9 @@ import type { ChainRecord, ContractView, Workspace } from '@evmb/workspace'
 import { Empty } from '../shell/Empty'
 import { Stopped } from '../identity/IdentityCard'
 import { TYPES, tile, type ContractType } from '../contracts/view'
+import { ContractIcon } from '../contracts/ContractIcon'
 import { C, R } from '../theme'
-import { groupApps, iconOf, labelOf } from './group'
+import { groupApps, labelOf } from './group'
 import { available, kindOf, type Kind, type Market } from './kinds'
 
 const VIEWS = ['All', 'Installed', 'Available'] as const
@@ -92,7 +93,7 @@ export function AppsPage(p: {
                 const [name, sub] = 'single' in e ? [labelOf(p.installed!, e.app), [p.summaries?.[e.app], e.kind.name].filter(Boolean).join(' · ')] : [e.title, e.count]
                 return (
                   <button key={e.app} type="button" className="card" onClick={() => p.onOpen(e.app)} style={{ ...card, background: '#FFFFFF', border: `1px solid ${C.field}`, cursor: 'pointer' }}>
-                    {icon('single' in e ? iconOf(e.single, e.kind) : e.kind?.type ?? 'Custom')}<b style={{ fontSize: 14, overflowWrap: 'anywhere' }}>{name}</b><small style={small}>{sub}</small>
+                    <ContractIcon meta={'single' in e ? e.single.meta : undefined} kind={e.kind} size={36} /><b style={{ fontSize: 14, overflowWrap: 'anywhere' }}>{name}</b><small style={small}>{sub}</small>
                   </button>
                 )
               })}

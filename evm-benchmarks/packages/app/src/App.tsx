@@ -6,7 +6,7 @@ import { ApiPage } from './apis/ApiPage'
 import { AppBar } from './shell/AppBar'
 import { Footer } from './shell/Footer'
 import { Empty } from './shell/Empty'
-import { Nav, type Section } from './shell/Nav'
+import { Nav, navPins, type Pin, type Section } from './shell/Nav'
 import type { ProfileProps } from './shell/ProfileMenu'
 import { ImportKeyDialog } from './keys/ImportKeyDialog'
 import { UnlockDialog } from './keys/UnlockDialog'
@@ -56,6 +56,8 @@ import { formatNav, parseNav, refApp, refOf, type Nav as NavState } from './nav'
 export function Shell(p: {
   navOpen: boolean; onToggleNav(): void; section: Section; onSection(s: Section): void
   contactCount?: number; chainCount: number; contractCount?: number; walletCount?: number; profile: ProfileProps; workerUrl: string
+  /** the selected chain's contracts pinned to the nav */
+  pins?: Pin[]
   query?: string; onQuery?(q: string): void
   notice?: Notice; onDismiss?(): void; children?: ReactNode
   heading?: ReactNode; aside?: ReactNode; chain?: { label: string; dot: string }
@@ -75,7 +77,7 @@ export function Shell(p: {
       )}
       {p.ribbon}
       <div style={{ flex: '1 1 auto', minHeight: 0, display: 'flex', overflow: 'hidden' }}>
-        <Nav open={p.navOpen} section={p.section} contactCount={p.contactCount} chainCount={p.chainCount} contractCount={p.contractCount} walletCount={p.walletCount} onPick={p.onSection} />
+        <Nav open={p.navOpen} section={p.section} contactCount={p.contactCount} chainCount={p.chainCount} contractCount={p.contractCount} walletCount={p.walletCount} pins={p.pins} onPick={p.onSection} />
         {p.aside}
         <main style={{ flex: '1 1 480px', minWidth: 0, overflowY: 'auto', background: C.bg }}>{p.children}</main>
       </div>
@@ -90,7 +92,16 @@ const paneOf = (n: NavState) => (n.s === 'contracts' && n.on && n.app ? { id: n.
 /** Why nothing installs on an unfinished chain (the workspace's refusal). */
 const UNFINISHED = 'This chain wasn’t created; retry its deploy first.'
 
+/**
+ * The app, its views keyed by the current key: a switch of key starts every view afresh (no read for the old key can land
+ * on the new one's page), while the Workspace, opened once, stays (it signs through the current session).
+ */
 export function App() {
+  const s = useApp()
+  return <Main key={s.current ? `${s.current.wallet}|${s.current.key}` : ''} />
+}
+
+function Main() {
   const s = useApp()
   const [navOpen, setNavOpen] = useState(true)
   // navigation lives in the URL (nav.ts): read here on load, written by the effect below, restored on Back/Forward
@@ -124,12 +135,12 @@ export function App() {
     setReread((r) => ({ contracts: r.contracts + 1, signin: r.signin + 1 }))
     setIdent((x) => (x?.error || x?.groupsError ? undefined : x))
   }, [s.signins])
-  // the selected chain's access (any chain: its ChainAccess), read once per chain and Workspace (key): a shared one's canRead, then access (one prompt at a time)
+  // the selected chain's access (any chain: its ChainAccess), read once per chain and current key: a shared one's canRead, then access (one prompt at a time)
   const [access, setAccess] = useState<{ id: string; ws: Workspace; readable?: boolean; view?: AccessView; error?: string }>()
   useEffect(() => s.workspace?.onChange(() => rerender((n) => n + 1)), [s.workspace])
 
   const ws = s.workspace
-  // a key drawer's Used on: re-read for a new workspace (a switch of "You") and after each Sign in
+  // a key drawer's Used on: re-read after each Sign in (a switch of the current key starts the views afresh)
   const keyUse = useMemo(() => ws && ((a: Address) => ws.keyUse(a)), [ws, s.signins])
   const chains = (ws?.chains() ?? []).sort((a, b) => a.createdAt - b.createdAt)
   const chain = chains.find((c) => c.id === selected)
@@ -195,7 +206,14 @@ export function App() {
   useEffect(() => { if (ws && shownId && accessRead) loadIdentity(ws, shownId) }, [ws, shownId, accessRead])
   const identOf = (id: string) => (ident?.id === id && ident.ws === ws ? ident : undefined)
   // a wallet's keys, for Add key: primed first, in the click that chose it
-  const keysOf = (id: string) => { s.prime(id); const f = s.wallets.get(id); return f.ok ? f.wallet.keys() : Promise.resolve([]) }
+  // a wallet's name as listed here, else its id
+  const labelOf = (id: string) => s.wallets.list().find((w) => w.id === id)?.label ?? id
+  // (a popup wallet's, as read, also go to the Current key picker)
+  const keysOf = (id: string) => {
+    s.prime(id)
+    const f = s.wallets.get(id)
+    return (f.ok ? f.wallet.keys() : Promise.resolve([])).then((ks) => { s.noteKeys(id, ks.map((k) => k.address)); return ks })
+  }
   // New chain's ＋ New key: wallets that generate without a popup (This browser, with its remembered protection)
   const generatorOf = (id: string) => { const f = s.wallets.get(id); return f.ok && !s.connects(id) ? f.wallet.generator : undefined }
   const newKey = async (id: string) => { const g = generatorOf(id)!; return (await g.generate({ algorithm: g.algorithms[0]! })).address }
@@ -249,7 +267,7 @@ export function App() {
   const listed = chain && contracts?.id === chain.id ? contracts : undefined
   const contractCount = chain && listed?.list?.length
   // whether I may install on the selected chain (its ChainAccess says I'm an admin; a cloud chain's is a signed read) and,
-  // if not, the chain's reason (adminRefusal); `admin`: its ChainAccess says I'm an admin (You: Admin); re-read after sign-in and after a change on the chain (a key added to admins)
+  // if not, the chain's reason (adminRefusal); `admin`: its ChainAccess says I'm an admin (Current key: Admin); re-read after sign-in and after a change on the chain (a key added to admins)
   const [can, setCan] = useState<{ id: string; ws: Workspace; ok?: boolean; admin?: boolean; why?: string }>()
   const adminId = chain?.id
   useEffect(() => {
@@ -479,6 +497,7 @@ export function App() {
         navOpen={navOpen} onToggleNav={() => setNavOpen(!navOpen)} section={section} onSection={onSection}
         contactCount={people && people.contacts.length + people.groups.length}
         chainCount={s.workspace?.chains().length ?? 0} contractCount={contractCount} walletCount={s.wallets.list().length} workerUrl={s.workerUrl}
+        pins={listed?.list && navPins(chain?.id, listed.list, market)}
         query={contactQuery} onQuery={setContactQuery}
         notice={s.notice} onDismiss={() => s.setNotice(undefined)} signedIn={s.signedIn} onSignIn={() => void s.signIn()}
         ribbon={walking && <Ribbon walkthroughs={[rootMovesToAWallet, keyGroupsAcrossWallets]} ws={ws} wallets={s.wallets} me={s.me} onGo={go} onExit={() => setWalking(false)} />}
@@ -493,8 +512,11 @@ export function App() {
           : undefined}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
-          open: profileOpen, me: s.me, keys: s.held, onToggle: () => setProfileOpen(!profileOpen),
-          onChoose: s.choose, onLock: s.lock,
+          open: profileOpen, me: s.me, meWallet: s.current?.wallet, meLabel: s.current && labelOf(s.current.wallet), signedIn: s.signedIn, onToggle: () => setProfileOpen(!profileOpen),
+          keys: s.known,
+          unread: s.wallets.list().filter((w) => s.connects(w.id) && !s.walletKeys[w.id]),
+          onRead: (id) => void s.readKeys(id),
+          onChoose: (p) => void s.choose(p), onLock: s.lock,
           onWalkthroughs: () => setWalking(true),
         }}
       >
@@ -535,7 +557,7 @@ export function App() {
           const f = s.wallets.get(walletSel)
           if (!w || !f.ok) return <Empty title="Nothing selected" text="Pick a wallet from the list." />
           const read = chain && showsIdentity(chain.status) ? identOf(chain.id) : undefined
-          return <WalletPage key={w.id} id={w.id} label={w.label} wallet={f.wallet} connects={s.connects(w.id)} prime={() => s.prime(w.id)}
+          return <WalletPage key={w.id} id={w.id} label={w.label} wallet={f.wallet} connects={s.connects(w.id)} prime={() => s.prime(w.id)} onKeys={(ks) => s.noteKeys(w.id, ks.map((k) => k.address))}
             protection={w.id === THIS_BROWSER ? { value: s.protection, onChange: s.setProtection } : undefined}
             onDelete={w.id === THIS_BROWSER ? s.removeKey : undefined}
             onRename={(name) => s.renameWallet(w.id, name)}
@@ -574,7 +596,7 @@ export function App() {
               onUninstalled={(name) => uninstalled(chain!, name)} onChanged={() => setReread((r) => ({ ...r, contracts: r.contracts + 1 }))}
               onStudio={(d) => newDraft(chain!.id)(d).catch((e) => s.setNotice({ text: text(e), kind: 'warn' }))} />)}
       </Shell>
-      {dialog?.kind === 'new' && <NewChainModal chains={chains} wallets={s.wallets.list()} me={s.me} onKeys={keysOf}
+      {dialog?.kind === 'new' && <NewChainModal chains={chains} wallets={s.wallets.list()} current={s.current} popup={s.connects} onKeys={keysOf}
         generators={s.wallets.list().map((w) => w.id).filter((id) => generatorOf(id))} onNewKey={newKey} protection={{ value: s.protection, onChange: s.setProtection }} onCreate={ws && create} onClose={() => { setDialog(undefined); setLinkCode(undefined) }} />}
       {dialog?.kind === 'open' && <OpenChainModal initialId={dialog.id} onOpen={ws && open} onClose={() => setDialog(undefined)} />}
       {deploying && <DeployModal key={deploying.id} chain={deploying} issuer={s.issuer} initialCode={dialog?.kind === 'deploy' ? dialog.code : undefined} onDeploy={deploy(deploying.id)} onClose={() => setDialog(undefined)} />}

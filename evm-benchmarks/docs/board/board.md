@@ -1402,6 +1402,42 @@ Check in a real browser that Wallets → This browser's Generate split button wo
 - [ ] The menu closes on choose, Escape and an outside click
 ```
 
+### Browser check: drag to reorder, nav pins, icons, colour and fill
+- id: t-214
+- parent: t-151
+- tags: contracts, apps, size-S
+- history:
+  - Doing @ 2026-12-01T13:00:00Z by Claude
+
+```md
+Check in a real browser (no fresh deploy needed). Plan 52; ADR-0048. Commit bun.lock (lucide added).
+```
+
+```dod
+- [ ] Aliases table: drag a row by its handle; the table and grid follow the new order; a click on the handle doesn't open the drawer
+- [ ] Drawer: search icons, pick one, a colour and a fill; Save; grid, title, table and nav show it
+- [ ] Show in nav bar: the contract appears under Contracts in the left nav (after Contracts was opened for that chain) and links to it
+- [ ] A row's name links to the contract
+```
+
+### Browser check: the Aliases app
+- id: t-213
+- parent: t-151
+- tags: contracts, apps, size-S
+- history:
+  - Doing @ 2026-12-01T12:00:00Z by Claude
+
+```md
+Check in a real browser after make clear-local and make dev-services (bootstrap changed). Plan 51; ADR-0047.
+```
+
+```dod
+- [ ] A new chain's Contracts show an Aliases card; it opens on a table of every contract (Icon, Name, Alias, Kind, Address, Position)
+- [ ] A row's drawer: change Label and Icon, Save; the table and grid follow; Kind's icon clears it
+- [ ] Move up / Move down follow the table and are disabled at its ends; Open goes to the contract; Uninstall hidden for kept names
+- [ ] Signed out or not admin: the controls are disabled with the reason
+```
+
 ### Browser check: labels, icons and order for contracts
 - id: t-212
 - parent: t-151

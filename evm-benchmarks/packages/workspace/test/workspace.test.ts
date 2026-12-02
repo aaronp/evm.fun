@@ -4,7 +4,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore, NodeClient, mined } from '@evmb/node'
 import { INSTALL_FIRST, MemoryWorkspaceStorage, PREDATES, Workspace, type ChainRecord } from '../src'
-import { startWorker, wasm, noWallets } from './harness'
+import { startWorker, wasm, noWallets, sessionOf } from './harness'
 
 const sueKey = keccak256(toBytes('w-sue')), sue = privateKeyToAccount(sueKey)
 let w: Awaited<ReturnType<typeof startWorker>>, url: string
@@ -14,7 +14,7 @@ const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 const storage = new MemoryWorkspaceStorage()
 const followerStore = new MemoryFollowerStore()
-const open = () => Workspace.open({ workerUrl: url, keys, me: sue.address, storage, wasm, followerStore, ...noWallets })
+const open = async () => Workspace.open({ workerUrl: url, sessions: await sessionOf(keys, sue.address), storage, wasm, followerStore, ...noWallets })
 const get = (ws: Workspace, id: string) => ws.chains().find((c) => c.id === id)!
 
 beforeAll(async () => {
@@ -58,7 +58,7 @@ describe('Workspace', () => {
     // the chain's own ChainAccess, governed by its `admins` as it was locally
     expect(info.admin).toBe((await ws.contracts(id)).find((x) => x.name === 'admins')!.address)
     // the chain's own Aliases, as it was locally
-    expect((await ws.contracts(id)).map((x) => x.name)).toEqual(['admins', 'policy', 'keys'])
+    expect((await ws.contracts(id)).map((x) => x.name)).toEqual(['aliases', 'admins', 'policy', 'keys'])
     expect(get(await open(), id).status).toBe('deployed')
     const f = await ws.follower(id)
     try { expect(f.head.hash).toBe(info.head.hash) } finally { await f.dispose() }
@@ -171,11 +171,12 @@ describe('Workspace', () => {
   })
 
   test('a non-admin\'s retry of an unfinished deploy is refused, nothing sent, the record kept', async () => {
-    const bob = privateKeyToAccount(keccak256(toBytes('w-bob')))
+    const bobKey = keccak256(toBytes('w-bob')), bob = privateKeyToAccount(bobKey)
+    if (!(await keys.hasKey(bob.address))) await keys.importKey(bobKey)
     const c = await (await open()).createChain('sues', '')
     const rec = { ...c, status: 'unfinished', error: 'network', by: sue.address } as ChainRecord
     await storage.save(rec)
-    const ws = await Workspace.open({ workerUrl: url, keys, me: bob.address, storage, wasm, followerStore, ...noWallets })
+    const ws = await Workspace.open({ workerUrl: url, sessions: await sessionOf(keys, bob.address), storage, wasm, followerStore, ...noWallets })
     const real = globalThis.fetch
     let calls = 0
     globalThis.fetch = ((...a: Parameters<typeof fetch>) => (calls++, real(...a))) as typeof fetch

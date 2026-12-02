@@ -4,7 +4,8 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { KeyEntries } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { ChainHost, MemoryFollowerStore, NodeClient, ensureRootIdentity, handle, issueTx, mined, prepareChain, type ChainHandleLike } from '@evmb/node'
-import { createWallets } from '@mychain/signer'
+import { createSessions, createWallets, type Sessions, type Wallets } from '@mychain/signer'
+import { localWallet, type KeyVault } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
 import { bunSql } from '../../node/test/bunSql'
 import { wasm } from '../../node/test/workload'
@@ -14,6 +15,23 @@ export const adminKey = keccak256(toBytes('w-admin')), admin = privateKeyToAccou
 export const now = () => Math.floor(Date.now() / 1000)
 /** Workspace options for tests that sign no identity action or code: no wallets. */
 export const noWallets = { wallets: createWallets(), defaultWallet: 'this-browser' }
+
+/** A chain-wide grant: what the app's This browser asks for its current key. */
+export const ANY = { chain: '*', chainId: 31337, contract: '*', deploy: true } as const
+/** A This browser wallet over `keys` that grants and signs without asking. */
+export const browser = (keys: KeyVault) => localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true })
+/** Sessions over `wallets` with `me`, held by wallet `id`, the current key (chain-wide). */
+export async function sessionIn(wallets: Wallets, id: string, me: Address): Promise<Sessions> {
+  const sessions = createSessions(wallets)
+  await sessions.choose(id, { ...ANY, purpose: 'Sign in', keys: [me] })
+  return sessions
+}
+/** Sessions with `me` (held by `keys`) the current key, through a This browser wallet of their own (id `this-browser`). */
+export function sessionOf(keys: KeyVault, me: Address): Promise<Sessions> {
+  const ws = createWallets()
+  ws.register('this-browser', browser(keys), 'This browser')
+  return sessionIn(ws, 'this-browser', me)
+}
 
 /** Starts the worker (root created, its identity and Onboarding set up); `stop` in afterAll. */
 export async function startWorker() {
@@ -48,7 +66,7 @@ export async function startWorker() {
     const persistence = new MemoryKeyPersistence()
     const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
     await keys.importKey(adminKey)
-    const ws = await Workspace.open({ workerUrl: url, keys, me: admin.address, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
+    const ws = await Workspace.open({ workerUrl: url, sessions: await sessionOf(keys, admin.address), storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
     try {
       await ws.setupChain('root')
       const at = (await ws.contracts('root')).find((c) => c.name === 'keys')!.address

@@ -43,7 +43,7 @@ describe('shared chains', () => {
     expect(l).toMatch(/Chain 4b9a2c1e<\/span><span[^>]*>Shared with you</)
     const p = html(<ChainPicker chains={[shared()]} selected={shared()} role="writer" onPick={noop} onNew={noop} onClear={noop} />)
     expect(p).toMatch(/background:#EEF4FF;color:#3538CD">Shared with you</)
-    expect(p).toContain('You: Writer')
+    expect(p).toContain('Current key: Writer')
   })
 
   test('?chain=ABC opens Open a chain pre-filled and adds nothing', () => {
@@ -52,7 +52,7 @@ describe('shared chains', () => {
     const g = globalThis as { location?: unknown }
     const opened: string[] = []
     const workspace = { chains: () => [], onChange: () => noop, openShared: async (id: string) => { opened.push(id); throw new Error('unused') } }
-    const state = { workerUrl: 'http://127.0.0.1:8799', held: [], issuer: false, workspace, wallets: { list: () => [] }, setNotice: noop } as unknown as AppState
+    const state = { workerUrl: 'http://127.0.0.1:8799', held: [], walletKeys: {}, issuer: false, workspace, wallets: { list: () => [] }, setNotice: noop } as unknown as AppState
     g.location = { search: '?chain=ABC', href: 'http://localhost:5174/?chain=ABC' }
     try {
       const h = html(<Ctx.Provider value={state}><App /></Ctx.Provider>)
@@ -64,14 +64,14 @@ describe('shared chains', () => {
     } finally { delete g.location }
   })
 
-  test('shared chain detail shows "Shared with you. It lives in the cloud." and You: Reader', () => {
+  test('shared chain detail shows "Shared with you. It lives in the cloud." and Current key: Reader', () => {
     const h = detail({ readable: true, role: 'reader' })
     expect(h).toContain('Shared with you. It lives in the cloud.')
-    expect(h).toContain('You: Reader')
+    expect(h).toContain('Current key: Reader')
     expect(h).toContain('>Save changes<')
     expect(h).toContain('>Remove from this browser<')
     expect(h).not.toContain('Deployment')
-    expect(h).not.toContain('You: Admin')
+    expect(h).not.toContain('Current key: Admin')
     expect(h).not.toContain('can’t read')
     expect(detail({ error: 'no such chain' })).toContain('no such chain')
     // pending, or a cancelled prompt: not shown as readable
@@ -82,9 +82,9 @@ describe('shared chains', () => {
     const me = '0x00000000000000000000000000000000000000a1', other = mine({ status: 'deployed', by: '0x00000000000000000000000000000000000000b2' })
     expect(html(<ChainList chains={[other]} onPick={noop} onNew={noop} onOpen={noop} />)).not.toContain('Admin')
     expect(html(<ChainPicker chains={[other]} selected={other} admin={false} onPick={noop} onNew={noop} onClear={noop} />)).not.toContain('Admin')
-    expect(html(<ChainPicker chains={[other]} selected={other} admin={false} role="reader" onPick={noop} onNew={noop} onClear={noop} />)).toContain('You: Reader')
+    expect(html(<ChainPicker chains={[other]} selected={other} admin={false} role="reader" onPick={noop} onNew={noop} onClear={noop} />)).toContain('Current key: Reader')
     // the contracts say admin (whoever deployed it): Admin
-    expect(html(<ChainPicker chains={[other]} selected={other} admin onPick={noop} onNew={noop} onClear={noop} />)).toContain('You: Admin')
+    expect(html(<ChainPicker chains={[other]} selected={other} admin onPick={noop} onNew={noop} onClear={noop} />)).toContain('Current key: Admin')
     const err = html(<ChainDetail chain={other} me={me} error="Your key can’t read that chain. Ask its owner to add you." onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
     expect(err).toContain('role="alert"')
     expect(err).toContain('Your key can’t read that chain.')
@@ -95,6 +95,6 @@ describe('shared chains', () => {
     expect(h).toContain('Your key can’t read this chain any more.')
     expect(h).toContain('>Remove from this browser<')
     expect(h).not.toContain('Shared with you. It lives in the cloud.')
-    expect(h).not.toContain('You: ')
+    expect(h).not.toContain('Current key: ')
   })
 })

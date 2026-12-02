@@ -7,7 +7,7 @@ import { createWallets } from '@mychain/signer'
 import { memoryWallet } from '@mychain/signer/memory'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
-import { startWorker, wasm } from './harness'
+import { startWorker, wasm, sessionOf } from './harness'
 
 const A = privateKeyToAccount(keccak256(toBytes('kg-a')))
 const X = (n: number) => privateKeyToAccount(keccak256(toBytes(`kg-x${n}`))).address
@@ -28,7 +28,7 @@ beforeAll(async () => {
   const wallets = createWallets()
   wallets.register('this-browser', localWallet(keys, auto), 'This browser')
   wallets.register('teamw', team.wallet, 'Team wallet')
-  ws = await Workspace.open({ workerUrl: w.url, keys, me: A.address, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
+  ws = await Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, A.address), storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
   id = (await ws.deploy((await ws.createChain('kg', '')).id, { code: await w.issue() })).id
   await ws.setupIdentity(id)
 }, 120_000)

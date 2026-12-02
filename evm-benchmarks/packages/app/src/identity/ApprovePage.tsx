@@ -164,7 +164,7 @@ export function ApprovePage() {
   const r = box.request
 
   // chains with identity on, read one at a time (one passphrase prompt), once there's a request
-  // (a cancelled passphrase stops the read, to be retried; a locked "You" stops it until Sign in)
+  // (a cancelled passphrase stops the read, to be retried; no current key stops it until Sign in)
   const [chains, setChains] = useState<{ ws: Workspace; list?: Pickable[]; stopped?: string }>()
   const [tries, setTries] = useState(0)
   useEffect(() => {

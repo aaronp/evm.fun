@@ -108,8 +108,8 @@ on chain), and only then. Deploy sends the chain as it is: its dump and its Alia
 chain through that Aliases and the ChainAccess it points to, so `admins`, grants, sessions and identity carry over
 (ADR-0042). Root is the bootstrap case: the root admin creates it without a code.
 
-What a chain holds after `createChain` (workspace bootstrap): ChainAccess and Aliases, then `admins` (KeyGroup with the chosen
-key: the New chain form's Governed by, default "You"), `policy` (Policy), `keys` (KeyEntries), the rule chain WRITE to `admins`, the chosen key's entry (the chosen key signs it through its wallet; "You" only sends the block and
+What a chain holds after `createChain` (workspace bootstrap): ChainAccess and Aliases (in the same block Aliases lists itself as `aliases`, recipe `builtin:aliases`; plan 51, ADR-0047), then `admins` (KeyGroup with the chosen
+key: the New chain form's Governed by, default the current key), `policy` (Policy), `keys` (KeyEntries), the rule chain WRITE to `admins`, the chosen key's entry (the chosen key signs it through its wallet; the block is always sent by the current key, which
 is no admin unless chosen), and `ChainAccess.setAdmin(admins)`. "Set up identity" (`setupIdentity`) adds `me` (KeyGroup), `profile` and `sessions`, then
 `ChainAccess.setSessions`. Everything else (Token, Onboarding, HttpApi, more KeyGroups, market kinds) is installed from
 `apps/kinds.ts`.
@@ -119,18 +119,24 @@ is no admin unless chosen), and `ChainAccess.setAdmin(admins)`. "Set up identity
   **KeyGenerator** (make a key in an algorithm it lists) and a **KeyStore** (import a key); the app shows Generate and
   Import only when they exist. A wallet's label can be renamed on this device (localStorage); chains record its id, so nothing on chain changes. Principle: wallets hold keys and sign; a key's metadata (name, algorithm, wallet id,
   groups) lives on chain (Key Entries), never in the wallet.
+- **Current key** (plan 53, ADR-0049): one `SigningSession` (`@mychain/signer`: `{ key, wallet, grant, account }`) chosen
+  from any key in any wallet (profile menu → Current key; Sign in chooses it again). Every send, signed read and signature
+  the workspace makes goes through it; with none, reads and actions stop with `SignInNeeded`. Its grant is chain-wide
+  (`chain: '*'`, `contract: '*'`, `deploy`); choosing This browser's key is the consent, a popup wallet confirms on its own
+  screen. Authority stays in the contracts: the current key may do only what the chain's ChainAccess and Policy allow.
 - **Key**: an address; its metadata (name, algorithm, wallet id, added) is one entry in **Key Entries**. A key with no entry is unregistered.
 - **Key Entries** (plan 38): one per chain, guarded by the Policy; register, update, remove.
 - **KeyGroup**: member addresses only, no metadata. Each governs itself (`onlyMember` adds and removes); `admins` governs the chain through ChainAccess. It reports its first key, each add and each remove to its index, the chain's Aliases (plan 50, ADR-0045).
 - **Where a key is used** (plan 50, ADR-0045): Aliases keeps `groupsOf(key)`, written by the groups themselves (any contract can write; readers keep listed key groups only). With Key Entries' `has`/`entry`, the workspace's `keyUse(key)` answers per chain in two reads, whatever the number of groups or members; a This browser key's drawer shows it as **Used on**.
 - **Display metadata** (plan 42, ADR-0046): each Aliases entry has a JSON meta `{ label?, icon?, position? }` (`meta`/`setMeta`, chain admin only; `metas()` in `all()` order, kept by name). The workspace gives every `ContractView` its `meta` (`{}` on an older Aliases); the app shows the label wherever it names a contract (the alias stays the key for links and lookups), the icon (one of the app's type icons) on the card and title, and orders the grid and a collection's rows by position, then Aliases order.
+- **The Aliases app** (plan 51, ADR-0047): every chain's bootstrap (`setupTxs`/`setupLayout`, the same for a local chain, a cloud chain and root) registers Aliases in itself, so it is an ordinary installed contract (a kept name, no Uninstall). Its app is a table of every installed contract in display order with an edit drawer (label, icon, Move up / Move down within the table, Open, Uninstall), built on plan 42's `setMeta`, `move`, `labelOf` and `iconOf`. Chains made before it keep working without the card.
 - **Policy** (plan 38): rules `(contract, action) -> key set`; `admins` is its default. Only Key Entries and the Policy itself are guarded until plan 39.
 - **`admins` vs `me`**: `admins` is the chain's governing KeyGroup. `me` stops being an Aliases name and becomes the Profile's identity (plan 40); plan 38 leaves the `me`-alias code alone.
 - **Identity** (plan 39) is `not built (plan 39)`; **Profile** and **Sessions** are built: `onlyMe`, where `me` is a KeyGroup, installable on any chain.
 - **Key set**: anything answering `IAllows.allows(caller)`: KeyGroup, AllowList; later Session keys, any-of groups.
 - **Rule** (plan 35, Policy built in plan 38): a contract's action points at a key set. Policy also indexes rules by key set (`rulesFor`, plan 49, ADR-0044), so "what does this group control?" is one read and "who governs this contract?" is `ruleOf`.
 - **Links** (plan 49, ADR-0044): a key group's app lists what it controls (each contract linked to its app); a member's `Edit entry` opens Key entries on that key (`sel`), which offers Register for a key with no entry; a guarded contract's app says `Governed by <group>`, linked to the group. All are URL navigation (`app`, `sel`), no extra state.
-- **Contracts as apps** (plan 41, ADR-0038): the app's one list of contract **kinds** (`app/src/apps/kinds.ts`, ids = recipe ids) says what a chain can install and how an installed contract looks and opens. **Aliases is the inventory**: an installed app is an Aliases entry, its kind found by the entry's recipe (never by its name); an unknown recipe is Custom and opens on Read & write. Uninstall removes only the entry (the contract stays); the chain's own names (`me`, `admins`, `policy`, `keys`, `profile`, `sessions`) can't be removed.
+- **Contracts as apps** (plan 41, ADR-0038): the app's one list of contract **kinds** (`app/src/apps/kinds.ts`, ids = recipe ids) says what a chain can install and how an installed contract looks and opens. **Aliases is the inventory**: an installed app is an Aliases entry, its kind found by the entry's recipe (never by its name); an unknown recipe is Custom and opens on Read & write. Uninstall removes only the entry (the contract stays); the chain's own names (`aliases`, `me`, `admins`, `policy`, `keys`, `profile`, `sessions`) can't be removed.
 - Known overlaps (access-control audit card): ChainAccess's own `IKeyGroup` beside `IAllows`; AllowList and KeyGroup
   are both self-governing key lists; the app's off-chain contact "groups" are not key groups.
 

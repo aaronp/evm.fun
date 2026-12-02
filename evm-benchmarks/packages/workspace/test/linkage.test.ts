@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { hexToBytes, keccak256, toBytes, toFunctionSelector, toHex, zeroAddress, type Abi, type Hex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { KeyEntries, KeyGroup, Policy } from '@evmb/contracts'
+import { Aliases, KeyEntries, KeyGroup, Policy } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider, type KeyVault } from '@evmb/keys'
 import { MemoryFollowerStore, prepareChain } from '@evmb/node'
 import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, sha256Hex } from '../src'
-import { startWorker, wasm } from './harness'
+import { startWorker, wasm, sessionOf } from './harness'
 
 const A = privateKeyToAccount(keccak256(toBytes('ke-a')))
 const X = privateKeyToAccount(keccak256(toBytes('ke-x'))).address
@@ -15,10 +15,10 @@ let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 const storage = new MemoryWorkspaceStorage()
-const open = (k: KeyVault = keys) => {
+const open = async (k: KeyVault = keys) => {
   const wallets = createWallets()
   wallets.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }), 'This browser')
-  return Workspace.open({ workerUrl: w.url, keys: k, me: A.address, storage, wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
+  return Workspace.open({ workerUrl: w.url, sessions: await sessionOf(k, A.address), storage, wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
 }
 const salt = () => toHex(crypto.getRandomValues(new Uint8Array(32)))
 const builtin = async (name: string, k: { abi: Abi; bytecode: Hex }, id: string, args: unknown[]) =>
@@ -78,4 +78,14 @@ test('controls and governedBy on a new chain, a selector rule, a rule moved, an 
   // no policy on the chain
   expect(await ws.governedBy(await unbundled(), keysAt)).toBeNull()
   expect(await ws.controls(await unbundled(), adm)).toEqual([])
+}, 120_000)
+
+test('a selector rule on the chain\'s Aliases is named from its built-in ABI', async () => {
+  const ws = await open()
+  const { id } = await ws.createChain('lk-aliases', '')
+  const cs = await ws.contracts(id)
+  const at = (n: string) => cs.find((c) => c.name === n)!.address
+  const sel = toFunctionSelector(Aliases.abi.find((i) => i.type === 'function' && i.name === 'setMeta')!)
+  await ws.write(id, at('policy'), Policy.abi, 'setRule', [at('aliases'), sel, at('admins')])
+  expect((await ws.controls(id, at('admins'))).map((r) => `${r.alias}:${r.label}`)).toEqual(['aliases:setMeta', 'all contracts:write'])
 }, 120_000)

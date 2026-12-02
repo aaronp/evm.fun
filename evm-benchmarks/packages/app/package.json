@@ -20,6 +20,7 @@
     "@mychain/wallet-window": "workspace:*",
     "@replit/codemirror-lang-solidity": "^6.0.2",
     "codemirror": "^6.0.2",
+    "lucide": "^1.85.0",
     "react": "^19",
     "react-dom": "^19",
     "revm-wasm": "0.3.1",

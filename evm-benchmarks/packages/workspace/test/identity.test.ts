@@ -10,7 +10,7 @@ import { createWallets } from '@mychain/signer'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, OLD_CHAIN, Workspace, siteHash, type Install } from '../src'
 import v2 from '../../node/test/ChainAccess.v2.json'
-import { admin, adminKey, now, startWorker, wasm } from './harness'
+import { admin, adminKey, now, startWorker, wasm, sessionOf } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('id-a'), B = acct('id-b'), K = acct('id-k'), RB = acct('id-rb'), RC = acct('id-rc')
@@ -21,9 +21,9 @@ const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ p
 const storage = new MemoryWorkspaceStorage()
 // signs identity actions with the first key of `me` this store holds, without asking
 const wallets = () => { const ws = createWallets(); ws.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }), 'This browser'); return ws }
-const open = (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore(), wallets: wallets(), defaultWallet: 'this-browser' })
+const open = async (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, me), storage: s, wasm, followerStore: new MemoryFollowerStore(), wallets: wallets(), defaultWallet: 'this-browser' })
 /** The names every new chain starts with. */
-const BUNDLE = ['admins', 'policy', 'keys']
+const BUNDLE = ['aliases', 'admins', 'policy', 'keys']
 const newChain = async (a: Workspace) => (await a.deploy((await a.createChain('id', '')).id, { code: await w.issue() })).id
 /** B's raw setMetadata on `profile`, straight to the worker. */
 const bWrites = async (id: string, profile: Address) => {
@@ -116,8 +116,8 @@ describe('identity', () => {
     const old = crypto.randomUUID(), c = w.as(A.a)
     const deploy = (abi: unknown, bytecode: unknown, nonce: number, args?: unknown[]) =>
       A.a.signTransaction({ type: 'eip1559', chainId: 31337, nonce, data: encodeDeployData({ abi: abi as Abi, bytecode: bytecode as Hex, args } as never), gas: 3_000_000n, maxFeePerGas: 0n, maxPriorityFeePerGas: 0n })
-    // A's nonce after the dump's bootstrap (ChainAccess, Aliases, three installs, the rule, the entry, setAdmin)
-    const n = 11
+    // A's nonce after the dump's bootstrap (ChainAccess, Aliases, its self-register, three installs, the rule, the entry, setAdmin)
+    const n = 12
     const setup = [await deploy(v2.abi, v2.bytecode, n), await deploy(Aliases.abi, Aliases.bytecode, n + 1, [getContractAddress({ from: A.a.address, nonce: BigInt(n) })])]
     // the old ChainAccess and an Aliases on it, mined into the dump: the chain is served through them
     const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, blockEnv: { baseFeePerGas: 0n }, engine: await createRevmEngine({ wasm }) })

@@ -244,7 +244,7 @@ describe('deployChain', () => {
     await a.chain.registry.remove(a.chain.id)
     // a local block since: diverged, nothing changes until asked
     const b = await legacyDeploy()
-    await b.handle.send(await user.signTransaction({ type: 'eip1559', chainId: 31337, nonce: 3, to: B, value: 1n, gas: 21_000n, maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n }))
+    await b.handle.send(await user.signTransaction({ type: 'eip1559', chainId: 31337, nonce: 4, to: B, value: 1n, gas: 21_000n, maxFeePerGas: 2_000_000_000n, maxPriorityFeePerGas: 1_000_000_000n }))
     expect(await convertDeployed(b.chain.id, { registry: b.chain.registry, accounts: [user] })).toBe('diverged')
     expect(b.chain.registry.peek(b.chain.id)).toBe(b.handle)
     expect(b.handle.info.type).toBe('plain')

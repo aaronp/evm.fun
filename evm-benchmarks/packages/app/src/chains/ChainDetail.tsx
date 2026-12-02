@@ -69,7 +69,7 @@ export function ChainDetail(p: {
           <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13, color: C.muted }}>
             <span style={{ fontFamily: FONT.mono }}>{c.id}</span>
             {/* the chain's ChainAccess says I'm an admin (`admin`), else my role once its access is read */}
-            {(p.admin || p.role) && <span>You: {p.admin ? MY_ACCESS : roleLabel(p.role!)}</span>}
+            {(p.admin || p.role) && <span>Current key: {p.admin ? MY_ACCESS : roleLabel(p.role!)}</span>}
           </div>
         </div>
       </section>

@@ -8,7 +8,7 @@ import { createWallets, type Grant, type Wallet } from '@mychain/signer'
 import { memoryWallet } from '@mychain/signer/memory'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace, siteHash } from '../src'
-import { startWorker, wasm } from './harness'
+import { startWorker, wasm, sessionOf } from './harness'
 
 const acct = (n: string) => privateKeyToAccount(keccak256(toBytes(n)))
 // M: this browser's own key (o.me); X: the local wallet's key; B: keys acted on
@@ -48,7 +48,7 @@ beforeAll(async () => {
   wallets.register('w2', w2.wallet, 'Wallet two')
   // the default registered last: signers lists it first anyway
   wallets.register('local', localWallet(walletKeys, auto), 'This browser')
-  ws = await Workspace.open({ workerUrl: w.url, keys, me: M.address, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'local' })
+  ws = await Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, M.address), storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'local' })
 }, 120_000)
 afterAll(() => w.stop())
 
@@ -147,7 +147,7 @@ test('a wallet that denies: denied, nothing sent', async () => {
 
 test('a signature not 65 bytes from the grant\'s key: refused, nothing sent', async () => {
   const bad = { sig: async (_t: unknown, real: Hex) => real }
-  const c = counting(badSig.wallet, (g) => ({ ...g, signer: () => ({ key: g.key, sign: async (p, purpose) => bad.sig(p.typedData, await g.signer().sign(p, purpose)) }) }))
+  const c = counting(badSig.wallet, (g) => ({ ...g, signer: () => ({ key: g.key, sign: async (p, purpose) => bad.sig(p.kind === 'typed' ? p.typedData : undefined, await g.signer().sign(p, purpose)) }) }))
   wallets.register('badSig', c.wallet)
   const n = await sent()
   bad.sig = (t) => M.signTypedData(t as never)

@@ -4,7 +4,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
-import { startWorker, wasm, noWallets } from './harness'
+import { startWorker, wasm, noWallets, sessionOf } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('gm-a'), bob = acct('gm-bob').a.address, carol = acct('gm-carol').a.address, dave = acct('gm-dave').a.address
@@ -16,7 +16,7 @@ const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ p
 beforeAll(async () => {
   w = await startWorker()
   await keys.importKey(A.key)
-  a = await Workspace.open({ workerUrl: w.url, keys, me: A.a.address, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
+  a = await Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, A.a.address), storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
   id = (await a.deploy((await a.createChain('GM chain', '')).id, { code: await w.issue() })).id
   await a.grant(id, carol, 'read')
 })

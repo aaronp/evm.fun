@@ -64,6 +64,21 @@ test('local: revoke forgets the grant and refuses earlier signers', async () => 
   expect(((await signer.sign(action(r), 'p').then(() => undefined, (e: unknown) => e)) as WalletError).code).toBe('revoked')
 })
 
+test('local: the same grant handed out again survives a revoke of the older handle; revoking the latest revokes both', async () => {
+  const h = await setup('wallet', 'auto', async () => true, mapStore())
+  const r = req([h.held])
+  const old = await h.wallet.grant(r)
+  const again = await h.wallet.grant(r)
+  await old.revoke()
+  expect(((await old.signer().sign(action(r), 'p').then(() => undefined, (e: unknown) => e)) as WalletError).code).toBe('revoked')
+  expect(await again.signer().sign(action(r), 'p')).toMatch(/^0x[0-9a-fA-F]{130}$/)
+  expect(h.decides()).toBe(1) // still remembered
+  const signer = old.signer()
+  await again.revoke()
+  expect(((await again.signer().sign(action(r), 'p').then(() => undefined, (e: unknown) => e)) as WalletError).code).toBe('revoked')
+  expect(((await signer.sign(action(r), 'p').then(() => undefined, (e: unknown) => e)) as WalletError).code).toBe('revoked')
+})
+
 test('local: confirm returning false rejects denied', async () => {
   const h = await setup('wallet', 'confirm', async () => false)
   const r = req([h.held])
@@ -123,4 +138,29 @@ test('local: keys() carries the label the host gives', async () => {
   expect(await w.keys()).toEqual([{ address: h.held, label: 'Passkey' }, { address: other }])
   expect(w.generator).toBeUndefined()
   expect(w.store).toBeUndefined()
+})
+
+test('local: a remembered grant without deploy does not answer one asking for deploy', async () => {
+  const h = await setup('wallet', 'auto', async () => true, mapStore())
+  const r = req([h.held])
+  await h.wallet.grant(r)
+  const g = await h.wallet.grant({ ...r, deploy: true })
+  expect(h.decides()).toBe(2)
+  expect(g.scope.deploy).toBe(true)
+})
+
+test('local: confirm is shown the transaction or request it signs', async () => {
+  const seen: Payload[] = []
+  const persistence = new MemoryKeyPersistence()
+  const ks = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
+  const held = await ks.generate()
+  const w = localWallet(ks, { decide: async (_r, h) => ({ key: h[0]!, mode: 'wallet', policy: 'confirm' }), confirm: async (_r, p) => { seen.push(p); return true } })
+  const r = req([held])
+  const s = (await w.grant(r)).signer()
+  const tx: Payload = { kind: 'transaction', tx: { chainId: r.chainId, nonce: 0, to: r.contract as Address, data: '0x12345678', gas: '21000' } }
+  // a narrow grant's request carries its body (here empty, as a GET's)
+  const rq: Payload = { kind: 'request', request: { method: 'GET', target: '/chains/c/nonce', bodySha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', ts: '1', nonce: 'n', body: '' } }
+  await s.sign(tx, 'p')
+  await s.sign(rq, 'p')
+  expect(seen).toEqual([tx, rq])
 })

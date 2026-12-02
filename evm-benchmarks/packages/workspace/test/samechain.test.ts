@@ -9,7 +9,7 @@ import { createWallets } from '@mychain/signer'
 import { memoryWallet } from '@mychain/signer/memory'
 import { localWallet } from '@mychain/wallet-local'
 import { MemoryWorkspaceStorage, Workspace, type IdentityView } from '../src'
-import { admin, adminKey, now, startWorker, wasm } from './harness'
+import { admin, adminKey, now, startWorker, wasm, sessionOf } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('sc-a'), R = acct('sc-r'), K = acct('sc-k'), B = acct('sc-b')
@@ -17,11 +17,11 @@ let w: Awaited<ReturnType<typeof startWorker>>
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => 'pw' }) })
 const other = memoryWallet()
-const open = (me: Address) => {
+const open = async (me: Address) => {
   const wallets = createWallets()
   wallets.register('this-browser', localWallet(keys, { decide: async (_r, held) => ({ key: held[0]!, mode: 'wallet', policy: 'auto' }), confirm: async () => true }), 'This browser')
   wallets.register('other', other.wallet, 'Other')
-  return Workspace.open({ workerUrl: w.url, keys, me, storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
+  return Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, me), storage: new MemoryWorkspaceStorage(), wasm, followerStore: new MemoryFollowerStore(), wallets, defaultWallet: 'this-browser' })
 }
 let ws: Workspace, id: string, v: IdentityView
 
@@ -37,7 +37,7 @@ test('a local chain: setupIdentity installs me, profile and sessions and turns s
   v = await ws.setupIdentity(id)
   expect(v.on).toBe(true)
   expect(v.keys.map((k) => k.key)).toEqual([A.a.address])
-  expect((await ws.contracts(id)).map((c) => c.name)).toEqual(['admins', 'policy', 'keys', 'me', 'profile', 'sessions'])
+  expect((await ws.contracts(id)).map((c) => c.name)).toEqual(['aliases', 'admins', 'policy', 'keys', 'me', 'profile', 'sessions'])
   expect(await ws.identity(id)).toEqual(v)
 })
 

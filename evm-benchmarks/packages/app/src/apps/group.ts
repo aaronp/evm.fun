@@ -1,7 +1,6 @@
 // The Contracts grid's apps: one per single (by alias), one per multi-instance kind, and Other contracts for unknown recipes.
 import { byPosition, type ContractView } from '@evmb/workspace'
 import { plural } from '../chains/view'
-import { TYPES, type ContractType } from '../contracts/view'
 export { labelOf } from '../contracts/view'
 import { kindOf, type Kind, type Market } from './kinds'
 
@@ -15,9 +14,6 @@ export type Collection = { app: string; kind?: Kind; collection: ContractView[];
 const direct = (k?: Kind) => !!k && (!!k.single || k.id === 'onboarding')
 /** `c`'s app id: its alias when `direct`, a built-in's id, `market:<id>` (never a built-in id or alias), or `other`. */
 const appOf = (c: ContractView, k?: Kind) => (direct(k) ? c.name : !k ? 'other' : k.source === 'market' ? `market:${k.id}` : k.id)
-
-/** `c`'s icon: its meta's when a type icon id, else its kind's type (Custom without one). */
-export const iconOf = (c: ContractView, k?: Kind): ContractType => (c.meta.icon && Object.hasOwn(TYPES, c.meta.icon) ? c.meta.icon as ContractType : k?.type ?? 'Custom')
 
 /** The installed list as apps in display order (`byPosition`), each where its first contract sits; a collection's rows in the same order. */
 export function groupApps(installed: ContractView[], market?: Market): AppEntry[] {

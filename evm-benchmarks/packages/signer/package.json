@@ -4,14 +4,14 @@
   "type": "module",
   "description": "Wallet, grant and signer types, the cross-origin wallet protocol, a scope check and a conformance suite.",
   "scripts": {
-    "test": "bun test test/scope.test.ts && bun test test/protocol.test.ts && bun test test/conformance.test.ts && bun test test/wallets.test.ts",
+    "test": "bun test test/scope.test.ts && bun test test/protocol.test.ts && bun test test/conformance.test.ts && bun test test/wallets.test.ts && bun test test/session.test.ts && bun test test/client.test.ts",
     "build": "bun build ./src/index.ts ./src/conformance.ts ./src/memory.ts --outdir dist --splitting --target browser --packages external"
   },
   "peerDependencies": {
     "viem": "^2.58.1"
   },
   "exports": {
-    ".": { "bun": "./src/index.ts", "default": "./dist/index.js" },
+    ".": { "bun": "./src/index.ts", "workerd": "./src/index.ts", "worker": "./src/index.ts", "default": "./dist/index.js" },
     "./conformance": { "bun": "./src/conformance.ts", "default": "./dist/conformance.js" },
     "./memory": { "bun": "./src/memory.ts", "default": "./dist/memory.js" }
   },

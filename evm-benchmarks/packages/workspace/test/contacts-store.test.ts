@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
+import { createSessions, createWallets } from '@mychain/signer'
 import { MemoryWorkspaceStorage, Workspace } from '../src'
 
-const open = () => Workspace.open({ storage: new MemoryWorkspaceStorage() } as never)
+const open = () => Workspace.open({ storage: new MemoryWorkspaceStorage(), sessions: createSessions(createWallets()) } as never)
 const person = (name: string, extra = {}) => ({ kind: 'person' as const, name, source: 'manual' as const, keys: [], url: '', urlKeys: [], ...extra })
 const A = '0x' + 'a'.repeat(40), B = '0x' + 'b'.repeat(40)
 const reply = (body: string, status = 200) => (async () => new Response(body, { status })) as unknown as typeof fetch

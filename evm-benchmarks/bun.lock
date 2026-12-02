@@ -56,6 +56,7 @@
         "@mychain/wallet-window": "workspace:*",
         "@replit/codemirror-lang-solidity": "^6.0.2",
         "codemirror": "^6.0.2",
+        "lucide": "^1.85.0",
         "react": "^19",
         "react-dom": "^19",
         "revm-wasm": "0.3.1",
@@ -127,6 +128,7 @@
       "name": "@evmb/node",
       "dependencies": {
         "@evmb/contracts": "workspace:*",
+        "@mychain/signer": "workspace:*",
         "revm-wasm": "0.3.1",
         "viem": "^2.58.1",
         "webevm": "0.9.1",
@@ -756,6 +758,8 @@
     "lightningcss-win32-x64-msvc": ["lightningcss-win32-x64-msvc@1.33.0", "", { "os": "win32", "cpu": "x64" }, "sha512-OlEICDx/Xl0FqSp4bry8zFnCvGpig3Gl4gCquvYwHuqJKEC1+n9NgDniFvqHGmMv1ZkqDJrDqKKSykTDX+ehuA=="],
 
     "lru-cache": ["lru-cache@11.0.2", "", {}, "sha512-123qHRfJBmo2jXDbo/a5YOQrJoHF/GNQTLzQ5+IdK5pWpceK17yRc6ozlWd25FxvGKQbIUs91fDFkXmDHTKcyA=="],
+
+    "lucide": ["lucide@1.85.0", "", {}, "sha512-RwJ+Lf5OLKNfRGPTazsWwZhP8fgSYIjvX/hgcV7tTAneTngRpPFPytODYxmAkWlVw8h2TvFfCzMK2zWc63b8mw=="],
 
     "magic-string": ["magic-string@1.4.5", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.6.0" } }, "sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w=="],
 

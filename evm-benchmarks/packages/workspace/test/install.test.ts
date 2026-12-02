@@ -5,7 +5,9 @@ import { MintableToken } from '@evmb/contracts'
 import { BrowserKeyVault, MemoryKeyPersistence, passphraseProvider } from '@evmb/keys'
 import { MemoryFollowerStore } from '@evmb/node'
 import { MemoryWorkspaceStorage, Workspace, formatRecipe, parseRecipe, sha256Hex, validName, type Recipe } from '../src'
-import { startWorker, wasm, noWallets } from './harness'
+import { createNode } from 'webevm'
+import { createRevmEngine } from 'webevm/revm'
+import { startWorker, wasm, noWallets, sessionOf } from './harness'
 
 const acct = (n: string) => { const key = keccak256(toBytes(n)); return { key, a: privateKeyToAccount(key) } }
 const A = acct('in-a'), B = acct('in-b'), W = acct('in-w')
@@ -14,7 +16,7 @@ let prompts = 0
 const persistence = new MemoryKeyPersistence()
 const keys = new BrowserKeyVault({ persistence, provider: passphraseProvider({ persistence, ask: async () => (prompts++, 'pw') }) })
 const storage = new MemoryWorkspaceStorage()
-const open = (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, keys, me, storage: s, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
+const open = async (me: Address, s = storage) => Workspace.open({ workerUrl: w.url, sessions: await sessionOf(keys, me), storage: s, wasm, followerStore: new MemoryFollowerStore(), ...noWallets })
 let recipe: string
 /** A creation that leaves no code, so its register reverts with `no contract`. */
 const empty = { name: 'empty', abi: [] as Abi, bytecode: '0x00' as const, args: [], recipe: '' }
@@ -54,7 +56,7 @@ describe('recipes', () => {
 })
 
 /** The names every new chain starts with. */
-const BUNDLE = ['admins', 'policy', 'keys']
+const BUNDLE = ['aliases', 'admins', 'policy', 'keys']
 
 describe('install on a local chain', () => {
   test('installs MintableToken: listed with its recipe; the record has by = me and aliases', async () => {
@@ -101,6 +103,30 @@ describe('install on a local chain', () => {
   })
 })
 
+test('a bare local chain\'s first install sets up ChainAccess and Aliases, which lists itself', async () => {
+  const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
+  const dump = await node.dumpState()
+  await node.dispose()
+  const id = crypto.randomUUID()
+  await storage.save({ id, name: 'bare', desc: '', createdAt: Date.now(), status: 'local', dump })
+  const a = await open(A.a.address)
+  await a.install(id, token())
+  const cs = await a.contracts(id)
+  expect(cs.map((c) => c.name)).toEqual(['aliases', 'token'])
+  expect(cs[0]!.address).toBe(a.chains().find((c) => c.id === id)!.aliases!)
+})
+
+test('a bare local chain refuses the name aliases (its first install lists Aliases as aliases)', async () => {
+  const node = await createNode({ chainId: 31337, computeStateRoot: true, miningConfig: { type: 'manual' }, engine: await createRevmEngine({ wasm }) })
+  const dump = await node.dumpState()
+  await node.dispose()
+  const id = crypto.randomUUID()
+  await storage.save({ id, name: 'bare-2', desc: '', createdAt: Date.now(), status: 'local', dump })
+  const a = await open(A.a.address)
+  await expect(a.install(id, token('aliases'))).rejects.toThrow('name taken')
+  expect(a.chains().find((c) => c.id === id)!.aliases).toBeUndefined()
+})
+
 describe('uninstall', () => {
   const names = async (a: Workspace, id: string) => (await a.contracts(id)).map((c) => c.name)
   test('local: removes only the entry; kept and unknown names are refused', async () => {
@@ -110,6 +136,7 @@ describe('uninstall', () => {
     keys.lock()
     prompts = 0
     await expect(a.uninstall(id, 'keys')).rejects.toThrow("keys can't be removed")
+    await expect(a.uninstall(id, 'aliases')).rejects.toThrow("aliases can't be removed")
     expect(prompts).toBe(0)
     await expect(a.uninstall(id, 'nope')).rejects.toThrow('no such contract')
     await a.uninstall(id, 'token')

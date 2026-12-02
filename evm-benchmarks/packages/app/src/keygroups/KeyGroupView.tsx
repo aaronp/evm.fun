@@ -164,7 +164,7 @@ export function KeyGroupMembers(p: {
         <SignWith options={signers} value={signWith} onChange={setBy} />
       </div>
       <Table rows={keys} empty="No keys." add={add} onSelect={(k) => p.onSel(k.key.toLowerCase())} selected={(k) => k === open} columns={[
-        { title: 'Name', cell: (k) => <><span style={{ fontSize: 14, ...(k.registered === false ? { color: C.muted } : { fontWeight: 600 }) }}>{k.name}</span>{same(k.key, p.me) && <span style={chip}>This device</span>}</> },
+        { title: 'Name', cell: (k) => <><span style={{ fontSize: 14, ...(k.registered === false ? { color: C.muted } : { fontWeight: 600 }) }}>{k.name}</span>{same(k.key, p.me) && <span style={chip}>Current key</span>}</> },
         { title: 'Key', cell: (k) => <span title={k.key}><EditEntry chainId={p.chainId} k={k.key} onGo={p.onEditEntry}><span style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(k.key)}</span></EditEntry></span> },
         { title: 'Wallet', cell: (k) => { const w = p.walletId?.(k); return w ? <WalletLink id={w}>{p.walletLabel(k)}</WalletLink> : p.walletLabel(k) } },
         { title: 'Added', cell: (k) => addedOn(k.addedAt) },
@@ -206,7 +206,7 @@ export function MemberDetail(p: {
         {alert(error)}
       </>} />
     {dialog === 'confirm' && p.me && (
-      <Modal title="Remove this device’s key?" intro={ownKeyConfirm(p.chain, p.me, remove).intro}
+      <Modal title="Remove the current key?" intro={ownKeyConfirm(p.chain, p.me, remove).intro}
         cancelLabel="Keep it" confirmLabel="Remove" canConfirm={!busy} canClose={!busy} error={error} onConfirm={() => run(remove)} onClose={done} />
     )}
     {dialog === 'edit' && entry && <EditKeyModal entry={entry} wallets={p.wallets} onClose={done}
