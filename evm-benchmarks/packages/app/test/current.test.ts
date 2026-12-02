@@ -2,7 +2,7 @@
 // This browser's key; Sign in chooses it again; a This browser key that locks drops the session (Sign in).
 import { describe, expect, test } from 'bun:test'
 import type { Address } from 'viem'
-import { createSessions, createWallets } from '@mychain/signer'
+import { WalletError, createSessions, createWallets } from '@mychain/signer'
 import { memoryWallet } from '@mychain/signer/memory'
 import { CURRENT_SCOPE, currentKey } from '../src/keys/current'
 
@@ -85,4 +85,26 @@ describe('current key', () => {
     await expect(t.c.choose({ wallet: 'simple-wallet', key: '0x0000000000000000000000000000000000000001' as Address })).rejects.toMatchObject({ code: 'not-found' })
     expect(t.sessions.current()?.key).toBe(t.here)
   })
+})
+
+test('a popup wallet that closes clears the current session (Sign in shows); choosing its key again works', async () => {
+  const popup = memoryWallet()
+  let closed = false
+  const wallets = createWallets()
+  wallets.register('simple-wallet', { ...popup.wallet, grant: async (r) => {
+    const g = await popup.wallet.grant(r)
+    return { ...g, signer: () => ({ key: g.key, sign: (p, why) => (closed ? Promise.reject(new WalletError('unavailable')) : g.signer().sign(p, why)) }) }
+  } }, 'Simple wallet')
+  const sessions = createSessions(wallets)
+  const changes: unknown[] = []
+  sessions.onChange((s) => changes.push(s?.key))
+  const c = currentKey({ sessions, local: 'this-browser', prime: () => {}, unlock: async () => {}, isOpen: async () => true })
+  const s = await c.choose({ wallet: 'simple-wallet', key: popup.held })
+  closed = true
+  await expect(s.account.signTypedData({ domain: { chainId: 31337 }, types: { A: [{ name: 'x', type: 'uint256' }] }, primaryType: 'A', message: { x: 1n } })).rejects.toBeInstanceOf(WalletError)
+  expect(sessions.current()).toBeUndefined() // the app's signedIn follows onChange: false, so Sign in shows
+  expect(changes).toEqual([popup.held, undefined])
+  closed = false
+  await c.choose({ wallet: 'simple-wallet', key: popup.held })
+  expect(sessions.current()?.key).toBe(popup.held)
 })

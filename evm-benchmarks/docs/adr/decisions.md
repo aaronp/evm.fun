@@ -2624,6 +2624,8 @@ Approach A. Claude's calls:
 - One signing path for every key; the workspace no longer imports `@evmb/keys`.
 - A chain-wide grant on chainId 31337 signs a transaction for any mychain chain, and even a narrow transaction grant isn't bound to one chain (R101, with R56).
 - A Key entry made by `setupChain` has no public key; `createChain`'s has one.
+- Request auth (final review ruling): the `request` payload may carry its `body`, which the wallet hashes against `bodySha256`. A narrow grant (`contract` not `'*'`) signs only `GET /chains/<chain>/nonce`, `POST /chains/<chain>/submit` and `POST /chains/<chain>/call` whose body's `to` is its contract, and needs the body; a `'*'` grant reads everything its key can (R101). The seam: `signRequest(account, …)` calls `account.signAuth({ …fields, body })` when the account has it (a session's account does), else `signMessage`; `chainClient`, `workerRequest` and `NodeClient` all sign through `signRequest`, so they send the body unchanged.
+- A current session whose wallet refuses `unavailable`, `revoked` or `not-found` is cleared (Sign in shows); a window wallet's grant lives in the popup that made it, so once that closes its signer rejects `unavailable` without reopening (no `window.open` outside a click).
 - Switching keys closes open dialogs and drawers; navigation (in the URL) stays.
 - Design `docs/superpowers/specs/2026-12-01-signing-session-design.md`, plan `docs/superpowers/plans/2026-12-01-plan53-signing-session.md`.
 - approver: Aaron, for the design and approach A, and for the rulings listed under People. The calls listed as Claude's above are Claude's, not approved by Aaron.

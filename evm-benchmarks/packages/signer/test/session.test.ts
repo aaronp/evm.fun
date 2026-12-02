@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { parseTransaction, recoverMessageAddress, recoverTransactionAddress, recoverTypedDataAddress, type Address, type Hex } from 'viem'
-import { createSessions, createWallets, requestMessage, WalletError, type GrantRequest, type SigningSession } from '../src/index'
+import { authMessage, createSessions, createWallets, requestMessage, signRequest, WalletError, type GrantRequest, type SigningSession } from '../src/index'
 import { memoryWallet } from '../src/memory'
 
 const contract: Address = '0x00000000000000000000000000000000000000c0'
@@ -23,7 +23,8 @@ const same = (a: string, b: string) => expect(a.toLowerCase()).toBe(b.toLowerCas
 
 test('requestMessage is the worker auth message, and a request signature recovers to the key', async () => {
   const { sessions, narrow, h } = setup()
-  const s = await sessions.choose('m', narrow)
+  // signMessage carries no body: only a chain-wide grant signs it
+  const s = await sessions.choose('m', { ...narrow, contract: '*' })
   const message = `cf-chain v1\nPOST /chains/c1/submit\n${SHA}\n1700000000\nn-1`
   expect(requestMessage({ method: 'POST', target: '/chains/c1/submit', bodySha256: SHA, ts: '1700000000', nonce: 'n-1' })).toBe(message)
   const sig = await s.account.signMessage({ message })
@@ -177,4 +178,37 @@ test('createSessions: a revoke that fails is ignored', async () => {
   await tick()
   expect(tried).toBe(1)
   expect(sessions.current()).toBeUndefined()
+})
+
+test('a narrow session signs request auth through signRequest, with the body: nonce, submit, a call to its contract; nothing else', async () => {
+  const { sessions, narrow, h } = setup()
+  const s = await sessions.choose('m', narrow)
+  const ok = async (method: string, path: string, body: string) => {
+    const url = new URL(path, 'http://w')
+    const a = await signRequest(s.account, method, url, body)
+    same(await recoverMessageAddress({ message: await authMessage(method, url, body, a.ts, a.nonce), signature: a.sig }), h.held)
+  }
+  await ok('GET', '/chains/c1/nonce', '')
+  await ok('POST', '/chains/c1/submit', JSON.stringify({ txs: [] }))
+  await ok('POST', '/chains/c1/call', JSON.stringify({ to: contract, data: '0x12' }))
+  for (const [m, p, b] of [['POST', '/chains/c1/call', JSON.stringify({ to: other, data: '0x12' })], ['GET', '/chains/c1', ''], ['GET', '/chains/c1/blocks?after=1', '']])
+    await rejects(signRequest(s.account, m!, new URL(p!, 'http://w'), b!), 'out-of-scope')
+  // the message alone (no body) is refused for a narrow grant
+  await rejects(s.account.signMessage({ message: `cf-chain v1\nGET /chains/c1/nonce\n${SHA}\n1\nn` }), 'out-of-scope')
+})
+test('createSessions: a session whose wallet refuses unavailable, revoked or not-found is cleared; out-of-scope keeps it', async () => {
+  for (const code of ['unavailable', 'revoked', 'not-found'] as const) {
+    const { h, wallets, sessions, narrow } = setup()
+    let dead = false
+    wallets.register('p', { ...h.wallet, grant: async (r) => { const g = await h.wallet.grant(r); return { ...g, signer: () => ({ key: g.key, sign: (p, why) => (dead ? Promise.reject(new WalletError(code)) : g.signer().sign(p, why)) }) } } })
+    const seen: unknown[] = []
+    sessions.onChange((x) => seen.push(x))
+    const s = await sessions.choose('p', narrow)
+    await rejects(s.account.signTransaction({ type: 'eip1559', chainId: 31337, nonce: 0, to: other, data: '0x12345678', gas: 1n }), 'out-of-scope')
+    expect(sessions.current()).toBe(s)
+    dead = true
+    await rejects(s.account.signTransaction({ type: 'eip1559', chainId: 31337, nonce: 0, to: contract, data: '0x12345678', gas: 1n }), code)
+    expect(sessions.current()).toBeUndefined()
+    expect(seen).toEqual([s, undefined])
+  }
 })

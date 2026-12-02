@@ -151,10 +151,10 @@ describe('chains', () => {
     const d = html(<ChainDetail chain={chain({ status: 'deployed', deployedAt: Date.now() })} admin onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
     expect(d).toContain('Deployed and syncing')
     expect(d).toContain('Deployed just now')
-    expect(d).toContain('You: Admin')
+    expect(d).toContain('Current key: Admin')
   })
 
-  test('unfinished: Retry whoever sent the deploy; a non-admin (from the contracts) sees it disabled with the chain\'s reason; You: Admin only from the contracts', () => {
+  test('unfinished: Retry whoever sent the deploy; a non-admin (from the contracts) sees it disabled with the chain\'s reason; Current key: Admin only from the contracts', () => {
     const sue = '0x5B38Da6a701c568545dCfcB03FcB875f56beddC4', bob = '0xAb8483F64d9C6d1EcF9b849Ae677dD3315835cb2'
     const why = 'Only members of admins can add here.'
     const u = (admin?: boolean) => html(<ChainDetail chain={chain({ status: 'unfinished', error: 'network', by: sue as never })} me={bob} admin={admin} refusal={admin === false ? why : undefined} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
@@ -165,8 +165,8 @@ describe('chains', () => {
     expect(u(false)).toMatch(/<button[^>]*disabled=""[^>]*title="Only members of admins can add here\."[^>]*>Retry</)
     expect(u(true)).not.toMatch(/<button[^>]*disabled[^>]*>Retry</)
     expect(u()).not.toMatch(/<button[^>]*disabled[^>]*>Retry</)
-    expect(u(false)).not.toContain('You: Admin')
-    expect(u(true)).toContain('You: Admin')
+    expect(u(false)).not.toContain('Current key: Admin')
+    expect(u(true)).toContain('Current key: Admin')
     // Deploy chain… the same way
     const l = html(<ChainDetail chain={chain()} admin={false} refusal={why} onSave={async () => {}} onDeploy={noop} onRetry={noop} />)
     expect(l).toMatch(/<button[^>]*disabled=""[^>]*title="Only members of admins can add here\."[^>]*>Deploy chain…</)

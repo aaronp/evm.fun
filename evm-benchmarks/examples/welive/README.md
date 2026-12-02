@@ -12,4 +12,8 @@ Local test page that plays an external site asking for a session (plans 29, 53).
 8. A write to any other contract is refused by the wallet before anything reaches the worker: in the page's console run `welive.write('<address>')` with the address of the chain's `profile` (from the app's contract list). The page shows `wallet refused: out-of-scope` (with the wallet's words, if any). `welive.write(to, data)` signs `data` (default `set("a", "1")`) to `to` through the session.
 9. Forget revokes the wallet grant and drops the app's reply. Revoke the session in the app and Set is refused by the worker.
 
+A wallet key approved for welive's Session is bound to this site (its `siteHash` is this origin's and the key's): the chain's Session refuses the same key for a second site, so an approval asked for it there reverts (`key belongs to another site`). Use another key for another site.
+
+The wallet grant is narrow, so it signs the worker's request auth only for what the page needs: this chain's `nonce`, `submit`, and a `call` to the store itself, each with its body attached for the wallet to check (ADR-0049).
+
 The page speaks the v1 messages in `packages/app/README.md`; refusals are shown as the worker words them. The worker's CORS allows localhost only (risk R87).

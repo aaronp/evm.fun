@@ -72,7 +72,7 @@ export function ChainPicker(p: { chains: ChainRecord[]; selected?: ChainRecord; 
               <span style={{ fontSize: 17, fontWeight: 600, whiteSpace: 'nowrap' }}>{c.name}</span>
               <span style={badge(c.status)}>{STATUS[c.status].label}</span>
             </span>
-            {(mine || p.role) && <span style={{ fontSize: 13, color: C.muted, whiteSpace: 'nowrap' }}>You: {mine ? MY_ACCESS : roleLabel(p.role!)}</span>}
+            {(mine || p.role) && <span style={{ fontSize: 13, color: C.muted, whiteSpace: 'nowrap' }}>Current key: {mine ? MY_ACCESS : roleLabel(p.role!)}</span>}
           </span>
           {chevron(16, C.muted)}
         </button>

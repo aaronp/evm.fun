@@ -34,12 +34,19 @@ describe('shell', () => {
   test('profile menu: the Current key, the other keys in every wallet to use, unread popup wallets, and Lock; keys are generated and imported in Wallets', () => {
     expect(html(<ProfileMenu {...profile()} />)).not.toContain('role="menu"')
     const keys = [{ wallet: 'this-browser', label: 'This browser', key: me }, { wallet: 'simple-wallet', label: 'Simple wallet', key: other }]
-    const h = html(<ProfileMenu {...profile({ open: true, meLabel: 'This browser', keys, unread: [{ id: 'other', label: 'Other' }], onRead: noop })} />)
+    const h = html(<ProfileMenu {...profile({ open: true, meWallet: 'this-browser', meLabel: 'This browser', keys, unread: [{ id: 'other', label: 'Other' }], onRead: noop })} />)
     const items = [...h.matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map((m) => m[1])
     expect(items).toEqual(['Use 0xaBcD…9999 · Simple wallet', 'Keys in Other…', 'Lock'])
     expect(h).toContain('Current key')
     expect(h).toContain('0x1234…5678 · This browser')
     expect(h).not.toContain('>You<')
+  })
+
+  test('profile menu: the current key is left out by wallet and address; signed out it can be chosen again', () => {
+    const keys = [{ wallet: 'this-browser', label: 'This browser', key: me }, { wallet: 'simple-wallet', label: 'Simple wallet', key: me }]
+    const items = (o: Partial<ProfileProps>) => [...html(<ProfileMenu {...profile({ open: true, keys, meWallet: 'this-browser', ...o })} />).matchAll(/role="menuitem"[^>]*>([^<]*)</g)].map((m) => m[1])
+    expect(items({})).toEqual(['Use 0x1234…5678 · Simple wallet', 'Lock'])
+    expect(items({ signedIn: false })).toEqual(['Use 0x1234…5678 · This browser', 'Use 0x1234…5678 · Simple wallet', 'Lock'])
   })
 
   test('app bar offers Sign in only while signed out', () => {

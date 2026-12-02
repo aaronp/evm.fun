@@ -27,7 +27,7 @@ describe('Sign in chooses a key', () => {
   const A = '0x00000000000000000000000000000000000000a1', B = '0x00000000000000000000000000000000000000b2', P = '0x00000000000000000000000000000000000000c3'
   const keys = [{ wallet: 'this-browser', label: 'This browser', key: A }, { wallet: 'this-browser', label: 'This browser', key: B }, { wallet: 'simple-wallet', label: 'Simple wallet', key: P }] as const
   const props = (o: Partial<Parameters<typeof KeyChooser>[0]> = {}) => ({
-    rows: chooserRows([...keys], { wallet: 'simple-wallet', key: P }), sel: 0, protections: { [A]: 'Passphrase', [B]: 'No protection' },
+    rows: chooserRows([...keys], { wallet: 'simple-wallet', key: P }), selected: undefined as { wallet: string; key: string } | undefined, protections: { [A]: 'Passphrase', [B]: 'No protection' },
     onSelect: () => {}, onChoose: () => {}, onClose: () => {}, onWallets: () => {}, ...o,
   })
 
@@ -46,11 +46,26 @@ describe('Sign in chooses a key', () => {
     expect(rows[1]).not.toMatch(/checked=""/)
   })
 
+  test('the selection is a key, not a row: it stays on that key when the list changes while open; gone, the first row', () => {
+    const checked = (p: ReturnType<typeof props>) => [...renderToString(<KeyChooser {...p} />).matchAll(/<label[^>]*>(.*?)<\/label>/g)]
+      .map((m) => m[1]!).find((r) => /checked=""/.test(r))
+    const sel = { wallet: 'this-browser', key: B }
+    expect(checked(props({ selected: sel }))).toContain('0x0000…00b2')
+    // a key added at the front (a new popup key read) moves B down a row: still B
+    const more = chooserRows([{ wallet: 'other', label: 'Other', key: '0x00000000000000000000000000000000000000d4' }, ...keys], { wallet: 'simple-wallet', key: P })
+    expect(checked(props({ rows: more, selected: sel }))).toContain('0x0000…00b2')
+    const chosen: unknown[] = []
+    ;(KeyChooser(props({ rows: more, selected: sel, onChoose: (k) => chosen.push(k) })) as ReactElement<{ onConfirm(): void }>).props.onConfirm()
+    expect(chosen).toEqual([sel])
+    // B removed: the first row (the last used)
+    expect(checked(props({ rows: more.filter((k) => k.key !== B), selected: sel }))).toContain('0x0000…00c3')
+  })
+
   test('Sign in chooses the selected key and its wallet; no keys: a link to Wallets', () => {
     const chosen: unknown[] = []
     const modal = (p: ReturnType<typeof props>) => KeyChooser(p) as ReactElement<{ onConfirm(): void; canConfirm: boolean }>
     modal(props({ onChoose: (k) => chosen.push(k) })).props.onConfirm()
-    modal(props({ sel: 2, onChoose: (k) => chosen.push(k) })).props.onConfirm()
+    modal(props({ selected: { wallet: 'this-browser', key: B }, onChoose: (k) => chosen.push(k) })).props.onConfirm()
     expect(chosen).toEqual([{ wallet: 'simple-wallet', key: P }, { wallet: 'this-browser', key: B }])
     const none = props({ rows: [] })
     expect(modal(none).props.canConfirm).toBe(false)

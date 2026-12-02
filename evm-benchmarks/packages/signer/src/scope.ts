@@ -1,6 +1,6 @@
-import { decodeFunctionData, parseAbi, type Hex } from 'viem'
+import { decodeFunctionData, parseAbi, sha256, toBytes, type Hex } from 'viem'
 import { isRequest } from './protocol'
-import type { Grant, Payload, Scope } from './types'
+import type { Grant, Payload, RequestJson, Scope } from './types'
 
 // Session.approve, local so this package never imports @evmb/contracts
 const SESSION_APPROVE = parseAbi(['function approve(address key, bytes32 siteHash, uint64 expiry, bool chainWrite, (address target, bool read, bool write)[] grants)'])
@@ -25,8 +25,25 @@ function targetOk(scope: Scope, target: string): boolean {
 }
 
 /**
+ * A narrow grant's (`contract` not `'*'`) request: only what signing for its contract needs, with the body to check: `GET
+ * /chains/<chain>/nonce`, `POST /chains/<chain>/submit` (its txs are each signed in scope), and `POST /chains/<chain>/call`
+ * whose body's `to` is the contract. A `'*'` grant reads everything its key can (targetOk).
+ */
+function narrowOk(scope: Scope, r: RequestJson): boolean {
+  if (r.body === undefined || scope.chain === '*') return false
+  const at = (end: string) => r.target === `/chains/${scope.chain}/${end}`
+  if (r.method === 'GET') return at('nonce')
+  if (r.method !== 'POST') return false
+  if (at('submit')) return true
+  if (!at('call')) return false
+  try { const b = JSON.parse(r.body) as { to?: unknown }; return same(b?.to, scope.contract as string) } catch { return false }
+}
+const bodyOk = (r: RequestJson) => r.body === undefined || sha256(toBytes(r.body)).slice(2) === r.bodySha256
+
+/**
  * Whether `p` is something a `mode` grant over `scope` may sign. An Action: its domain and inner call bind to the scope.
- * A transaction: its chainId, its `to` (none = a deploy, needs `deploy`) and selector. A request: its target's chain.
+ * A transaction: its chainId, its `to` (none = a deploy, needs `deploy`) and selector. A request: its target's chain, a
+ * body given hashing to `bodySha256`, and for a narrow grant only nonce, submit and a call to its contract (narrowOk).
  * Session mode signs only a Session.approve Action, and never under a `'*'` scope.
  */
 export function inScope(scope: Scope, mode: Grant['mode'], p: Payload): boolean {
@@ -37,7 +54,8 @@ export function inScope(scope: Scope, mode: Grant['mode'], p: Payload): boolean 
     if (tx.to === undefined) return scope.deploy === true
     return contractOk(scope, tx.to) && selectorOk(scope, tx.data)
   }
-  if (p.kind === 'request') return isRequest(p.request) && targetOk(scope, p.request.target)
+  if (p.kind === 'request') return isRequest(p.request) && bodyOk(p.request) && targetOk(scope, p.request.target)
+    && (scope.contract === '*' || narrowOk(scope, p.request))
   if (p.kind !== 'typed') return false
   const { domain, message, types, primaryType } = p.typedData
   if (primaryType !== 'Action' || Object.keys(types).join() !== 'Action' || JSON.stringify(types.Action) !== ACTION) return false

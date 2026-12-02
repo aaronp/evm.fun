@@ -249,3 +249,21 @@ test('a popup closed while a transaction or request awaits its confirm rejects u
     expect(await p.catch(e => (e as WalletError).code)).toBe('unavailable')
   }
 })
+
+test("a grant's signer whose popup closed rejects unavailable without reopening it (no window.open outside a click)", async () => {
+  const h = memoryWallet()
+  let opened = 0
+  let current: ReturnType<typeof memoryLinks>
+  const w = windowWallet(async () => {
+    opened++
+    current = memoryLinks(APP, WALLET)
+    serveWallet(h.wallet, current.wallet)
+    return current.client
+  })
+  const g = await w.grant(grantRequest([h.held]))
+  current!.client.close()
+  const tx = { kind: 'transaction', tx: { chainId: 31337, nonce: 0, to: g.scope.contract, data: '0x12345678', gas: '21000' } } as const
+  expect(await g.signer().sign(tx as never, 'p').catch((e) => (e as WalletError).code)).toBe('unavailable')
+  await g.revoke() // gone with its window: nothing to ask
+  expect(opened).toBe(1)
+})

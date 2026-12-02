@@ -17,8 +17,11 @@ export type TypedDataJson = {
 }
 /** A transaction as the app sends it: eip1559, value 0, fees 0; `gas` a decimal string; no `to` is a deploy. */
 export type TxJson = { chainId: number; nonce: number; to?: Address; data: Hex; gas: string }
-/** The worker's request auth fields; the wallet builds the `cf-chain v1` message from them (`requestMessage`). */
-export type RequestJson = { method: string; target: string; bodySha256: string; ts: string; nonce: string }
+/**
+ * The worker's request auth fields; the wallet builds the `cf-chain v1` message from them (`requestMessage`). `body`: the
+ * request's body, so the wallet can check it hashes to `bodySha256` and see what it signs; a narrow grant needs it.
+ */
+export type RequestJson = { method: string; target: string; bodySha256: string; ts: string; nonce: string; body?: string }
 export type Payload =
   | { kind: 'typed'; typedData: TypedDataJson }
   | { kind: 'transaction'; tx: TxJson }

@@ -158,7 +158,8 @@ test('local: confirm is shown the transaction or request it signs', async () => 
   const r = req([held])
   const s = (await w.grant(r)).signer()
   const tx: Payload = { kind: 'transaction', tx: { chainId: r.chainId, nonce: 0, to: r.contract as Address, data: '0x12345678', gas: '21000' } }
-  const rq: Payload = { kind: 'request', request: { method: 'GET', target: '/chains/c/nonce', bodySha256: 'ab'.repeat(32), ts: '1', nonce: 'n' } }
+  // a narrow grant's request carries its body (here empty, as a GET's)
+  const rq: Payload = { kind: 'request', request: { method: 'GET', target: '/chains/c/nonce', bodySha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855', ts: '1', nonce: 'n', body: '' } }
   await s.sign(tx, 'p')
   await s.sign(rq, 'p')
   expect(seen).toEqual([tx, rq])

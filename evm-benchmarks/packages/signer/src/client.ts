@@ -1,6 +1,13 @@
 // A minimal chain client: the worker's request auth (moved from @evmb/node) and nonce, submit and call, so a site needs only viem.
 import { keccak256, toBytes, toFunctionSignature, type Abi, type AbiFunction, type Address, type Hex, type LocalAccount } from 'viem'
 import { requestMessage } from './protocol'
+import type { RequestJson } from './types'
+
+/**
+ * An account that may sign request auth from its fields and the body (`signAuth`), so a wallet can check what it signs; a
+ * session's account does (a narrow grant needs the body). Any other LocalAccount signs the message (`signMessage`).
+ */
+export type AuthAccount = LocalAccount & { signAuth?(r: RequestJson & { body: string }): Promise<Hex> }
 
 const AUTH_PARAMS = ['ts', 'nonce', 'sig']
 
@@ -20,11 +27,15 @@ export async function sha256Hex(s: string) {
 export const authMessage = async (method: string, url: URL, body: string, ts: string, nonce: string) =>
   requestMessage({ method, target: canonicalTarget(url), bodySha256: await sha256Hex(body), ts, nonce })
 
-/** EIP-191 personal_sign over the request's auth message, with a fresh ts and nonce. */
-export async function signRequest(account: LocalAccount, method: string, url: URL, body: string) {
+/**
+ * EIP-191 personal_sign over the request's auth message, with a fresh ts and nonce: through `account.signAuth` with the body
+ * when it has one (a session's account), else `signMessage`. The one seam every signed request goes through.
+ */
+export async function signRequest(account: AuthAccount, method: string, url: URL, body: string) {
   const ts = String(Math.floor(Date.now() / 1000))
   const nonce = crypto.randomUUID()
-  const sig = await account.signMessage({ message: await authMessage(method, url, body, ts, nonce) })
+  const r: RequestJson = { method, target: canonicalTarget(url), bodySha256: await sha256Hex(body), ts, nonce }
+  const sig = account.signAuth ? await account.signAuth({ ...r, body }) : await account.signMessage({ message: requestMessage(r) })
   return { ts, nonce, sig }
 }
 

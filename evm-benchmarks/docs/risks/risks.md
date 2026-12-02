@@ -1801,10 +1801,14 @@ Rating proposed — for Aaron. A key's wallet id is stored in KeyGroup's `signin
 
 Rating proposed by Claude, left for Aaron. Every mychain chain uses chainId 31337, and a transaction carries only its chainId, not the chain's name. So a grant's `chain` binds requests and salted Actions, but not transactions: a narrow transaction grant (one contract, some selectors) signs for that contract address on any mychain chain, and the current key's chain-wide grant (`chain: '*'`, `contract: '*'`, `deploy`) signs any transaction on any of them. A page holding such a grant could have the key sign transactions for a chain the user didn't mean, within what that key may do there. The same was already true of salt-less Actions. (plan 53, ADR-0049; see R56)
 
+A `'*'` grant also signs request auth for anything under `/chains` its key may reach: it reads everything that key can read (state, blocks, events) on every chain, and creates chains. A narrow grant signs only its chain's `nonce`, `submit`, and a `call` whose body's `to` is its contract, each with the body attached so the wallet checks it hashes to the signed `bodySha256` (plan 53 final review).
+
 ### Controls
 | Control | Type | Effectiveness |
 |---|---|---|
 | Authority stays in the contracts: a transaction does only what the chain's ChainAccess and Policy allow its sender | Preventive | Partial |
 | `'*'` scopes only in wallet mode, through the wallet's own decision (This browser: the user choosing the key; popup wallets confirm on their screen) | Preventive | Partial |
 | Sessions revoke the grants they drop; Lock clears the current session | Corrective | Partial |
+| Narrow grants sign request auth only for nonce, submit and a call to their contract, the body checked | Preventive | Effective |
 | A per-chain chainId (later, as R56) binds each transaction to one chain | Preventive | Full |
+

@@ -15,15 +15,17 @@ export const chooserRows = (keys: PickerKey[], last?: KeyPick): PickerKey[] => {
 }
 
 /**
- * The `Choose a key` modal: `rows` (chooserRows), `sel` the selected row (0: the last used), each with its wallet's name and,
+ * The `Choose a key` modal: `rows` (chooserRows), `selected` the selected key (a key, not a row, so it holds while the list
+ * changes; none or gone: the first row, the last used), each with its wallet's name and,
  * for This browser's, its protection (`protections`, by lowercase address). Sign in: `onChoose` that key (its own unlock runs
  * then, if it needs one). No keys: a link to Wallets.
  */
 export function KeyChooser(p: {
-  rows: PickerKey[]; sel: number; protections?: Record<string, string>
-  onSelect(i: number): void; onChoose(k: KeyPick): void; onClose(): void; onWallets(): void
+  rows: PickerKey[]; selected?: KeyPick; protections?: Record<string, string>
+  onSelect(k: KeyPick): void; onChoose(k: KeyPick): void; onClose(): void; onWallets(): void
 }) {
-  const k = p.rows[p.sel]
+  const sel = Math.max(0, p.rows.findIndex((r) => isLast(r, p.selected)))
+  const k = p.rows[sel]
   return (
     <Modal title="Choose a key" intro="Sign in with one of the keys on this device." confirmLabel="Sign in" canConfirm={!!k}
       onConfirm={() => { if (k) p.onChoose({ wallet: k.wallet, key: k.key }) }} onClose={p.onClose}>
@@ -34,7 +36,7 @@ export function KeyChooser(p: {
             const prot = p.protections?.[r.key.toLowerCase()], m = mechanismOfLabel(prot)
             return (
               <label key={`${r.wallet}|${r.key}`} className="hov" style={{ ...S.menuItem, display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' }}>
-                <input type="radio" name="key" checked={i === p.sel} onChange={() => p.onSelect(i)} />
+                <input type="radio" name="key" checked={i === sel} onChange={() => p.onSelect({ wallet: r.wallet, key: r.key })} />
                 <span title={r.key} style={{ fontFamily: FONT.mono, fontSize: 13 }}>{short(r.key)}</span>
                 <span style={{ fontSize: 13, color: C.muted }}>{r.label}</span>
                 {prot && <span style={{ display: 'inline-flex', gap: 4, alignItems: 'center', fontSize: 13, color: C.muted }}>{m && <ProtectionIcon m={m} size={14} />}{prot}</span>}

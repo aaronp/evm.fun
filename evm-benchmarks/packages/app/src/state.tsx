@@ -140,7 +140,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [signins, setSignins] = useState(0)
   const [walletKeys, setWalletKeys] = useState<Record<string, Address[]>>({})
   // the Sign in chooser, open: the selected row and This browser's keys' protection labels (by lowercase address)
-  const [chooser, setChooser] = useState<{ sel: number; protections?: Record<string, string> }>()
+  const [chooser, setChooser] = useState<{ selected?: KeyPick; protections?: Record<string, string> }>()
   const [notice, setNotice] = useState<Notice>()
   const answer = useRef<(p: string | null) => void>(undefined)
   const [protection, setProtectionState] = useState<Mechanism>(loadProtection)
@@ -305,7 +305,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (!next && current?.wallet === THIS_BROWSER && same(current.key, a)) { sessions.clear(); setCurrent(undefined) }
     },
     signIn: async () => {
-      setChooser({ sel: 0 })
+      setChooser({})
       const f = wallets.get(THIS_BROWSER)
       const ks = f.ok ? await f.wallet.keys().catch(() => []) : []
       const protections = Object.fromEntries(ks.flatMap((k) => (k.label ? [[k.address.toLowerCase(), k.label]] : [])))
@@ -320,8 +320,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       {children}
-      {chooser && <KeyChooser rows={chooserRows(known, current)} sel={chooser.sel} protections={chooser.protections}
-        onSelect={(sel) => setChooser((c) => c && { ...c, sel })} onClose={() => setChooser(undefined)}
+      {chooser && <KeyChooser rows={chooserRows(known, current)} selected={chooser.selected} protections={chooser.protections}
+        onSelect={(selected) => setChooser((c) => c && { ...c, selected })} onClose={() => setChooser(undefined)}
         // in the confirm click: a popup wallet is primed before any await
         onChoose={(p) => { setChooser(undefined); void choose(p) }}
         onWallets={() => {

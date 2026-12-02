@@ -3,9 +3,10 @@ import type { GrantRequest, Payload } from '../../packages/signer/src'
 function payloadLines(p: Payload): string[] {
   if (p.kind === 'transaction') {
     const { chainId, nonce, to, data, gas } = p.tx
+    // a deploy's data is init code, not a call: no function line
     return [
-      to ? `transaction to: ${to}` : 'transaction: deploy a contract',
-      `function: ${data.length >= 10 ? data.slice(0, 10) : '(none)'}`,
+      ...(to ? [`transaction to: ${to}`, `function: ${data.length >= 10 ? data.slice(0, 10) : '(none)'}`]
+        : [`transaction: deploy a contract (${(data.length - 2) / 2} bytes of init code)`]),
       `chain id: ${chainId}, nonce ${nonce}, gas ${gas}`,
     ]
   }

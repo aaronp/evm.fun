@@ -2,10 +2,11 @@
 import type { Address, Hex, LocalAccount, TransactionSerializable } from 'viem'
 import { toAccount } from 'viem/accounts'
 import { AUTH_VERSION, isRequest, requestMessage } from './protocol'
-import { WalletError, type Grant, type GrantRequest, type Payload, type TypedDataJson } from './types'
+import { WalletError, type Grant, type GrantRequest, type Payload, type RequestJson, type TypedDataJson } from './types'
 import type { Wallets } from './wallets'
 
-export type SigningSession = { key: Address; wallet: string; grant: Grant; account: LocalAccount }
+/** `account.signAuth` signs request auth with its body (`signRequest` uses it), so a narrow grant can check what it signs. */
+export type SigningSession = { key: Address; wallet: string; grant: Grant; account: LocalAccount & { signAuth(r: RequestJson & { body: string }): Promise<Hex> } }
 export interface Sessions {
   current(): SigningSession | undefined
   /** Asks `wallet` for one grant over `r`; on success it becomes the current session. A popup wallet must be primed in the click. */
@@ -41,7 +42,7 @@ function txPayload(t: TransactionSerializable): Payload {
 
 /**
  * signMessage signs only the worker's request auth: the message is parsed back into its fields and the wallet rebuilds it,
- * so `signRequest(account, …)` works unchanged while an arbitrary message is refused.
+ * while an arbitrary message is refused. It carries no body, so only a `'*'` grant signs it; `signRequest` uses `signAuth`.
  */
 function requestPayload(message: unknown): Payload {
   const lines = typeof message === 'string' ? message.split('\n') : []
@@ -58,9 +59,13 @@ const typedJson = (td: unknown): TypedDataJson => JSON.parse(JSON.stringify(td, 
 
 const revoke = (g?: Grant) => { if (g) Promise.resolve().then(() => g.revoke()).catch(() => {}) }
 
+/** A wallet's refusal that means the session can't sign again: its popup closed, its grant revoked or forgotten. */
+const DEAD = ['unavailable', 'revoked', 'not-found']
+
 /**
  * Only a later choose that succeeds (or a clear) supersedes an earlier one; a later one that fails doesn't. A grant that stops
- * being current (replaced, cleared, or a superseded choose's own) is revoked, its errors ignored.
+ * being current (replaced, cleared, or a superseded choose's own) is revoked, its errors ignored. A current session whose
+ * signer refuses `unavailable`, `revoked` or `not-found` is cleared (Sign in), so nothing keeps asking a dead wallet.
  */
 export function createSessions(wallets: Wallets): Sessions {
   let current: SigningSession | undefined
@@ -79,13 +84,16 @@ export function createSessions(wallets: Wallets): Sessions {
       const found = wallets.get(id)
       if (!found.ok) throw new WalletError('not-found', `no wallet ${id}`)
       const grant = await found.wallet.grant(r)
-      const sign = (p: Payload) => grant.signer().sign(p, r.purpose)
-      const account = toAccount({
+      const sign = (p: Payload) => grant.signer().sign(p, r.purpose).catch((e: unknown) => {
+        if (e instanceof WalletError && DEAD.includes(e.code) && current === s) set(++started)
+        throw e
+      })
+      const account = Object.assign(toAccount({
         address: grant.key.address,
         signMessage: async ({ message }) => sign(requestPayload(message)),
         signTransaction: async t => sign(txPayload(t)),
         signTypedData: async td => sign({ kind: 'typed', typedData: typedJson(td) }),
-      })
+      }), { signAuth: (q: RequestJson & { body: string }) => sign({ kind: 'request', request: q }) })
       const s: SigningSession = { key: grant.key.address, wallet: id, grant, account }
       if (n > applied) set(n, s)
       else revoke(grant) // superseded while in flight: returned to its caller, but never current

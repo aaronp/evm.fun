@@ -33,7 +33,7 @@ export const AUTH_VERSION = 'cf-chain v1'
 // each field confined to its line of the auth message: no field can add or shift a line
 const REQUEST = { method: re(/^[A-Z]+$/), target: re(/^\/[\x21-\x7e]*$/), bodySha256: re(/^[0-9a-f]{64}$/), ts: re(/^\d+$/), nonce: re(/^[\x21-\x7e]+$/) }
 /** Whether `r` holds well-formed request auth fields. */
-export const isRequest = (r: unknown): r is RequestJson => obj(r) && Object.entries(REQUEST).every(([k, ok]) => ok(r[k]))
+export const isRequest = (r: unknown): r is RequestJson => obj(r) && Object.entries(REQUEST).every(([k, ok]) => ok(r[k])) && opt(r.body, str)
 /** The worker's request auth message (packages/node/src/auth.ts), signed with EIP-191 personal_sign. */
 export function requestMessage(r: RequestJson): string {
   if (!isRequest(r)) throw new TypeError('malformed request auth fields')

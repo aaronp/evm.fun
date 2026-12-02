@@ -267,7 +267,7 @@ function Main() {
   const listed = chain && contracts?.id === chain.id ? contracts : undefined
   const contractCount = chain && listed?.list?.length
   // whether I may install on the selected chain (its ChainAccess says I'm an admin; a cloud chain's is a signed read) and,
-  // if not, the chain's reason (adminRefusal); `admin`: its ChainAccess says I'm an admin (You: Admin); re-read after sign-in and after a change on the chain (a key added to admins)
+  // if not, the chain's reason (adminRefusal); `admin`: its ChainAccess says I'm an admin (Current key: Admin); re-read after sign-in and after a change on the chain (a key added to admins)
   const [can, setCan] = useState<{ id: string; ws: Workspace; ok?: boolean; admin?: boolean; why?: string }>()
   const adminId = chain?.id
   useEffect(() => {
@@ -512,7 +512,7 @@ function Main() {
           : undefined}
         chain={chain && { label: `${chain.name} · ${STATUS[chain.status].label}`, dot: STATUS[chain.status].dot }}
         profile={{
-          open: profileOpen, me: s.me, meLabel: s.current && labelOf(s.current.wallet), onToggle: () => setProfileOpen(!profileOpen),
+          open: profileOpen, me: s.me, meWallet: s.current?.wallet, meLabel: s.current && labelOf(s.current.wallet), signedIn: s.signedIn, onToggle: () => setProfileOpen(!profileOpen),
           keys: s.known,
           unread: s.wallets.list().filter((w) => s.connects(w.id) && !s.walletKeys[w.id]),
           onRead: (id) => void s.readKeys(id),

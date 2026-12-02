@@ -36,7 +36,9 @@ test('describe of a transaction shows its to and selector; a deploy says so', ()
   const all = describe({ purpose: 'send', payload: { kind: 'transaction', tx } }).join('\n')
   for (const s of ['send', a, '0xdeadbeef', '7']) expect(all).toContain(s)
   const { to: _t, ...deploy } = tx
-  expect(describe({ purpose: 'send', payload: { kind: 'transaction', tx: deploy } }).join('\n')).toContain('deploy')
+  const d = describe({ purpose: 'send', payload: { kind: 'transaction', tx: deploy } })
+  expect(d).toContain('transaction: deploy a contract (5 bytes of init code)')
+  expect(d.join('\n')).not.toContain('function') // init code has no selector
 })
 
 test('describe of a request shows its method and target', () => {
@@ -79,4 +81,11 @@ test('the wallet generates through the vault and imports through its import form
   expect(await q.catch(e => (e as WalletError).code)).toBe('denied')
   expect(added).toEqual([pk])
   expect(form.box.hidden).toBe(true)
+})
+
+test('the wallet page builds as serve.ts builds it, from the packages\' source', async () => {
+  const { bundle } = await import('./serve')
+  const js = await bundle()
+  expect(js.length).toBeGreaterThan(1000)
+  expect(js).toContain('cf-chain v1') // the request auth the wallet builds, from @mychain/signer's source
 })

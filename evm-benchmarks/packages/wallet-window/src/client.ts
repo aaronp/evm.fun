@@ -5,7 +5,9 @@ import { randomId, type Link } from './links'
 type Body = Request extends infer R ? R extends unknown ? Omit<R, 'v' | 'id'> : never : never
 
 /**
- * Opens the link on first use, reuses it while open, reopens it once closed. No deadline: consent may take minutes.
+ * Opens the link on first use, reuses it while open, reopens it once closed. No deadline: consent may take minutes. A grant
+ * lives in the window that made it: once that window closes its signer rejects `unavailable` (and revoke does nothing)
+ * without reopening, so a background signature never calls `window.open` outside a click.
  * `o.generator` (its algorithms) and `o.store` say what the wallet behind the link offers; each property exists only when given.
  */
 export function windowWallet(open: () => Promise<Link>, o: { generator?: string[]; store?: boolean } = {}): Wallet {
@@ -19,8 +21,8 @@ export function windowWallet(open: () => Promise<Link>, o: { generator?: string[
     return link
   }
 
-  async function call<T>(body: Body): Promise<T> {
-    const l = await current()
+  const call = async <T>(body: Body): Promise<T> => on<T>(await current(), body)
+  function on<T>(l: Link, body: Body): Promise<T> {
     const id = randomId()
     return new Promise<T>((resolve, reject) => {
       const done = (f: () => void) => { off(); clearInterval(t); f() }
@@ -41,11 +43,15 @@ export function windowWallet(open: () => Promise<Link>, o: { generator?: string[
     keys: () => call<KeyInfo[]>({ op: 'keys' }),
     async grant(r) {
       const { origin: _o, ...request } = r // the serving end sets origin from the browser event
-      const g = await call<GrantResult>({ op: 'grant', request })
+      const l = await current()
+      const g = await on<GrantResult>(l, { op: 'grant', request })
       const grant: Grant = {
         key: g.key, scope: g.scope, mode: g.mode,
-        signer: () => ({ key: g.key, sign: (payload, purpose) => call<`0x${string}`>({ op: 'sign', grant: g.grant, payload, purpose }) }),
-        revoke: () => call<unknown>({ op: 'revoke', grant: g.grant }).then(() => {}),
+        signer: () => ({ key: g.key, sign: async (payload, purpose) => {
+          if (l.closed()) throw new WalletError('unavailable', 'the wallet window closed')
+          return on<`0x${string}`>(l, { op: 'sign', grant: g.grant, payload, purpose })
+        } }),
+        revoke: async () => { if (!l.closed()) await on<unknown>(l, { op: 'revoke', grant: g.grant }) },
       }
       return grant
     },

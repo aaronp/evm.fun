@@ -1416,12 +1416,12 @@ export class Workspace {
   private client(pinned?: LocalAccount): NodeClient {
     if (pinned) return new NodeClient(this.o.workerUrl, pinned)
     const now = () => this.s.account
-    const account = toAccount({
+    const account = Object.assign(toAccount({
       address: zeroAddress,
       signMessage: (a) => now().signMessage(a),
       signTransaction: ((...a: Parameters<LocalAccount['signTransaction']>) => now().signTransaction(...a)) as LocalAccount['signTransaction'],
       signTypedData: ((a: Parameters<LocalAccount['signTypedData']>[0]) => now().signTypedData(a)) as LocalAccount['signTypedData'],
-    })
+    }), { signAuth: (r: Parameters<SigningSession['account']['signAuth']>[0]) => now().signAuth(r) })
     Object.defineProperty(account, 'address', { get: () => this.o.sessions.current()?.key ?? zeroAddress })
     return new NodeClient(this.o.workerUrl, account)
   }

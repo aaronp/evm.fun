@@ -6,8 +6,10 @@ export type { PickerKey }
 
 export type ProfileProps = {
   open: boolean; me?: Address
-  /** the current key's wallet name */
-  meLabel?: string
+  /** the current key's wallet id, and its name */
+  meWallet?: string; meLabel?: string
+  /** false: the current key has no session (its popup closed, Lock): it is listed to choose again */
+  signedIn?: boolean
   /** every key known in every wallet (This browser's; a popup wallet's once read) */
   keys: PickerKey[]
   /** popup wallets whose keys aren't read yet: `Keys in <label>…` reads them (primed in the click) */
@@ -38,7 +40,7 @@ export function ProfileMenu(p: ProfileProps) {
             </span>
           </div>
           <div style={{ height: 1, background: C.divider, margin: '2px 0' }} />
-          {p.keys.filter((k) => !same(k.key, p.me)).map((k) => item(`Use ${short(k.key)} · ${k.label}`, () => p.onChoose({ wallet: k.wallet, key: k.key }), true, `${k.wallet}|${k.key}`))}
+          {p.keys.filter((k) => p.signedIn === false || !(k.wallet === p.meWallet && same(k.key, p.me))).map((k) => item(`Use ${short(k.key)} · ${k.label}`, () => p.onChoose({ wallet: k.wallet, key: k.key }), true, `${k.wallet}|${k.key}`))}
           {p.onRead && (p.unread ?? []).map((w) => item(`Keys in ${w.label}…`, () => p.onRead!(w.id), false, `read|${w.id}`))}
           {p.onWalkthroughs && item('Walkthroughs', p.onWalkthroughs)}
           {item('Lock', p.onLock)}
